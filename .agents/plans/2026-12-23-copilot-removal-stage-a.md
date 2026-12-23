@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Repo root: `/Users/ammarbanduk/Documents/Workspace/vscode`; branch `main`; commit prefix `copilot-removal(A):`.
+- Repo root: `/Users/ammarbanduk/Documents/Workspace/vscode`; branch `copilot-removal-stage-a` (created off `main` at `6ce2d486896`); commit prefix `copilot-removal(A):`.
 - pnpm only (pinned `pnpm@12.26.0`); never npm/yarn install. Node per `.nvmrc` (24.22.3).
 - Tabs for indentation; do not hard-wrap Markdown prose in edited docs.
 - Never delete or edit anything under `src/vs/workbench/contrib/chat`, `src/vs/sessions`, `src/vs/workbench/contrib/{sessions,chatWindow,browserView,onboarding}` — provider-neutral UI stays in Stage A.
@@ -54,6 +54,7 @@
 - Delete: copilot-only tests in `src/vs/platform/agentHost/test/node/` — every `copilot*.test.ts` / `copilot*.integrationTest.ts`, `localModelBridge/` (its code lived under `node/copilot/localModelBridge/`), `providerIntegration/copilotCustomizations.integrationTest.ts`, `e2e/providers/copilot*` (enumerate with `ls` + grep for imports of deleted paths; keep `claude*`, `codex*`, `shared/*` tests unless they import deleted files)
 - Modify: `src/vs/platform/agentHost/node/agentHostMain.ts` (import line 31, comment 84, `registerProvider(... CopilotAgent ...)` line 249)
 - Modify: `package.json` (move `@microsoft/copilot-sdk` 120 from `dependencies` to `devDependencies`; delete `copilotRuntimeVersion` 282)
+- Modify: `build/gulpfile.vscode.ts` — ONLY the runtime-version guard 47-49 and the `copilotVersions` stamp 208-210 (they read the deleted `copilotRuntimeVersion` field; leaving them here would make every gulp invocation throw until Task 4)
 - Modify: `src/vs/platform/product/common/product.ts` (delete `copilotVersions` block ~61-66)
 - Modify: `src/vs/platform/dialogs/electron-browser/dialog.ts` (drop `@github/copilot: {8}` / `@microsoft/copilot-sdk: {9}` from the About string ~30 and their args ~25-26, 39-40; renumber placeholders) and `src/vs/platform/dialogs/test/electron-browser/dialog.test.ts`
 - Modify: `build/next/index.ts` (delete entries 115-116 `vs/platform/agentHost/node/copilot/extensionHost/*`; fix any other copilot refs found by grep)
@@ -66,7 +67,7 @@
 - [ ] **Step 2:** `git rm -r --quiet src/vs/platform/agentHost/node/copilot` and the copilot-only test files.
 - [ ] **Step 3:** Apply the Modify edits (agentHostMain, package.json dep move, product.ts, dialog.ts + test, build/next/index.ts, plus repair list).
 - [ ] **Step 4:** Run `pnpm install` (lockfile drops runtime SDK), then `pnpm run typecheck-client` — expect exit 0; fix any surfaced dangling imports.
-- [ ] **Step 5:** Run `./scripts/test.sh --grep "dialogs"` and `./scripts/test.sh --grep "agent host"` — expect pass (agent-host boot tests now run with zero Copilot providers: this pins Review Focus #1).
+- [ ] **Step 5:** Build once so tests can run: `pnpm run build-fast` (first run compiles client + extensions; later tasks reuse its output). Then run `./scripts/test.sh --grep "dialogs"` and `./scripts/test.sh --grep "agent host"` — expect pass (agent-host boot tests now run with zero Copilot providers: this pins Review Focus #1).
 - [ ] **Step 6:** Commit: `git add -A && git commit -m "copilot-removal(A): remove agent-host copilot adapter, demote copilot-sdk to devDependency"`
 
 ### Task 3: build-fast copilot lane removal
@@ -88,7 +89,7 @@
 ### Task 4: Desktop packaging strip
 
 **Files:**
-- Modify: `build/gulpfile.vscode.ts` — import 28 (drop `compileCopilotExtensionBuildTask`), import 30 (drop all copilot helpers; import `getRipgrepExcludeFilter` from new module), guard 47-49, `copilotVersions` stamp 208-210, prebuilds/filters 255-262, asarUnpack entry 273, shim packaging 432-444, win32 native-patch globs `**/tgrep.exe` + `**/MicrosoftAuthClientCore.dll` (~524-527), series entry 619
+- Modify: `build/gulpfile.vscode.ts` — import 28 (drop `compileCopilotExtensionBuildTask`), import 30 (drop all copilot helpers; import `getRipgrepExcludeFilter` from new module), prebuilds/filters 255-262, asarUnpack entry 273, shim packaging 432-444, win32 native-patch globs `**/tgrep.exe` + `**/MicrosoftAuthClientCore.dll` (~524-527), series entry 619 (guard 47-49 and stamp 208-210 already removed in Task 2)
 - Modify: `build/gulpfile.extensions.ts` — delete `compileCopilotExtensionBuildTask` (~282-287) and `packageCopilotExtensionStream` usage; check `build/lib/extensions.ts` for the stream function and delete it there too
 - Create: `build/lib/ripgrep.ts` — move `getRipgrepExcludeFilter(platform, arch): string[]` verbatim from `build/lib/copilot.ts:149-157`
 - Modify: `build/gulpfile.reh.ts` — only the `getRipgrepExcludeFilter` import switches to `./lib/ripgrep.ts` (rest of REH is Task 5)
