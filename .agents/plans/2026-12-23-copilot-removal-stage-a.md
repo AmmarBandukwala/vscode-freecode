@@ -154,9 +154,9 @@
 - Modify: `build/azure-pipelines/` remaining references (grep for the deleted yml paths in other pipeline files)
 - Delete (moved from Task 4, rev-4): `build/azure-pipelines/copilot/`, `build/azure-pipelines/copilot-shim/`, `build/azure-pipelines/product-copilot-recovery.yml` — together with the surviving references in platform pipeline ymls and the copilot expectations in `build/lib/test/testCheckpointTemplates.test.ts`, `build/lib/test/buildOnlyDependencies.test.ts`, `build/lib/test/detectChanges.test.ts`, `.github/actions/detect-changes/detect.ts`, and `build/azure-pipelines/oss/cargo-section4.test.ts` (parses the deleted `copilot_shim/Cargo.lock`)
 
-- [ ] **Step 1:** `grep -rin "extensions/copilot\|copilot_shim\|copilot.iss\|watch-copilot\|compile-copilot" .vscode .github build/azure-pipelines scripts` → repair every hit.
-- [ ] **Step 2:** Verify: same grep → zero matches; `grep -ril copilot .vscode` → only the copilotd-meta settings entry (line 75).
-- [ ] **Step 3:** Commit: `git add -A && git commit -m "copilot-removal(A): clean copilot references from dev tooling and CI"`
+- [x] **Step 1:** `grep -rin "extensions/copilot\|copilot_shim\|copilot.iss\|watch-copilot\|compile-copilot" .vscode .github build/azure-pipelines scripts` → repair every hit.
+- [x] **Step 2:** Verify: same grep → zero matches; `grep -ril copilot .vscode` → only the copilotd-meta settings entry (line 75).
+- [x] **Step 3:** Commit: `git add -A && git commit -m "copilot-removal(A): clean copilot references from dev tooling and CI"`
 
 ### Task 9: Full verification gate
 
