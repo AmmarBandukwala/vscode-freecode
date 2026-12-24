@@ -162,14 +162,14 @@
 
 No new deletions — run everything, fix fallout, commit fixes as `copilot-removal(A): verification fixes`.
 
-- [ ] **Step 1:** `pnpm install` → 0. `pnpm run typecheck-client` → 0. `pnpm run compile` → 0. `pnpm -C build run typecheck` → 0.
-- [ ] **Step 2:** `pnpm run build-fast` → 0 (client + extensions lanes, no copilot lane).
-- [ ] **Step 3:** Boot smoke: `./scripts/code.sh --disable-extensions &`, wait for window, kill; app log shows no uncaught errors and no Copilot network calls (`grep -i copilot` on the run log → only benign matches, e.g. copilot-api strings in kept agent code).
-- [ ] **Step 4:** `./scripts/test.sh` full unit run → pass (or record pre-existing upstream failures for comparison against `git stash` baseline).
-- [ ] **Step 5:** `pnpm run oxlint` over every file changed in Tasks 1-8 (`git diff --name-only b282b1ac7d9..HEAD -- '*.ts' '*.mts' | xargs pnpm run oxlint`) → clean.
-- [ ] **Step 6:** Desktop bundle: `pnpm run gulp vscode-darwin-arm64-min` → 0, then: `find ../VSCode-darwin-arm64 -ipath '*copilot*' ! -ipath '*copilot-api*' ! -ipath '*copilot-sdk*' ! -ipath '*agentHost/node/copilot*' ! -ipath '*@github/copilot*'` → empty (rev-3 allowlist: SDK + bundled runtime + unregistered agent-host tree are documented residue until B); packaged `product.json` has no `defaultChatAgent`/`copilotVersions`; no copilot-shim binary or `extensions/copilot` dir in the bundle; `rg` present.
-- [ ] **Step 7:** REH bundle: confirm task name via `pnpm run gulp --tasks | grep reh-darwin`, run `vscode-reh-darwin-arm64-min` → 0, same greps on `../VSCode-reh-darwin-arm64` (name per gulpfile.reh.ts).
-- [ ] **Step 8:** Update `.agents/map/07-build-test-tooling.md` and `.agents/map/03-platform.md` with a "Stage A removed" note listing deleted surfaces (map maintenance rule from `.agents/README.md`). Commit.
+- [x] **Step 1:** `pnpm install` → 0. `pnpm run typecheck-client` → 0. `pnpm run compile` → 0. `pnpm -C build run typecheck` → 0.
+- [x] **Step 2:** `pnpm run build-fast` → 0 (client + extensions lanes, no copilot lane).
+- [x] **Step 3:** Boot smoke: `./scripts/code.sh --disable-extensions &`, wait for window, kill; app log shows no uncaught errors and no Copilot network calls (`grep -i copilot` on the run log → only benign matches, e.g. copilot-api strings in kept agent code). Accepted: benign `CopilotCliAgentPluginDiscovery` WARNs (kept agent-host residue) and a *caught* `ErrorNoTelemetry` "No default agent contributed" (ChatSetupContribution no-ops without `defaultChatAgent`, by design).
+- [x] **Step 4:** `./scripts/test.sh` full unit run → 84920 passing / 622 pending / 135 failing; all 135 are 5000ms rAF-throttle timeouts in suites untouched by the branch (MultiEditorTabsControl ×109, Spotlight, Notification telemetry, misc) that pass in isolation (414/0), plus `ChatListWidget` "falls back to a full refresh" reproduced on a `b282b1ac7d9` worktree baseline (pre-existing environmental). Branch-caused fallout fixed in `56879b7ddfc`: 4 `buildUpgradeUrlWithRedirect` assertions, 3 `ChatStatusDashboard` Copilot tests + orphan helper, `ChatStatusBarEntry` setup (sinon can't stub absent `product.defaultChatAgent` → synthetic assign).
+- [x] **Step 5:** `pnpm run oxlint` over every file changed in Tasks 1-8 (`git diff --name-only b282b1ac7d9..HEAD -- '*.ts' '*.mts' | xargs pnpm run oxlint`) → clean (63 files + the 6 verification-fix files).
+- [x] **Step 6:** Desktop bundle: `pnpm run gulp vscode-darwin-arm64-min` → 0, then: `find ../VSCode-darwin-arm64 -ipath '*copilot*' ! -ipath '*copilot-api*' ! -ipath '*copilot-sdk*' ! -ipath '*agentHost/node/copilot*' ! -ipath '*@github/copilot*'` → empty (rev-3 allowlist: SDK + bundled runtime + unregistered agent-host tree are documented residue until B); packaged `product.json` has no `defaultChatAgent`/`copilotVersions`; no copilot-shim binary or `extensions/copilot` dir in the bundle; `rg` present.
+- [x] **Step 7:** REH bundle: `vscode-reh-darwin-arm64-min` → 0; same find-gate empty on `../VSCode-reh-darwin-arm64`; its `product.json` has no `defaultChatAgent`/`copilotVersions`/copilot keys; `rg` present.
+- [x] **Step 8:** Update `.agents/map/07-build-test-tooling.md` and `.agents/map/03-platform.md` with a "Stage A removed" note listing deleted surfaces (map maintenance rule from `.agents/README.md`). Commit (`bd8fcee5f11`). During this, a real miss surfaced and was fixed in `56879b7ddfc`: Linux deb/rpm `/usr/bin/copilot` shim-link machinery.
 
 ---
 
