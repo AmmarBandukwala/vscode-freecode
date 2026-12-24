@@ -178,13 +178,13 @@ import { IMPORTED_TOOL_CALLS_DB_KEY, IMPORTED_TURN_DURATIONS_DB_KEY } from '../.
 import { ActiveClientToolSet } from '../../node/activeClientState.js';
 import { ByokLmBridgeRegistry, IByokLmBridgeRegistry } from '../../node/byokLmBridgeRegistry.js';
 import { IByokLmProxyService, NullByokLmProxyService, type IByokLmToolsCappedEvent } from '../../node/copilot/byokLmProxyService.js';
-import { ILocalModelSetupService, NullLocalModelSetupService } from '../../node/copilot/localModelBridge/localModelSetupService.js';
+import { ILocalModelSetupService, NullLocalModelSetupService } from '../../node/localModels/localModelSetupService.js';
 import { COMPUTER_USE_PLUGIN_RELEASE, ComputerUsePluginInstallError, type CopilotComputerUsePlugin } from '../../node/copilot/copilotComputerUsePlugin.js';
-import type { ILocalModelProvider, LocalModelProviderSelection } from '../../node/copilot/localModelBridge/localModelProvider.js';
-import { LocalModelCopilotRequestHandler } from '../../node/copilot/localModelBridge/shim/copilotRequestHandler.js';
-import { ShimLocalModelProvider } from '../../node/copilot/localModelBridge/shim/shimLocalModelProvider.js';
+import type { ILocalModelProvider, LocalModelProviderSelection } from '../../node/localModels/localModelProvider.js';
+import { LocalModelCopilotRequestHandler } from '../../node/copilot/copilotRequestHandler.js';
+import { ShimLocalModelProvider } from '../../node/localModels/shim/shimLocalModelProvider.js';
 import { readLocalModelRowMeta } from '../../common/meta/localModelStatus.js';
-import { createIdleShimLocalModelProviderHost, createSentinelContribution, FakeLocalModelProvider, MAI_ROW } from './localModelBridge/fakeLocalModelProvider.js';
+import { createIdleShimLocalModelProviderHost, createSentinelContribution, FakeLocalModelProvider, MAI_ROW } from './localModels/fakeLocalModelProvider.js';
 import { CopilotApiError, CopilotApiService, ICopilotApiService, type ICopilotApiServiceRequestOptions, type IRestrictedTelemetryContext } from '../../node/shared/copilotApiService.js';
 import { type ICopilotUtilityChatCompletionRequest, type ICopilotUtilityModelService } from '../../node/shared/copilotUtilityModelService.js';
 import { AgentHostRestrictedTelemetrySender, type IAgentHostInternalTelemetryContext, type IAgentHostRestrictedTelemetryContext } from '../../node/agentHostRestrictedTelemetry.js';

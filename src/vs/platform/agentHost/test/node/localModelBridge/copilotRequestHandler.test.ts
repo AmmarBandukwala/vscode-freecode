@@ -8,12 +8,12 @@ import assert from 'assert';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { NullLogService } from '../../../../log/common/log.js';
-import { DOWN_MARK_MS, FIRST_OUTPUT_TIMEOUT_MS, QUEUE_TIMEOUT_MS, SENTINEL_ORIGIN } from '../../../node/copilot/localModelBridge/shim/constants.js';
-import { isLoopbackUrl, LocalModelCopilotRequestHandler, type ILocalModelRouteTelemetryEvent, type LocalModelFetch } from '../../../node/copilot/localModelBridge/shim/copilotRequestHandler.js';
-import { createLocalModelRouterEnv, type LocalModelJsonBody } from '../../../node/copilot/localModelBridge/shim/requestRouter.js';
-import { RouteTable } from '../../../node/copilot/localModelBridge/shim/routeTable.js';
-import { TurnLedger } from '../../../node/copilot/localModelBridge/shim/turnLedger.js';
-import { createServingSnapshot, FakeClock, FakeServingAccess, MAI_IDENTITY, EXAMPLE_IDENTITY } from './fakeServingAccess.js';
+import { DOWN_MARK_MS, FIRST_OUTPUT_TIMEOUT_MS, QUEUE_TIMEOUT_MS, SENTINEL_ORIGIN } from '../../../node/localModels/shim/constants.js';
+import { isLoopbackUrl, LocalModelCopilotRequestHandler, type ILocalModelRouteTelemetryEvent, type LocalModelFetch } from '../../../node/copilot/copilotRequestHandler.js';
+import { createLocalModelRouterEnv, type LocalModelJsonBody } from '../../../node/localModels/shim/requestRouter.js';
+import { RouteTable } from '../../../node/localModels/shim/routeTable.js';
+import { TurnLedger } from '../../../node/localModels/shim/turnLedger.js';
+import { createServingSnapshot, FakeClock, FakeServingAccess, MAI_IDENTITY, EXAMPLE_IDENTITY } from '../localModels/fakeServingAccess.js';
 
 const encoder = new TextEncoder();
 const CAPI = 'https://api.githubcopilot.com';

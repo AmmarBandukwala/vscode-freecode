@@ -10,7 +10,7 @@ import { autorun } from '../../../base/common/observable.js';
 import { ILogService } from '../../log/common/log.js';
 import { isLocalModelRequest, LOCAL_MODEL_REQUEST_KEY, LOCAL_MODEL_STATUS_KEY, type ILocalModelRequest, type ILocalModelStatusV1 } from '../common/localModel.js';
 import { IAgentConfigurationService } from './agentConfigurationService.js';
-import type { ILocalModelProvider } from './copilot/localModelBridge/localModelProvider.js';
+import type { ILocalModelProvider } from './localModels/localModelProvider.js';
 
 /** Minimum interval between status publications that only move byte counters. */
 export const LOCAL_MODEL_STATUS_PROGRESS_PUBLISH_INTERVAL_MS = 1000;

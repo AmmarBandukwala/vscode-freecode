@@ -120,8 +120,8 @@ import { AgentHostClientConnectionService, IAgentHostClientConnectionService } f
 import { type CopilotSessionLaunchPlan, type IActiveClientSnapshot, type ICopilotClientToolConfiguration, type ICopilotSessionLauncher, type ICopilotSessionRuntime } from '../../node/copilot/copilotSessionLauncher.js';
 import { getModelSourcePlaceholder } from '../../node/copilot/copilotModelSources.js';
 import type { ICopilotConnectorServers } from '../../node/copilot/copilotConnectors.js';
-import type { ILocalModelProvider } from '../../node/copilot/localModelBridge/localModelProvider.js';
-import { createSentinelContribution, FakeLocalModelProvider, MAI_ROW } from './localModelBridge/fakeLocalModelProvider.js';
+import type { ILocalModelProvider } from '../../node/localModels/localModelProvider.js';
+import { createSentinelContribution, FakeLocalModelProvider, MAI_ROW } from './localModels/fakeLocalModelProvider.js';
 import { type IShellInitScript } from '../../common/shellInitScript.js';
 import { CopilotSessionWrapper, type ICopilotByokSessionConfig } from '../../node/copilot/copilotSessionWrapper.js';
 import { CopilotMcpToolRoutingCache, getMcpRoutingCacheKey, getMcpRoutingProxyName, type ICopilotMcpRoutingServer } from '../../node/copilot/copilotMcpToolRoutingCache.js';

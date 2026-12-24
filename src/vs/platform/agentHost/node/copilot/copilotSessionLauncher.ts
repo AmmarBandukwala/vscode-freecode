@@ -60,7 +60,8 @@ import { buildCopilotBuiltinAgents, COPILOT_BUILTIN_AGENT_NAMES } from './copilo
 import { createCopilotSkillProvider } from './copilotBuiltinSkills.js';
 import { CopilotSessionWrapper, type ICopilotByokSessionConfig } from './copilotSessionWrapper.js';
 import { nextActionPredictionOptions } from './copilotNextActionPrediction.js';
-import type { ILocalModelProvider, ILocalModelSessionConfigContribution } from './localModelBridge/localModelProvider.js';
+import type { ILocalModelProvider, ILocalModelSessionConfigContribution } from '../localModels/localModelProvider.js';
+import { getLocalModelSelectionId } from '../localModels/selectionId.js';
 import { getModelSourceDefaultReasoningEffort, getModelSourcePlaceholder, isModelSourceModelId, isModelSourceProviderName, omitsReasoningSummary, registersModelSourceModel } from './copilotModelSources.js';
 import { ShellManager, createShellTools, type IUnsandboxedCommandConfirmationRequest } from './copilotShellTools.js';
 import { isAutoModel, isGpt56Model } from './modelIdentifiers.js';
@@ -1135,14 +1136,6 @@ export function composeByokSessionConfig(applied: ICopilotByokSessionConfig, ext
  */
 function isSelectableAtLaunch(model: string | undefined, config: ICopilotSessionConfig): boolean {
 	return !model || !isModelSourceModelId(model) || registersModelSourceModel(config.inference ?? {}, model);
-}
-
-/**
- * The selection id of a direct-selection row, `vscode-on-device/<id>`. The runtime accepts the bare `<id>` in `setModel`
- * but resolves it as a CAPI model, so rows are only ever published and selected by this id.
- */
-export function getLocalModelSelectionId(rowId: string): string {
-	return `${LOCAL_MODEL_SENTINEL_PROVIDER_NAME}/${rowId}`;
 }
 
 /** Whether `modelId` is the selection id of a direct-selection (on-device) row. */

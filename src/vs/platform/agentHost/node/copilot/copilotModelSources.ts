@@ -10,7 +10,7 @@ import type { IAgentModelSource, IAgentModelSourceDescription } from '../../comm
 import { BYOK_ENDPOINTS_MODEL_SOURCE_FORMAT, getByokEndpointsCredentialResource, readByokEndpointsDefinition, type IByokEndpointModel } from '../../common/byokModelSource.js';
 import { MODEL_ROUTER_MODEL_SOURCE_FORMAT } from '../../common/modelRouter.js';
 import { readRegisteredModelRouter } from './copilotModelRouterCatalog.js';
-import type { ILocalModelSessionConfigContribution } from './localModelBridge/localModelProvider.js';
+import type { ILocalModelSessionConfigContribution } from '../localModels/localModelProvider.js';
 
 /**
  * The definition formats the Copilot agent always reads registered model sources in. It also reads
