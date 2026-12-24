@@ -46,12 +46,12 @@ Failure classes no task's tests fully exercise until the named task pins them:
 - Produces: `node/localModels/` module — `localModelProvider.ts` (`ILocalModelProvider`, `ILocalModelStatusV1`), `localModelSetupService.ts`, `shim/{routeTable,servingAccess,servingAccessImpl,turnLedger,requestRouter,serverSupervisor,store,downloader,gpuMemoryProbe,llamaCppRuntime,llamaPreset,modelCatalog,processLock,processRunner,gguf,servingProfile,constants}.ts`, `selectionId.ts` exporting `getLocalModelSelectionId(...) -> string` (same signature as in copilotSessionLauncher).
 - Consumes: nothing from other B-tasks.
 
-- [ ] **Step 1:** Create branch: `git checkout -b copilot-removal-stage-b`.
-- [ ] **Step 2:** Move `getLocalModelSelectionId` (and only it) from `copilotSessionLauncher.ts` into new `localModelBridge/selectionId.ts`; update `copilotSessionLauncher.ts` and `copilotAgent.ts` imports. Run `pnpm run compile-client` → 0.
-- [ ] **Step 3:** `git mv src/vs/platform/agentHost/node/copilot/localModelBridge src/vs/platform/agentHost/node/localModels`, then `git mv src/vs/platform/agentHost/node/localModels/shim/copilotRequestHandler.ts src/vs/platform/agentHost/node/copilot/copilotRequestHandler.ts`. Fix relative-depth imports in moved files (one level shallower: `../../../../../../` → `../../../../../` for `base/`, `nls`; `../../../../../` → `../../../../` for `platform/*` siblings) — drive with `pnpm run compile-client` errors.
-- [ ] **Step 4:** Update external importers: `agentHostServices.ts` (`localModelBridge/localModelSetupService.js` → `localModels/localModelSetupService.js`), `localModelSetupChannel.ts` (same pattern), `git mv test/node/localModelBridge test/node/localModels`, move `copilotRequestHandler.test.ts` back out to `test/node/localModelBridge/`, update all test imports (`copilotAgent.test.ts`, `copilotAgentSession.test.ts`, `copilotSessionLauncher.test.ts`).
-- [ ] **Step 5:** `pnpm run compile-client` → 0; `./scripts/test.sh --grep "localModel|LocalModel|downloader|serverSupervisor|routeTable|turnLedger|requestRouter|servingAccess"` → all pass; `pnpm run oxlint` on changed files → clean.
-- [ ] **Step 6:** Commit `copilot-removal(B): extract local-model bridge to provider-neutral node/localModels`.
+- [x] **Step 1:** Create branch: `git checkout -b copilot-removal-stage-b`.
+- [x] **Step 2:** Move `getLocalModelSelectionId` (and only it) from `copilotSessionLauncher.ts` into new `localModelBridge/selectionId.ts`; update `copilotSessionLauncher.ts` and `copilotAgent.ts` imports. Run `pnpm run compile-client` → 0.
+- [x] **Step 3:** `git mv src/vs/platform/agentHost/node/copilot/localModelBridge src/vs/platform/agentHost/node/localModels`, then `git mv src/vs/platform/agentHost/node/localModels/shim/copilotRequestHandler.ts src/vs/platform/agentHost/node/copilot/copilotRequestHandler.ts`. Fix relative-depth imports in moved files (one level shallower: `../../../../../../` → `../../../../../` for `base/`, `nls`; `../../../../../` → `../../../../` for `platform/*` siblings) — drive with `pnpm run compile-client` errors.
+- [x] **Step 4:** Update external importers: `agentHostServices.ts` (`localModelBridge/localModelSetupService.js` → `localModels/localModelSetupService.js`), `localModelSetupChannel.ts` (same pattern), `git mv test/node/localModelBridge test/node/localModels`, move `copilotRequestHandler.test.ts` back out to `test/node/localModelBridge/`, update all test imports (`copilotAgent.test.ts`, `copilotAgentSession.test.ts`, `copilotSessionLauncher.test.ts`).
+- [x] **Step 5:** `pnpm run compile-client` → 0; `./scripts/test.sh --grep "localModel|LocalModel|downloader|serverSupervisor|routeTable|turnLedger|requestRouter|servingAccess"` → all pass; `pnpm run oxlint` on changed files → clean.
+- [x] **Step 6:** Commit `copilot-removal(B): extract local-model bridge to provider-neutral node/localModels`.
 
 ### Task 2: Extract BYOK proxy to `node/byokLm/`
 
@@ -63,10 +63,10 @@ Failure classes no task's tests fully exercise until the named task pins them:
 - Produces: `node/byokLm/byokLmProxyService.ts` (`IByokLmProxyService`, unchanged DI id), `byokResponsesTranslation.ts`, `toolSearchDeferral.ts`. Joins kept `node/byokLmBridgeRegistry.ts` + `common/agentHostByokLm.ts` (do not move those).
 - Consumes: Task 1's `node/localModels/` only via existing shared types.
 
-- [ ] **Step 1:** `git mv` the three files into `node/byokLm/` (same depth — no relative-path rewrites inside them beyond `./copilot/` → `../copilot/` where they imported provider files).
-- [ ] **Step 2:** Update all importers (production + test). `pnpm run compile-client` → 0.
-- [ ] **Step 3:** `./scripts/test.sh --grep "byokLm|ByokLm|byokResponses|toolSearchDeferral|ToolSearchDeferral"` → all pass; oxlint changed files.
-- [ ] **Step 4:** Commit `copilot-removal(B): extract BYOK LM proxy and tool-search deferral to node/byokLm`.
+- [x] **Step 1:** `git mv` the three files into `node/byokLm/` (same depth — no relative-path rewrites inside them beyond `./copilot/` → `../copilot/` where they imported provider files).
+- [x] **Step 2:** Update all importers (production + test). `pnpm run compile-client` → 0.
+- [x] **Step 3:** `./scripts/test.sh --grep "byokLm|ByokLm|byokResponses|toolSearchDeferral|ToolSearchDeferral"` → all pass; oxlint changed files.
+- [x] **Step 4:** Commit `copilot-removal(B): extract BYOK LM proxy and tool-search deferral to node/byokLm`.
 
 ### Task 3: Re-parent kept infra to `node/shared/`
 
@@ -78,16 +78,18 @@ Failure classes no task's tests fully exercise until the named task pins them:
 - Produces: `node/shared/gitProject.ts` (`resolveGitProject`, `projectFromRepository`, `projectFromCopilotContext`, `ICopilotSessionContext` — symbol names unchanged in B1), `node/shared/pluginConverters.ts` (`toSdk*` functions; keeps its type-only `@microsoft/copilot-sdk` imports until Task 13), `node/shared/pendingEditContentStore.ts` (`registerPendingEditContentProvider`), `node/shared/builtinSkills.ts` (`buildCopilotBuiltinSkillsContainer`, `copilotHostSkillNames`, `createCopilotSkillProvider`, `getCopilotBuiltinSkillSource`).
 - Consumes: none.
 
-- [ ] **Step 1:** `git mv` the four files with renames; update every importer (production + test). `pnpm run compile-client` → 0.
-- [ ] **Step 2:** `./scripts/test.sh --grep "gitProject|GitProject|pluginConverters|PluginConverters|builtinSkills|BuiltinSkills|protocolServerHandler|pendingEdit"` → all pass; oxlint.
-- [ ] **Step 3:** Commit `copilot-removal(B): re-parent kept copilot-dir infrastructure into node/shared`.
+- [x] **Step 1:** `git mv` the four files with renames; update every importer (production + test). `pnpm run compile-client` → 0.
+- [x] **Step 2:** `./scripts/test.sh --grep "gitProject|GitProject|pluginConverters|PluginConverters|builtinSkills|BuiltinSkills|protocolServerHandler|pendingEdit"` → all pass; oxlint.
+- [x] **Step 3:** Commit `copilot-removal(B): re-parent kept copilot-dir infrastructure into node/shared`.
 
 ### Task 4: B1 gate (full Stage A gate, zero behavior change)
 
-- [ ] **Step 1:** `pnpm run compile-client` → 0; `pnpm run build-fast` → 0.
-- [ ] **Step 2:** Full unit suite (background, no timeout) → failure set identical to baseline (135 known).
-- [ ] **Step 3:** Rebuild both bundles; find-gate with Stage A allowlist → empty (nothing deleted yet, so the gate is unchanged from Stage A's final run); `product.json` unchanged.
-- [ ] **Step 4:** Commit `copilot-removal(B): record B1 gate evidence` (append results to this plan's checkboxes + `.superpowers/sdd/` ledger).
+- [x] **Step 1:** `pnpm run compile-client` → 0; `pnpm run build-fast` → 0.
+- [x] **Step 2:** Full unit suite (background, no timeout) → failure set identical to baseline (135 known).
+- [x] **Step 3:** Rebuild both bundles; find-gate with Stage A allowlist → empty (nothing deleted yet, so the gate is unchanged from Stage A's final run); `product.json` unchanged.
+- [x] **Step 4:** Commit `copilot-removal(B): record B1 gate evidence` (append results to this plan's checkboxes + `.superpowers/sdd/` ledger).
+
+**B1 gate evidence (2026-12-24):** compile-client 0 errors; build-fast 0; full unit run 84903 passing / 622 pending / 135 failing — failure set identical to Stage A baseline (109 MultiEditorTabsControl + 7 SpotlightPresentation + 6 Notification telemetry UI + 4 SpotlightOverlay + 3 FolderLocationStatusBarContribution + 1 each SCM input layout / Part Grid / NotificationsToasts / Modal Editor Group / ChatListWidget "falls back to a full refresh" + htmlAttributeEncodeValue after-all hook; all branch-untouched rAF-throttle suites); desktop bundle `vscode-darwin-arm64-min` 0 (1.57 min), REH `vscode-reh-darwin-arm64-min` 0 (20 s); Stage A-allowlist find-gate empty on both bundles; packaged `product.json` has no `defaultChatAgent`/`copilotVersions`; source `product.json` byte-identical to Stage A HEAD `9509a2a`.
 
 ### Task 5: Spike — proxy→bridge adapter shape (throwaway)
 
