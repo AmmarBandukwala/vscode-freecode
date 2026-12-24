@@ -139,7 +139,7 @@ import { ISessionPathRoot } from '../../common/sessionPathDisplay.js';
 import { IByokLmBridgeRegistry } from '../byokLmBridgeRegistry.js';
 import { IAgentHostClientCommandsRegistry } from '../agentHostClientCommandsRegistry.js';
 import { AgentHostExtensionApiServer, IAgentHostExtensionApiCaller, IAgentHostExtensionApiResolvedCaller } from './extensionHost/agentHostExtensionApiServer.js';
-import { IByokLmProxyService } from './byokLmProxyService.js';
+import { IByokLmProxyService } from '../byokLm/byokLmProxyService.js';
 import { detachedWorktreeRecordUri, IAgentHostWorktreeIsolation, type IAgentHostWorktreeResumeService, SessionWorkingDirectoryMissingError } from '../shared/worktreeIsolation.js';
 import { buildSessionEventLogFromTurns, IMPORTED_TOOL_CALLS_DB_KEY, IMPORTED_TURN_DURATIONS_DB_KEY, serializeImportedToolCalls, serializeImportedTurnDurations } from './buildSessionEvents.js';
 import { CopilotNextActionPredictionHub, nextActionPredictionOptions } from './copilotNextActionPrediction.js';

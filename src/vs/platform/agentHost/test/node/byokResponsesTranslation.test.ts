@@ -17,7 +17,7 @@ import {
 	IResponsesRequest,
 	responsesRequestToBridge,
 	ResponsesTranslationError,
-} from '../../node/copilot/byokResponsesTranslation.js';
+} from '../../node/byokLm/byokResponsesTranslation.js';
 
 suite('byokResponsesTranslation', () => {
 

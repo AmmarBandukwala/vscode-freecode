@@ -10,8 +10,8 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { NullLogService } from '../../../log/common/log.js';
 import type { IByokLmBridgeConnection, IByokLmChatRequest, IByokLmChatResult, IByokLmModelInfo, IByokLmStreamDelta } from '../../common/agentHostByokLm.js';
 import { ByokLmBridgeRegistry } from '../../node/byokLmBridgeRegistry.js';
-import { ByokLmProxyService, type IByokLmProxyHandle, type IByokLmToolsCappedEvent } from '../../node/copilot/byokLmProxyService.js';
-import { BYOK_MAX_TOOLS } from '../../node/copilot/byokResponsesTranslation.js';
+import { ByokLmProxyService, type IByokLmProxyHandle, type IByokLmToolsCappedEvent } from '../../node/byokLm/byokLmProxyService.js';
+import { BYOK_MAX_TOOLS } from '../../node/byokLm/byokResponsesTranslation.js';
 
 /**
  * Exercises the inference path end-to-end without the Copilot SDK runtime:

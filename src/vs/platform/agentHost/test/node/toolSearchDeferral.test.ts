@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
-import { NON_DEFERRED_CLIENT_TOOL_NAMES, searchToolsWithoutClient } from '../../node/copilot/toolSearchDeferral.js';
+import { NON_DEFERRED_CLIENT_TOOL_NAMES, searchToolsWithoutClient } from '../../node/byokLm/toolSearchDeferral.js';
 import { CLIENT_TOOL_SEARCH_REFERENCE_NAME, RUNTIME_TOOL_SEARCH_TOOL_NAME } from '../../common/toolSearchConstants.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 

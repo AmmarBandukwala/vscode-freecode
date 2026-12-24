@@ -20,7 +20,7 @@ import type { IAgentHostManagedSettingsService } from '../../node/agentHostManag
 import type { IAgentHostSessionOpenTelemetry } from '../../node/agentHostSessionOpenTelemetry.js';
 import type { IAgentHostTerminalManager } from '../../node/agentHostTerminalManager.js';
 import { ByokLmBridgeRegistry, type IByokLmBridgeRegistry } from '../../node/byokLmBridgeRegistry.js';
-import type { IByokLmProxyService } from '../../node/copilot/byokLmProxyService.js';
+import type { IByokLmProxyService } from '../../node/byokLm/byokLmProxyService.js';
 import { CopilotSessionLauncher, type ICopilotSessionRuntime } from '../../node/copilot/copilotSessionLauncher.js';
 import type { ICopilotAccountService } from '../../node/copilot/copilotAccountService.js';
 
