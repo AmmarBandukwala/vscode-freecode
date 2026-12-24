@@ -309,3 +309,309 @@ export async function streamChatCompletionsToResponses(
 	emit('response.completed', { type: 'response.completed', response: response('completed', completedItems) });
 	return 'completed';
 }
+
+/**
+ * Maps an Anthropic `/v1/messages` request body to a `chat/completions` body: `system` (the SDK
+ * sends a content-block array; a plain string is also accepted) becomes the leading system message;
+ * `messages[].content[]` parts map to `messages` (`text` joined, assistant `tool_use` to a
+ * `tool_calls` message with `input` JSON-stringified, user `tool_result` to `role: tool` keyed by
+ * `tool_use_id`); the flat Anthropic tool fields nest back under `function` with `input_schema` as
+ * `parameters`; `max_tokens`/`temperature`/`top_p` pass through.
+ */
+export function anthropicToChatCompletions(body: LocalModelJsonBody): LocalModelJsonBody {
+	const messages: LocalModelJsonBody[] = [];
+	const systemText = joinContentText(body.system);
+	if (systemText.length) {
+		messages.push({ role: 'system', content: systemText });
+	}
+	const history = Array.isArray(body.messages) ? body.messages : [];
+	for (const raw of history) {
+		if (!isObject(raw)) {
+			continue;
+		}
+		const role = raw.role === 'assistant' ? 'assistant' : 'user';
+		const content = raw.content;
+		if (typeof content === 'string') {
+			messages.push({ role, content });
+			continue;
+		}
+		if (!Array.isArray(content)) {
+			continue;
+		}
+		const texts: string[] = [];
+		const toolCalls: LocalModelJsonBody[] = [];
+		const toolResults: LocalModelJsonBody[] = [];
+		for (const part of content) {
+			if (!isObject(part) || typeof part.type !== 'string') {
+				continue;
+			}
+			switch (part.type) {
+				case 'text':
+					if (typeof part.text === 'string') {
+						texts.push(part.text);
+					}
+					break;
+				case 'tool_use':
+					toolCalls.push({
+						id: typeof part.id === 'string' ? part.id : generateUuid(),
+						type: 'function',
+						function: {
+							name: typeof part.name === 'string' ? part.name : '',
+							arguments: isObject(part.input) ? JSON.stringify(part.input) : typeof part.input === 'string' ? part.input : '',
+						},
+					});
+					break;
+				case 'tool_result': {
+					const output = typeof part.content === 'string' ? part.content : joinContentText(part.content);
+					toolResults.push({ role: 'tool', tool_call_id: typeof part.tool_use_id === 'string' ? part.tool_use_id : '', content: output });
+					break;
+				}
+				default:
+					// `document`, `image`, thinking blocks: nothing a GGUF chat template can use.
+					break;
+			}
+		}
+		// Anthropic puts tool results in a user message; chat/completions wants role: tool.
+		messages.push(...toolResults);
+		if (texts.length || (role === 'user' && !toolResults.length)) {
+			messages.push({ role, content: texts.join('\n') });
+		}
+		if (toolCalls.length) {
+			messages.push({ role: 'assistant', content: texts.join('\n'), tool_calls: toolCalls });
+		}
+	}
+	const result: LocalModelJsonBody = {
+		model: typeof body.model === 'string' ? body.model : '',
+		messages,
+		stream: body.stream === true,
+	};
+	if (typeof body.max_tokens === 'number') {
+		result.max_tokens = body.max_tokens;
+	}
+	if (typeof body.temperature === 'number') {
+		result.temperature = body.temperature;
+	}
+	if (typeof body.top_p === 'number') {
+		result.top_p = body.top_p;
+	}
+	if (Array.isArray(body.tools)) {
+		const tools: LocalModelJsonBody[] = [];
+		for (const tool of body.tools) {
+			if (isObject(tool) && typeof tool.name === 'string') {
+				tools.push({
+					type: 'function',
+					function: {
+						name: tool.name,
+						...(typeof tool.description === 'string' ? { description: tool.description } : {}),
+						...(isObject(tool.input_schema) ? { parameters: tool.input_schema } : {}),
+					},
+				});
+			}
+		}
+		if (tools.length) {
+			result.tools = tools;
+			if (isObject(body.tool_choice)) {
+				const choice = body.tool_choice as LocalModelJsonBody;
+				if (choice.type === 'auto' || choice.type === 'none' || choice.type === 'any') {
+					result.tool_choice = choice.type === 'any' ? 'required' : choice.type;
+				}
+			}
+		}
+	}
+	return result;
+}
+
+/** The chat/completions `finish_reason` values mapped to Anthropic `stop_reason`. */
+function anthropicStopReason(finishReason: string | undefined): string {
+	switch (finishReason) {
+		case 'tool_calls': return 'tool_use';
+		case 'length': return 'max_tokens';
+		default: return 'end_turn';
+	}
+}
+
+/** What {@link streamChatCompletionsToAnthropic} accumulated, so a non-streaming caller can build the final Message. */
+export interface IAnthropicStreamResult {
+	readonly outcome: ResponsesStreamOutcome;
+	/** The completed content blocks (text and tool_use), in emission order. */
+	readonly content: readonly LocalModelJsonBody[];
+	readonly stopReason: string;
+}
+
+/** Identifies the synthesized Anthropic `Message` the events describe. */
+export interface IAnthropicStreamOptions {
+	/** The `message_start` message id reported to the client. */
+	readonly messageId: string;
+	/** The model name echoed on the message (the alias actually serving). */
+	readonly model: string;
+}
+
+/**
+ * Reads a `chat/completions` SSE stream and re-synthesizes the Anthropic Messages SSE vocabulary:
+ * `message_start` → per text block `content_block_start` + `content_block_delta`(text_delta)* +
+ * `content_block_stop` → per tool call `content_block_start`(tool_use) + `content_block_delta`
+ * (input_json_delta)* + `content_block_stop` → `message_delta`(stop_reason) → `message_stop`; a
+ * stream that breaks after it started yields an `error` event instead of the close pair. Split
+ * argument fragments are accumulated per `index` and reassembled byte-exact into the block's input.
+ */
+export async function streamChatCompletionsToAnthropic(
+	source: ReadableStream<Uint8Array>,
+	emit: (event: string, data: LocalModelJsonBody) => void,
+	options: IAnthropicStreamOptions
+): Promise<IAnthropicStreamResult> {
+	const content: LocalModelJsonBody[] = [];
+	let nextIndex = 0;
+	let openText: { readonly index: number; text: string } | undefined;
+	let finishReason: string | undefined;
+	const openTools = new Map<number, { readonly index: number; callId: string; name: string; args: string }>();
+
+	const closeText = (): void => {
+		if (!openText) {
+			return;
+		}
+		emit('content_block_stop', { type: 'content_block_stop', index: openText.index });
+		content.push({ type: 'text', text: openText.text });
+		openText = undefined;
+	};
+	const closeTool = (tool: { readonly index: number; callId: string; name: string; args: string }): void => {
+		emit('content_block_stop', { type: 'content_block_stop', index: tool.index });
+		let input: unknown = {};
+		try {
+			input = tool.args.length ? JSON.parse(tool.args) : {};
+		} catch {
+			// Malformed arguments stay as raw text so the SDK surfaces them instead of losing the call.
+			input = { __raw: tool.args };
+		}
+		content.push({ type: 'tool_use', id: tool.callId, name: tool.name, input });
+	};
+	const closeAll = (): void => {
+		closeText();
+		for (const tool of openTools.values()) {
+			closeTool(tool);
+		}
+		openTools.clear();
+	};
+	const ensureText = (): NonNullable<typeof openText> => {
+		if (openText) {
+			return openText;
+		}
+		const index = nextIndex++;
+		openText = { index, text: '' };
+		emit('content_block_start', { type: 'content_block_start', index, content_block: { type: 'text', text: '' } });
+		return openText;
+	};
+	const ensureTool = (index: number, fragment: LocalModelJsonBody): NonNullable<ReturnType<typeof openTools.get>> => {
+		const existing = openTools.get(index);
+		if (existing) {
+			return existing;
+		}
+		// A tool call ends the text block; Anthropic blocks are sequential.
+		closeText();
+		const blockIndex = nextIndex++;
+		const fn = isObject(fragment.function) ? fragment.function as LocalModelJsonBody : undefined;
+		// The id and name arrive on the opening fragment; apply them before emitting the block so
+		// the SDK sees a complete `tool_use` header, as the Anthropic protocol requires.
+		const tool = {
+			index: blockIndex,
+			callId: typeof fragment.id === 'string' && fragment.id.length ? fragment.id : `toolu_${generateUuid().replace(/-/g, '').slice(0, 20)}`,
+			name: typeof fn?.name === 'string' ? fn.name : '',
+			args: '',
+		};
+		openTools.set(index, tool);
+		emit('content_block_start', { type: 'content_block_start', index: blockIndex, content_block: { type: 'tool_use', id: tool.callId, name: tool.name, input: {} } });
+		return tool;
+	};
+
+	emit('message_start', {
+		type: 'message_start',
+		message: {
+			id: options.messageId,
+			type: 'message',
+			role: 'assistant',
+			content: [],
+			model: options.model,
+			stop_reason: null,
+			stop_sequence: null,
+			usage: { input_tokens: 0, output_tokens: 0 },
+		},
+	});
+
+	const parser = new SSEParser(event => {
+		if (event.data === '[DONE]') {
+			return;
+		}
+		let payload: unknown;
+		try {
+			payload = JSON.parse(event.data);
+		} catch {
+			return;
+		}
+		if (!isObject(payload) || !Array.isArray(payload.choices) || !isObject(payload.choices[0])) {
+			return;
+		}
+		const choice = payload.choices[0] as LocalModelJsonBody;
+		const delta = isObject(choice.delta) ? choice.delta : undefined;
+		if (delta) {
+			if (typeof delta.content === 'string' && delta.content.length) {
+				const text = ensureText();
+				text.text += delta.content;
+				emit('content_block_delta', { type: 'content_block_delta', index: text.index, delta: { type: 'text_delta', text: delta.content } });
+			}
+			if (Array.isArray(delta.tool_calls)) {
+				for (let i = 0; i < delta.tool_calls.length; i++) {
+					const fragment = delta.tool_calls[i];
+					if (!isObject(fragment)) {
+						continue;
+					}
+					const toolIndex = typeof fragment.index === 'number' ? fragment.index : i;
+					const isNew = !openTools.has(toolIndex);
+					const tool = ensureTool(toolIndex, fragment);
+					if (isObject(fragment.function)) {
+						const fn = fragment.function as LocalModelJsonBody;
+						// A new tool's name was applied on the opening fragment inside ensureTool.
+						if (!isNew && typeof fn.name === 'string') {
+							tool.name += fn.name;
+						}
+						if (typeof fn.arguments === 'string' && fn.arguments.length) {
+							tool.args += fn.arguments;
+							emit('content_block_delta', { type: 'content_block_delta', index: tool.index, delta: { type: 'input_json_delta', partial_json: fn.arguments } });
+						}
+					}
+				}
+			}
+		}
+		if (typeof choice.finish_reason === 'string' && choice.finish_reason.length) {
+			finishReason = choice.finish_reason;
+			closeAll();
+		}
+	});
+
+	const reader = source.getReader();
+	let failed = false;
+	try {
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) {
+				break;
+			}
+			if (value) {
+				parser.feed(value);
+			}
+		}
+	} catch {
+		failed = true;
+	} finally {
+		try {
+			reader.releaseLock();
+		} catch { /* already released */ }
+	}
+	const stopReason = anthropicStopReason(finishReason);
+	if (failed) {
+		emit('error', { type: 'error', error: { type: 'api_error', message: 'The local model stream ended unexpectedly.' } });
+		return { outcome: 'failed', content, stopReason };
+	}
+	closeAll();
+	emit('message_delta', { type: 'message_delta', delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 0 } });
+	emit('message_stop', { type: 'message_stop' });
+	return { outcome: 'completed', content, stopReason };
+}

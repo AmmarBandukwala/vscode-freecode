@@ -16,6 +16,7 @@ import {
 	ICopilotApiService,
 	type ICopilotApiServiceRequestOptions,
 } from '../shared/copilotApiService.js';
+import { ILocalMessagesUpstream } from '../localModels/upstreams/localMessagesUpstream.js';
 import { buildForwardedChatError, encodeForwardedChatError } from '../shared/proxyChatError.js';
 import {
 	IProxyInFlight,
@@ -176,6 +177,7 @@ export class ClaudeProxyService extends LoopbackProxyServer<IClaudeProxyState, s
 	constructor(
 		@ILogService logService: ILogService,
 		@ICopilotApiService private readonly _copilotApiService: ICopilotApiService,
+		@ILocalMessagesUpstream private readonly _localUpstream: ILocalMessagesUpstream,
 	) {
 		super(PROXY_USER_FACING_NAME, logService);
 	}
@@ -344,6 +346,14 @@ export class ClaudeProxyService extends LoopbackProxyServer<IClaudeProxyState, s
 			return;
 		}
 
+		// Local bridge branch: a request whose model is an on-device selection id is served by the
+		// loopback `llama-server` through the bridge and never forwarded to CAPI. The Claude model-id
+		// parsing below only understands CAPI-backed ids, so this branch must come before it.
+		if (this._localUpstream.servesModel(sdkModelId)) {
+			await this._handleLocalMessages(bodyString, res, runtime);
+			return;
+		}
+
 		const parsedModel = tryParseClaudeModelId(sdkModelId);
 		if (!parsedModel) {
 			writeJsonError(res, 404, 'not_found_error', `Unknown model: ${sdkModelId}`);
@@ -392,6 +402,58 @@ export class ClaudeProxyService extends LoopbackProxyServer<IClaudeProxyState, s
 					sessionId,
 				);
 			}
+		} finally {
+			res.removeListener('close', onClose);
+			runtime.inFlight.delete(entry);
+		}
+	}
+
+	/** Serves one `/v1/messages` body from the local bridge, mirroring the CAPI branch's in-flight bookkeeping. */
+	private async _handleLocalMessages(
+		bodyString: string,
+		res: http.ServerResponse,
+		runtime: IClaudeProxyRuntime,
+	): Promise<void> {
+		const entry: IProxyInFlight = {
+			ac: new AbortController(),
+			res,
+			clientGone: false,
+		};
+		runtime.inFlight.add(entry);
+		const onClose = () => {
+			entry.clientGone = true;
+			entry.ac.abort();
+		};
+		res.on('close', onClose);
+		try {
+			const local = await this._localUpstream.respondToMessages(bodyString, entry.ac.signal);
+			res.writeHead(local.status, local.headers);
+			const localReader = local.body.getReader();
+			try {
+				while (true) {
+					const { done, value } = await localReader.read();
+					if (done || entry.clientGone) {
+						break;
+					}
+					if (value) {
+						res.write(Buffer.from(value));
+					}
+				}
+			} finally {
+				try {
+					localReader.releaseLock();
+				} catch { /* ignore */ }
+			}
+			res.end();
+		} catch (err) {
+			if (entry.ac.signal.aborted) {
+				if (!entry.clientGone && !res.writableEnded) {
+					res.destroy();
+				}
+				return;
+			}
+			this._logService.warn(`[${PROXY_USER_FACING_NAME}] local model request failed: ${stringifyError(err)}`);
+			writeJsonError(res, 500, 'api_error', 'The on-device model failed.');
 		} finally {
 			res.removeListener('close', onClose);
 			runtime.inFlight.delete(entry);

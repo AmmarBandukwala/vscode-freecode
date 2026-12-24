@@ -723,7 +723,7 @@ suite('ClaudeAgent integration (proxy-backed)', function () {
 		const capi = new StubCopilotApiService();
 		capi.streamEvents = makeCannedStream('claude-opus-4.6');
 
-		const realProxy = disposables.add(new ClaudeProxyService(new NullLogService(), capi));
+		const realProxy = disposables.add(new ClaudeProxyService(new NullLogService(), capi, { _serviceBrand: undefined, servesModel: () => false, respondToMessages: () => { throw new Error('local models are not used by this test'); } }));
 		const sdk = new ProxyRoundTripSdkService();
 		const logService = new NullLogService();
 		const stateManager = disposables.add(new AgentHostStateManager(logService));
@@ -837,7 +837,7 @@ suite('ClaudeAgent integration (proxy-backed)', function () {
 		// above fails — but this test guarantees the proxy itself
 		// rejects forged bearers regardless of the agent.
 		const capi = new StubCopilotApiService();
-		const realProxy = disposables.add(new ClaudeProxyService(new NullLogService(), capi));
+		const realProxy = disposables.add(new ClaudeProxyService(new NullLogService(), capi, { _serviceBrand: undefined, servesModel: () => false, respondToMessages: () => { throw new Error('local models are not used by this test'); } }));
 		const handle = await realProxy.start('gh-int-test-token');
 		try {
 			const result = await postSseToProxy(
@@ -866,7 +866,7 @@ suite('ClaudeAgent integration (proxy-backed)', function () {
 		// proxy is in the loop.
 		const capi = new StubCopilotApiService();
 		capi.streamEvents = makeCannedStream('claude-opus-4.6');
-		const realProxy = disposables.add(new ClaudeProxyService(new NullLogService(), capi));
+		const realProxy = disposables.add(new ClaudeProxyService(new NullLogService(), capi, { _serviceBrand: undefined, servesModel: () => false, respondToMessages: () => { throw new Error('local models are not used by this test'); } }));
 		const sdk = new ProxyRoundTripSdkService();
 		const logService = new NullLogService();
 		const stateManager = disposables.add(new AgentHostStateManager(logService));
@@ -951,7 +951,7 @@ suite('ClaudeAgent integration (proxy-backed)', function () {
 		// way the real subprocess would.
 		const capi = new StubCopilotApiService();
 		capi.streamEvents = makeCannedStream('claude-opus-4.6');
-		const realProxy = disposables.add(new ClaudeProxyService(new NullLogService(), capi));
+		const realProxy = disposables.add(new ClaudeProxyService(new NullLogService(), capi, { _serviceBrand: undefined, servesModel: () => false, respondToMessages: () => { throw new Error('local models are not used by this test'); } }));
 		const sdk = new ProxyRoundTripSdkService();
 		const logService = new NullLogService();
 		const stateManager = disposables.add(new AgentHostStateManager(logService));

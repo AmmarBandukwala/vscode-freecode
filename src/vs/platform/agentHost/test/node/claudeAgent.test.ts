@@ -1887,7 +1887,7 @@ suite('ClaudeAgent', () => {
 				}
 				return Response.json({ data: ALL_MODELS });
 			}, logService, FakeProductService, endpoints, NullTelemetryService));
-			const proxy = disposables.add(new ClaudeProxyService(logService, api));
+			const proxy = disposables.add(new ClaudeProxyService(logService, api, { _serviceBrand: undefined, servesModel: () => false, respondToMessages: () => { throw new Error('local models are not used by this test'); } }));
 			const { agent } = createTestContext(disposables, { gitHubEndpointService: endpoints, copilotApiService: api, claudeProxyService: proxy });
 			const authenticating = agent.authenticate(endpoints.getCopilotResource().resource, 'test-token-a');
 			if (!duringAuthentication) {

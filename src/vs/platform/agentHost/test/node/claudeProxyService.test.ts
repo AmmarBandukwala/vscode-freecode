@@ -20,6 +20,8 @@ import {
 } from '../../node/shared/copilotApiService.js';
 import { PROXY_ERROR_PREFIX, tryParseForwardedChatError } from '../../node/shared/proxyChatError.js';
 import { ClaudeProxyService } from '../../node/claude/claudeProxyService.js';
+import type { ILocalMessagesUpstream } from '../../node/localModels/upstreams/localMessagesUpstream.js';
+import type { ILocalUpstreamResponse } from '../../node/localModels/upstreams/localResponsesUpstream.js';
 
 /**
  * Asserts a `/v1/messages` error envelope was re-emitted with all fields
@@ -338,8 +340,33 @@ function makeStreamEvents(model: string): Anthropic.MessageStreamEvent[] {
 
 // #region Service builder
 
-function createProxyService(fakeApi: FakeCopilotApiService): ClaudeProxyService {
-	return new ClaudeProxyService(new NullLogService(), fakeApi);
+/** Local upstream double: claims models per `serves`, records bodies, replays a canned response. */
+class FakeLocalMessagesUpstream implements ILocalMessagesUpstream {
+	declare readonly _serviceBrand: undefined;
+
+	readonly servedBodies: string[] = [];
+	serves: (modelId: string | undefined) => boolean = () => false;
+	status = 200;
+	contentType = 'text/event-stream';
+	sse = 'event: message_stop\ndata: {"type":"message_stop"}\n\n';
+
+	servesModel(modelId: string | undefined): boolean {
+		return this.serves(modelId);
+	}
+
+	async respondToMessages(body: string): Promise<ILocalUpstreamResponse> {
+		this.servedBodies.push(body);
+		const encoded = new TextEncoder().encode(this.sse);
+		return {
+			status: this.status,
+			headers: { 'content-type': this.contentType },
+			body: new ReadableStream<Uint8Array>({ start: controller => { controller.enqueue(encoded); controller.close(); } }),
+		};
+	}
+}
+
+function createProxyService(fakeApi: FakeCopilotApiService, local?: FakeLocalMessagesUpstream): ClaudeProxyService {
+	return new ClaudeProxyService(new NullLogService(), fakeApi, local ?? new FakeLocalMessagesUpstream());
 }
 
 const TOKEN = 'gh-test-token';
@@ -671,6 +698,96 @@ suite('ClaudeProxyService', () => {
 			assert.strictEqual(res.status, 200);
 			const msg = res.parsed as Anthropic.Message;
 			assert.strictEqual(msg.model, 'claude-opus-4-6');
+		});
+	});
+
+	// #endregion
+
+	// #region Local upstream
+
+	suite('Local upstream', () => {
+		const LOCAL_ID = 'vscode-on-device/mai-code';
+
+		test('routes a bridge selection id to the local upstream and never to CAPI', async () => {
+			const fake = new FakeCopilotApiService();
+			const local = new FakeLocalMessagesUpstream();
+			local.serves = id => id === LOCAL_ID;
+			const service = store.add(createProxyService(fake, local));
+			const handle = store.add(await service.start(TOKEN));
+			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
+				method: 'POST',
+				headers: {
+					'Authorization': `Bearer ${handle.nonce}.sess-local`,
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify({ model: LOCAL_ID, messages: [{ role: 'user', content: 'hi' }], max_tokens: 8, stream: true }),
+			});
+			assert.strictEqual(res.status, 200);
+			assert.ok(res.body.includes('message_stop'), res.body);
+			assert.strictEqual(fake.messagesCalls.length, 0, 'CAPI must not see a local-model request');
+			assert.strictEqual(local.servedBodies.length, 1);
+			assert.strictEqual(JSON.parse(local.servedBodies[0]).model, LOCAL_ID);
+		});
+
+		test('a local selection id is not rejected by the Claude model-id 404', async () => {
+			// The CAPI path 404s any id `tryParseClaudeModelId` rejects; the local branch must claim
+			// the request before that check or the SDK would see "Unknown model".
+			const fake = new FakeCopilotApiService();
+			const local = new FakeLocalMessagesUpstream();
+			local.serves = () => true;
+			const service = store.add(createProxyService(fake, local));
+			const handle = store.add(await service.start(TOKEN));
+			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
+				method: 'POST',
+				headers: {
+					'Authorization': `Bearer ${handle.nonce}.sess-local`,
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify({ model: LOCAL_ID, messages: [], max_tokens: 8 }),
+			});
+			assert.strictEqual(res.status, 200);
+			assert.strictEqual(fake.messagesCalls.length, 0);
+		});
+
+		test('cloud model ids still ride CAPI and never reach the local upstream', async () => {
+			const fake = new FakeCopilotApiService();
+			fake.messagesResult = { kind: 'message', message: makeMessage('claude-opus-4.6', 'ok') };
+			const local = new FakeLocalMessagesUpstream();
+			local.serves = id => id === LOCAL_ID;
+			const service = store.add(createProxyService(fake, local));
+			const handle = store.add(await service.start(TOKEN));
+			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
+				method: 'POST',
+				headers: {
+					'Authorization': `Bearer ${handle.nonce}.sess-local`,
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8 }),
+			});
+			assert.strictEqual(res.status, 200);
+			assert.strictEqual(fake.messagesCalls.length, 1);
+			assert.strictEqual(local.servedBodies.length, 0);
+		});
+
+		test('a fail-closed local response (409) is written through unchanged', async () => {
+			const fake = new FakeCopilotApiService();
+			const local = new FakeLocalMessagesUpstream();
+			local.serves = () => true;
+			local.status = 409;
+			local.contentType = 'application/json';
+			local.sse = JSON.stringify({ type: 'error', error: { type: 'not_found_error', message: 'MAI Code is not loaded.' } });
+			const service = store.add(createProxyService(fake, local));
+			const handle = store.add(await service.start(TOKEN));
+			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
+				method: 'POST',
+				headers: {
+					'Authorization': `Bearer ${handle.nonce}.sess-local`,
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify({ model: LOCAL_ID, messages: [], max_tokens: 8 }),
+			});
+			assert.strictEqual(res.status, 409);
+			assert.strictEqual((res.parsed as { error?: { type?: string } }).error?.type, 'not_found_error');
 		});
 	});
 
@@ -1141,7 +1258,7 @@ suite('ClaudeProxyService', () => {
 				resolveRestrictedTelemetryContext: () => Promise.resolve({ restrictedTelemetryEnabled: false, trackingId: undefined, telemetryEndpoint: undefined }),
 				resolveApiEndpoint: () => Promise.resolve(undefined),
 			};
-			const service = store.add(new ClaudeProxyService(new NullLogService(), wrapped));
+			const service = store.add(new ClaudeProxyService(new NullLogService(), wrapped, new FakeLocalMessagesUpstream()));
 			const handle = store.add(await service.start(TOKEN));
 
 			const u = new URL(`${handle.baseUrl}/v1/messages`);
@@ -1208,7 +1325,7 @@ suite('ClaudeProxyService', () => {
 				resolveRestrictedTelemetryContext: fake.resolveRestrictedTelemetryContext.bind(fake),
 				resolveApiEndpoint: fake.resolveApiEndpoint.bind(fake),
 			};
-			const service = new ClaudeProxyService(new NullLogService(), wrapped);
+			const service = new ClaudeProxyService(new NullLogService(), wrapped, new FakeLocalMessagesUpstream());
 			const handle = await service.start(TOKEN);
 
 			const inflight = fetchJson(`${handle.baseUrl}/v1/messages`, {
