@@ -207,7 +207,7 @@ suite('build-fast planning', () => {
 			{ reason: 'inputs and outputs are up to date', changedPaths: [], client: 'skip', extensions: 'skip' }
 		);
 		const updated = createBuildFastState(legacySaved.state, environment, { head: 'next', dirty: {} }, true);
-		assert.ok(!('copilot' in updated), 'state written after the copilot lane removal must not carry a copilot lane');
+		assert.ok(!Object.hasOwn(updated, 'copilot'), 'state written after the copilot lane removal must not carry a copilot lane');
 	});
 
 	test('regenerates changed or deleted generated metadata', () => {

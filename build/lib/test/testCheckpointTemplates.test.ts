@@ -275,7 +275,6 @@ suite('Product test checkpoint templates', () => {
 	});
 
 	test('Windows x64 CI assigns every test ID to one job', () => {
-		const steps = readTemplate(windowsTestFile).steps;
 		const selectedIds = selectedTestIds(windowsTestFile);
 		const ci = readTemplate('win32/product-build-win32-ci.yml');
 		const job = records(ci).find(record => record.job === 'Windows${{ parameters.VSCODE_JOB_NAME }}');

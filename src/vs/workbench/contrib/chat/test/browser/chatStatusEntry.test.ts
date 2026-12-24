@@ -4,9 +4,10 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
-import { restore, stub } from 'sinon';
+import { restore } from 'sinon';
 import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
+import { IDefaultChatAgent } from '../../../../../base/common/product.js';
 import { isWeb } from '../../../../../base/common/platform.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { IInlineCompletionsService } from '../../../../../editor/browser/services/inlineCompletionsService.js';
@@ -107,15 +108,22 @@ suite('ChatStatusBarEntry', () => {
 
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
 
+	let originalDefaultChatAgent: IDefaultChatAgent | undefined;
+
 	setup(() => {
-		assert.ok(product.defaultChatAgent);
-		stub(product, 'defaultChatAgent').value({
-			...product.defaultChatAgent,
+		// product.json no longer ships a defaultChatAgent (Copilot removed in Stage A), so the
+		// property does not exist and sinon cannot stub it; assign the minimal value the entry
+		// reads at runtime (the readonly is type-level only).
+		originalDefaultChatAgent = product.defaultChatAgent;
+		(product as { defaultChatAgent?: IDefaultChatAgent }).defaultChatAgent = {
 			completionsEnablementSetting: 'github.copilot.enable',
-		});
+		} as IDefaultChatAgent;
 	});
 
-	teardown(() => restore());
+	teardown(() => {
+		(product as { defaultChatAgent?: IDefaultChatAgent }).defaultChatAgent = originalDefaultChatAgent;
+		restore();
+	});
 
 	function createEntitlement(opts: { quotas?: Quotas; entitlement?: ChatEntitlement; sentiment?: IChatSentiment }) {
 		const quotaExceeded = store.add(new Emitter<void>());
