@@ -98,11 +98,11 @@
 **Interfaces:**
 - Produces: no packaging path builds or bundles the copilot extension or shim; `build/lib/copilot.ts` still exports the SDK/runtime helpers consumed by Tasks 4-5 gulpfiles.
 
-- [ ] **Step 1:** Apply all `gulpfile.vscode.ts` edits; verify `grep -in "copilot" build/gulpfile.vscode.ts` shows only SDK/runtime-helper lines (prebuilds, filters, asarUnpack, native-patch globs) — no extension/shim references.
-- [ ] **Step 2:** Apply gulpfile.extensions.ts / lib/extensions.ts / lib/copilot.ts / extensions.test.ts edits; delete the six paths above; fix gulpfile.vscode.win32.ts.
-- [ ] **Step 3:** Run `pnpm -C build run typecheck` — expect exit 0. Run the build tests touching extensions packaging — expect pass.
-- [ ] **Step 4:** Smoke the gulpfile graph: `pnpm run gulp --tasks > /dev/null` — expect exit 0 (all gulpfiles load without the deleted helpers).
-- [ ] **Step 5:** Commit: `git add -A && git commit -m "copilot-removal(A): strip copilot extension and shim from desktop packaging and win32 assets"`
+- [x] **Step 1:** Apply all `gulpfile.vscode.ts` edits; verify `grep -in "copilot" build/gulpfile.vscode.ts` shows only SDK/runtime-helper lines (prebuilds, filters, asarUnpack, native-patch globs) — no extension/shim references.
+- [x] **Step 2:** Apply gulpfile.extensions.ts / lib/extensions.ts / lib/copilot.ts / extensions.test.ts edits; delete the six paths above; fix gulpfile.vscode.win32.ts.
+- [x] **Step 3:** Run `pnpm -C build run typecheck` — expect exit 0. Run the build tests touching extensions packaging — expect pass.
+- [x] **Step 4:** Smoke the gulpfile graph: `pnpm run gulp --tasks > /dev/null` — expect exit 0 (all gulpfiles load without the deleted helpers).
+- [x] **Step 5:** Commit: `git add -A && git commit -m "copilot-removal(A): strip copilot extension and shim from desktop packaging and win32 assets"`
 
 ### Task 5: REH copilot-extension packaging strip
 
