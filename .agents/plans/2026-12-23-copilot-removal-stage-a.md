@@ -128,10 +128,10 @@
 
 - [x] **Step 1:** Make the type optional first; run `pnpm run typecheck-client` and capture the full error list — that list is the work queue (pins Review Focus #2's static half).
 - [x] **Step 2:** Edit `product.json` (validate with `node -e "JSON.parse(require('fs').readFileSync('product.json','utf8'))"`).
-- [ ] **Step 3:** Work the queue: guard each read site. Copilot-gated features (default account provider, entitlement/quota UI, gallery Copilot-migration entries) must go silent, not throw.
-- [ ] **Step 4:** `pnpm run typecheck-client` → exit 0.
-- [ ] **Step 5:** `./scripts/test.sh --grep "chat"` and `./scripts/test.sh --grep "account"` and `./scripts/test.sh --grep "extension management"` → pass (fix tests that asserted Copilot-endpoint behavior by deleting those cases — deleted functionality takes its tests).
-- [ ] **Step 6:** Commit: `git add -A && git commit -m "copilot-removal(A): remove defaultChatAgent endpoints and guard all readers"`
+- [x] **Step 3:** Work the queue: guard each read site. Copilot-gated features (default account provider, entitlement/quota UI, gallery Copilot-migration entries) must go silent, not throw.
+- [x] **Step 4:** `pnpm run typecheck-client` → exit 0.
+- [x] **Step 5:** `./scripts/test.sh --grep "chat"` and `./scripts/test.sh --grep "account"` and `./scripts/test.sh --grep "extension management"` → pass (fix tests that asserted Copilot-endpoint behavior by deleting those cases — deleted functionality takes its tests).
+- [x] **Step 6:** Commit: `git add -A && git commit -m "copilot-removal(A): remove defaultChatAgent endpoints and guard all readers"`
 
 ### Task 7: Test-source cleanup (integration, smoke, agent-host e2e)
 
@@ -141,10 +141,10 @@
 - Modify: `test/integration/agentHost/` — delete copilot-provider specs (enumerate with `grep -ril copilot`); keep provider-neutral harness files unless they import deleted specs
 - Modify: `.vscode-test.js` if it references the copilot extension suite (grep)
 
-- [ ] **Step 1:** Enumerate all three areas with `grep -ril copilot`; classify each hit: delete-spec vs strip-copilot-codepath (decide by whether the spec can pass with zero providers).
-- [ ] **Step 2:** Apply deletions/edits; `bash -n scripts/test-integration.sh` → clean.
-- [ ] **Step 3:** Compile smoke tests (`pnpm -C test/smoke run compile` — confirm script name in its package.json) → exit 0.
-- [ ] **Step 4:** Commit: `git add -A && git commit -m "copilot-removal(A): prune copilot-dependent integration and smoke tests"`
+- [x] **Step 1:** Enumerate all three areas with `grep -ril copilot`; classify each hit: delete-spec vs strip-copilot-codepath (decide by whether the spec can pass with zero providers).
+- [x] **Step 2:** Apply deletions/edits; `bash -n scripts/test-integration.sh` → clean.
+- [x] **Step 3:** Compile smoke tests (`pnpm -C test/smoke run compile` — confirm script name in its package.json) → exit 0.
+- [x] **Step 4:** Commit: `git add -A && git commit -m "copilot-removal(A): prune copilot-dependent integration and smoke tests"`
 
 ### Task 8: Dev tooling and CI hygiene
 
