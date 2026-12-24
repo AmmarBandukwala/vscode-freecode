@@ -54,8 +54,7 @@
 - Modify: `src/vs/platform/agentHost/node/agentHostMain.ts` (drop the `CopilotAgent` import ~31, comment ~84, `registerProvider(... CopilotAgent ...)` ~249) — provider code stays on disk until B but never activates
 - Delete: `src/vs/platform/agentHost/node/copilot/copilotSandboxCertificateCli.ts` + `src/vs/platform/agentHost/test/node/copilotSandboxCertificateCli.test.ts`
 - Modify: `src/server-main.ts` (delete the `agent-host-ca` branch ~48-56 and the `'agent-host-ca'` / `'agent-host-ca-confirm'` entries in the arg lists ~28-29; check the usage/help text for the flag too)
-- Delete: `src/vs/platform/agentHost/node/copilot/prompts/allPrompts.ts`, `prompts/anthropicPrompt.ts`, `prompts/openaiPrompt.ts` (dead test-only barrel — BFS confirmed no production importer)
-- Modify: `src/vs/platform/agentHost/test/node/agentHostPromptRegistry.test.ts` (drop the `allPrompts` side-effect import ~20 and the two contributor suites ~190-210 that depend on it; keep the promptRegistry-core suites — that production file stays)
+- Do NOT delete `prompts/allPrompts.ts` / `anthropicPrompt.ts` / `openaiPrompt.ts` — `copilotSessionLauncher.ts:69` side-effect-imports the barrel (production, kept until B); `agentHostPromptRegistry.test.ts` stays untouched
 - Modify: `package.json` (delete `copilotRuntimeVersion` ~282; **keep** the `@microsoft/copilot-sdk` dependency — rev-3)
 - Modify: `src/vs/platform/product/common/product.ts` (delete the `copilotVersions` stamp block ~61-66 and the `copilotRuntimeVersion` member of the package-config type ~12; keep `copilotVersions?` in `src/vs/base/common/product.ts` — kept readers use `?.`)
 - Modify: `build/gulpfile.vscode.ts` — ONLY the runtime-version guard 47-49 and the `copilotVersions` stamp 208-210 (they read the deleted `copilotRuntimeVersion` field; leaving them would make every gulp invocation throw), and drop `getCopilotRuntimeVersion` from the `./lib/copilot.ts` import line 30
