@@ -18,8 +18,6 @@ const coreTestOutputs = ['unit-tests', 'browser-integration', 'product-tests'];
 const onlyCompileAndHygiene = {
 	'cli': 'false',
 	'dependencies': 'false',
-	'copilot-shim': 'false',
-	'copilot': 'false',
 	'unit-tests': 'false',
 	'browser-integration': 'false',
 	'product-tests': 'false',
@@ -160,8 +158,6 @@ suite('Detect Changes', () => {
 			['README.md', ['false', 'false', 'false']],
 			['.github/skills/unit-tests/SKILL.md', ['false', 'false', 'false']],
 			['cli/src/commands/tunnels.rs', ['false', 'false', 'false']],
-			['copilot_shim/src/main.rs', ['false', 'false', 'false']],
-			['extensions/copilot/src/extension/extension.ts', ['false', 'false', 'true']],
 			['extensions/git/src/repository.ts', ['false', 'true', 'true']],
 			['extensions/markdown-language-features/test-workspace/a.md', ['false', 'true', 'true']],
 			['extensions/theme-defaults/themes/dark_modern.json', ['true', 'true', 'true']],
@@ -195,14 +191,14 @@ suite('Detect Changes', () => {
 
 	test('every changed path must be one the tests cannot read', async () => {
 		assert.deepStrictEqual([
-			await detectCoreTests('extensions/copilot/package.json', 'README.md', 'cli/Cargo.toml'),
-			await detectCoreTests('extensions/copilot/package.json', 'extensions/git/package.json'),
-			await detectCoreTests('extensions/copilot/package.json', 'src/vs/base/common/async.ts'),
+			await detectCoreTests('extensions/git/package.json', 'README.md', 'cli/Cargo.toml'),
+			await detectCoreTests('README.md', 'cli/Cargo.toml'),
+			await detectCoreTests('README.md', 'src/vs/base/common/async.ts'),
 			await detectCoreTests('build/azure-pipelines/product-build.yml', 'README.md'),
 			await detectCoreTests('build/azure-pipelines/product-build.yml', 'build/azure-pipelines/win32/exec.ps1'),
 		], [
-			['false', 'false', 'true'],
 			['false', 'true', 'true'],
+			['false', 'false', 'false'],
 			['true', 'true', 'true'],
 			['false', 'false', 'false'],
 			['true', 'true', 'true'],
@@ -226,8 +222,6 @@ suite('Detect Changes', () => {
 			outputs: {
 				'cli': 'false',
 				'dependencies': 'false',
-				'copilot-shim': 'false',
-				'copilot': 'false',
 				'unit-tests': 'false',
 				'browser-integration': 'false',
 				'product-tests': 'false',
@@ -239,7 +233,7 @@ suite('Detect Changes', () => {
 		});
 	});
 
-	test('a change to the workspace configuration, the ESLint configuration or the sanity tests runs only Compile & Hygiene, and the Copilot checks lint with the ESLint configuration', async () => {
+	test('a change to the workspace configuration, the ESLint configuration or the sanity tests runs only Compile & Hygiene', async () => {
 		assert.deepStrictEqual({
 			workspaceConfiguration: await detect([
 				{ filename: '.vscode/settings.json' },
@@ -261,7 +255,7 @@ suite('Detect Changes', () => {
 			]),
 		}, {
 			workspaceConfiguration: onlyCompileAndHygiene,
-			eslintConfiguration: { ...onlyCompileAndHygiene, 'copilot': 'true' },
+			eslintConfiguration: onlyCompileAndHygiene,
 			sanityTests: onlyCompileAndHygiene,
 		});
 	});
@@ -275,7 +269,7 @@ suite('Detect Changes', () => {
 			patch: ['@@ -1,7 +1,7 @@', ' {', '   "name": "code-oss-dev",', ...changedLines, '   "author": {'].join('\n'),
 		});
 		const distroUpdate = packageJsonChange(`-${distroLine}`, `+  "distro": "${'0'.repeat(40)}",`);
-		const everyCheck = { ...onlyCompileAndHygiene, 'cli': 'true', 'dependencies': 'true', 'copilot': 'true', 'unit-tests': 'true', 'browser-integration': 'true', 'product-tests': 'true', 'monaco-editor': 'true', 'telemetry': 'true' };
+		const everyCheck = { ...onlyCompileAndHygiene, 'cli': 'true', 'dependencies': 'true', 'unit-tests': 'true', 'browser-integration': 'true', 'product-tests': 'true', 'monaco-editor': 'true', 'telemetry': 'true' };
 		assert.deepStrictEqual({
 			distroUpdate: await detect([distroUpdate]),
 			withAzurePipelinesDefinition: await detect([distroUpdate, { filename: 'build/azure-pipelines/product-build.yml' }]),
@@ -286,7 +280,7 @@ suite('Detect Changes', () => {
 		}, {
 			distroUpdate: onlyCompileAndHygiene,
 			withAzurePipelinesDefinition: onlyCompileAndHygiene,
-			withSources: { ...everyCheck, 'cli': 'false', 'dependencies': 'false', 'copilot': 'false' },
+			withSources: { ...everyCheck, 'cli': 'false', 'dependencies': 'false' },
 			withOtherField: everyCheck,
 			withoutPatch: everyCheck,
 		});
@@ -446,7 +440,6 @@ suite('Detect Changes', () => {
 			},
 			checks: {
 				'Linux / CLI': skipsWhenUnaffected('cli'),
-				'Linux / Copilot Shim': skipsWhenUnaffected('copilot-shim'),
 				'Linux / Electron-Unit (electron)': skipsWhenUnaffected('selected-unit-tests'),
 				'Linux / Electron-Unit (node)': skipsWhenUnaffected('selected-unit-tests'),
 				'Linux / Electron (node.js)': skipsWhenUnaffected('selected-node-integration-tests'),
@@ -472,7 +465,6 @@ suite('Detect Changes', () => {
 				'Windows / Electron-Smoke (shard 1/3)': queueSkipsWhenUnaffected('product-tests'),
 				'Windows / Electron-Smoke (shard 2/3)': queueSkipsWhenUnaffected('product-tests'),
 				'Windows / Electron-Smoke (shard 3/3)': queueSkipsWhenUnaffected('product-tests'),
-				'Windows / Electron-Smoke (WSL)': queueSkipsWhenUnaffected('product-tests'),
 				'Windows / Browser-Unit': skipsWhenUnaffected('selected-browser-unit-tests'),
 				'Windows / Browser (integration)': queueSkipsWhenUnaffected('browser-integration'),
 				'Windows / Browser (smoke)': queueSkipsWhenUnaffected('browser-integration'),
@@ -486,7 +478,7 @@ suite('Detect Changes', () => {
 
 	test('a job that the changes can skip has a name without expressions', () => {
 		// GitHub neither expands the matrix of a skipped job nor evaluates the expressions in its name, so a skipped
-		// "chat-lib - Test (${{ matrix.os }})" job would report under that name.
+		// "Some Job (${{ matrix.os }})" job would report under that name.
 		const alwaysRun = ['${{ !cancelled() }}', '${{ always() }}'];
 		const workflows = ['pr.yml', 'pr-linux-test.yml', 'pr-darwin-test.yml', 'pr-win32-test.yml', 'pr-linux-cli-test.yml'];
 		assert.deepStrictEqual(workflows.flatMap(workflow => Object.entries(loadWorkflow(workflow).jobs)
@@ -523,10 +515,10 @@ suite('Detect Changes', () => {
 			// Pull requests to release branches, which have no merge queue, run them. The Windows test jobs other than
 			// the unit tests skip through their inputs (see the test of the "<OS> / <job>" checks above).
 			skippedByPullRequestsToMain: Object.entries(jobs).filter(([, job]) => job.if?.includes(`(github.event_name == 'merge_group' || github.base_ref != 'main')`)).map(([id]) => id),
-			// Windows / Electron-Smoke (WSL) runs on its 1ES pool.
+			// The test jobs run on the inputs' runners, and the other jobs on their own.
 			runners: [...new Set(runsOn.filter(value => typeof value === 'string'))].sort(),
 		}, {
-			skippedByPullRequestsToMain: ['copilot-windows-tests', 'chat-lib-windows-tests'],
+			skippedByPullRequestsToMain: [],
 			runners: [runner('ubuntu'), runner('windows')].sort(),
 		});
 	});

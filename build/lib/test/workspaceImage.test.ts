@@ -47,7 +47,7 @@ suite('workspace images', () => {
 			['pr-workspace-images.yml', 'windows'],
 			['pr-linux-test.yml', 'electron-unit-electron'],
 			['pr-win32-test.yml', 'electron-unit-electron'],
-			...['compile', 'monaco-editor', 'copilot-check-test-cache', 'copilot-linux-tests', 'copilot-windows-tests', 'chat-lib-linux-tests', 'chat-lib-windows-tests'].map(job => ['pr.yml', job] as const),
+			...['compile', 'monaco-editor'].map(job => ['pr.yml', job] as const),
 			['component-fixtures.yml', 'playwright'],
 			['component-fixtures.yml', 'screenshots'],
 		];
@@ -166,7 +166,7 @@ suite('workspace images', () => {
 		});
 		const jobs = ['UnitElectron', 'Unit', 'BrowserRemote', 'Integration', 'AgentHostE2E', 'Smoke'];
 		const testJobs = (image: (platform: string, job: string) => string) => Object.fromEntries([
-			...['win32', 'linux'].flatMap(platform => [...jobs, 'Copilot'].map(job => [`${platform} ${job}`, image(platform, job)])),
+			...['win32', 'linux'].flatMap(platform => jobs.map(job => [`${platform} ${job}`, image(platform, job)])),
 			...jobs.map(job => [`darwin ${job}`, image('darwin', job)]),
 		]);
 		assert.deepEqual(observed, [

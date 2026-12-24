@@ -34,9 +34,6 @@ steps:
         mode: ${{ parameters.VSCODE_WORKSPACE_IMAGE }}
         name: linux-$(VSCODE_ARCH)
 
-  - ${{ if containsValue(parameters.VSCODE_TEST_IDS, 'copilot') }}:
-    - template: ../../copilot/pull-test-cache.yml@self
-
   - ${{ if gt(length(parameters.VSCODE_TEST_IDS), 0) }}:
     - template: ../../common/ensure-test-artifact-directories.yml@self
 

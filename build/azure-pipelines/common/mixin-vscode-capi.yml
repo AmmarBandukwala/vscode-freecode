@@ -9,8 +9,8 @@ steps:
     displayName: Checkout microsoft/vscode-capi
 
   # microsoft/vscode-capi has no .gitattributes, so Git checks out its files with CRLF line endings on Windows. The
-  # Copilot mixin (see ../copilot/builtin-steps.yml) compares its LICENSE with a string that has LF line endings, and
-  # copies its Copilot license into the extension, so check them out with LF line endings, as on Linux and macOS.
+  # mixin compares its LICENSE with a string that has LF line endings and copies its license files into the build, so
+  # check them out with LF line endings, as on Linux and macOS.
   - pwsh: |
       $ErrorActionPreference = 'Stop'
 

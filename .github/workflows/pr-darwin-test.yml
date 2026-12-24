@@ -68,7 +68,7 @@ env:
 # The jobs run on three runner groups, vscode-large-runners-macos-5-core-<0|1|2>, so that the macOS
 # checks are not limited by the size of one pool. Each group runs about a third of the runner
 # minutes of a pull request, and the two Electron smoke test shards run in different groups:
-# - 0: Remote, Electron-Unit, Browser-Unit, chat-lib - Test (macOS) of pr.yml, and the macOS cache
+# - 0: Remote, Electron-Unit, Browser-Unit of pr.yml, and the macOS cache
 #   warming job of pr-pnpm-store.yml
 # - 1: Electron, Electron-Smoke (shard 1/2)
 # - 2: Electron-Smoke (shard 2/2), Browser
@@ -312,11 +312,6 @@ jobs:
         working-directory: test/smoke
         run: pnpm run compile
 
-      - name: Compile Copilot Chat extension for smoke tests
-        if: ${{ env.SMOKE_TESTS == 'true' && env.BROWSER_TESTS != 'true' }}
-        working-directory: extensions/copilot
-        run: pnpm run compile
-
       - name: Diagnostics before smoke test run
         if: ${{ env.SMOKE_TESTS == 'true' && always() }}
         run: ps -ef
@@ -328,27 +323,6 @@ jobs:
         run: pnpm run smoketest-no-compile --tracing --shard ${{ env.SMOKE_SHARD_INDEX }}/${{ env.SMOKE_SHARD_TOTAL }}
         env:
           VSCODE_SMOKE_TEST_POLICY: '1'
-
-      # The proxy runs are separate Agents Window invocations, so only the last shard runs them.
-      # test/smoke/src/shard.ts reserves time for them in the last shard when balancing.
-      - name: Install Squid for network-isolated smoke tests
-        if: ${{ env.ELECTRON_TESTS == 'true' && env.SMOKE_TESTS == 'true' && env.SMOKE_SHARD_INDEX == env.SMOKE_SHARD_TOTAL }}
-        run: brew list squid >/dev/null 2>&1 || brew install squid
-
-      - name: 🧪 Run Agents Window smoke tests through macOS PAC proxy
-        if: ${{ env.ELECTRON_TESTS == 'true' && env.SMOKE_TESTS == 'true' && env.SMOKE_SHARD_INDEX == env.SMOKE_SHARD_TOTAL }}
-        timeout-minutes: 40
-        run: bash test/smoke/scripts/run-agents-window-network-proxy.sh
-
-      - name: 🧪 Run Agents Window smoke tests through Kerberos-authenticated macOS PAC proxy
-        if: ${{ env.ELECTRON_TESTS == 'true' && env.SMOKE_TESTS == 'true' && env.SMOKE_SHARD_INDEX == env.SMOKE_SHARD_TOTAL }}
-        timeout-minutes: 40
-        run: bash test/smoke/scripts/run-agents-window-network-proxy.sh --kerberos
-
-      - name: 🧪 Run Agents Window smoke tests through Basic-authenticated proxy from the http.proxy setting
-        if: ${{ env.ELECTRON_TESTS == 'true' && env.SMOKE_TESTS == 'true' && env.SMOKE_SHARD_INDEX == env.SMOKE_SHARD_TOTAL }}
-        timeout-minutes: 40
-        run: bash test/smoke/scripts/run-agents-window-network-proxy.sh --basic
 
       - name: 🧪 Run smoke tests (Browser, Chromium)
         if: ${{ env.BROWSER_TESTS == 'true' && env.SMOKE_TESTS == 'true' }}

@@ -36,10 +36,6 @@ const suiteDurations = new Map<string, number>([
 ]);
 const defaultSuiteDuration = 20;
 
-// Coupled to the PR workflows: pr-darwin-test.yml runs the PAC, Kerberos and Basic proxy suites after the last shard.
-// The WSL Dev Container suite runs in its own job instead of a shard (see pr-win32-test.yml).
-const lastShardExtraDuration = process.platform === 'darwin' ? 315 : 0;
-
 /**
  * Parses a `--shard` value of the form `<index>/<total>`, e.g. `1/2`.
  */
@@ -70,7 +66,6 @@ function estimateDuration(suite: Suite): number {
 export function selectShardSuites(suites: readonly Suite[], shard: Shard): Suite[] {
 	const durations = suites.map(estimateDuration);
 	const shardDurations = new Array<number>(shard.total).fill(0);
-	shardDurations[shard.total - 1] += lastShardExtraDuration;
 	const assignments = new Array<number>(suites.length);
 	const order = suites.map((_, index) => index)
 		.sort((a, b) => durations[b] - durations[a] || a - b);
