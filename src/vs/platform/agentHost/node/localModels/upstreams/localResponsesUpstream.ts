@@ -11,7 +11,11 @@ import { LOCAL_MODEL_SENTINEL_PROVIDER_NAME } from '../../../common/localModel.j
 import { ILocalModelSetupService } from '../localModelSetupService.js';
 import { adaptLocalRequestBody, computeLocalModelLimits, isConnectFailure, type LocalModelJsonBody } from '../shim/requestRouter.js';
 import { LocalModelServingError } from '../shim/servingAccess.js';
+import { IUpstreamResponse } from '../../shared/upstreamResponse.js';
 import { responsesToChatCompletions, streamChatCompletionsToResponses } from './chatCompletionsTranslation.js';
+
+/** The body shape every loopback-proxy upstream returns; see {@link IUpstreamResponse}. */
+export type ILocalUpstreamResponse = IUpstreamResponse;
 
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 
@@ -27,13 +31,6 @@ function aliasOfLocalSelection(modelId: string | undefined): string | undefined 
 	}
 	const prefix = `${LOCAL_MODEL_SENTINEL_PROVIDER_NAME}/`;
 	return modelId.startsWith(prefix) && modelId.length > prefix.length ? modelId.slice(prefix.length) : undefined;
-}
-
-/** A response shaped like the loopback proxies' upstream responses, ready to write to the codex CLI. */
-export interface ILocalUpstreamResponse {
-	readonly status: number;
-	readonly headers: Record<string, string>;
-	readonly body: ReadableStream<Uint8Array>;
 }
 
 /**

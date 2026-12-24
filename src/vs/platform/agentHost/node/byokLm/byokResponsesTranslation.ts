@@ -801,7 +801,7 @@ export interface IResponsesSseEmitter {
 }
 
 /** Appended to a streamed answer that the provider cut short, so it is not mistaken for a complete one. */
-const BYOK_INTERRUPTED_RESPONSE_NOTE = '\n\n_Response interrupted: the model stopped before finishing. Try again._';
+export const BYOK_INTERRUPTED_RESPONSE_NOTE = '\n\n_Response interrupted: the model stopped before finishing. Try again._';
 
 export function createResponsesSseEmitter(model: string, responseId: string = nextId('resp')): IResponsesSseEmitter {
 	const sequence = { value: 0 };

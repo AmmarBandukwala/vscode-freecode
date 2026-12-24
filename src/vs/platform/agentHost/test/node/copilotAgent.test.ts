@@ -10471,7 +10471,7 @@ suite('CopilotAgent', () => {
 		sdkDownloader.resolvableWithoutDownload = false;
 		childServices.set(IAgentSdkDownloader, sdkDownloader);
 		childServices.set(IAgentHostCheckpointService, NULL_CHECKPOINT_SERVICE);
-		childServices.set(ICodexProxyService, disposables.add(new CodexProxyService(undefined, new NullLogService(), copilotApiService, { _serviceBrand: undefined, servesModel: () => false, respondToResponses: () => { throw new Error('local models are not used by this test'); } })));
+		childServices.set(ICodexProxyService, disposables.add(new CodexProxyService(undefined, new NullLogService(), copilotApiService, { _serviceBrand: undefined, servesModel: () => false, respondToResponses: () => { throw new Error('local models are not used by this test'); } }, { _serviceBrand: undefined, servesModel: () => false, respondToResponses: () => { throw new Error('BYOK models are not used by this test'); } })));
 		const child = disposables.add(instantiationService.createChild(childServices));
 		const codex = disposables.add(child.createInstance(CodexAgent));
 		const reporter = new AgentHostTelemetryReporter(telemetryService);

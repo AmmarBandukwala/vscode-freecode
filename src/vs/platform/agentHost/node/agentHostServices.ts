@@ -46,6 +46,7 @@ import { ByokLmProxyService, IByokLmProxyService, NullByokLmProxyService } from 
 import { ILocalModelSetupService, LocalModelSetupService, NullLocalModelSetupService } from './localModels/localModelSetupService.js';
 import { ILocalResponsesUpstream, LocalResponsesUpstream } from './localModels/upstreams/localResponsesUpstream.js';
 import { ILocalMessagesUpstream, LocalMessagesUpstream } from './localModels/upstreams/localMessagesUpstream.js';
+import { ByokMessagesUpstream, ByokResponsesUpstream, IByokMessagesUpstream, IByokResponsesUpstream } from './byokLm/upstreams/byokUpstreams.js';
 import { CodexProxyService, ICodexProxyService } from './codex/codexProxyService.js';
 import { NodeWorkerDiffComputeService } from './diffComputeService.js';
 import { NetworkDiagnosticsService, INetworkDiagnosticsService } from './networkDiagnosticsService.js';
@@ -196,4 +197,6 @@ export function registerAgentHostHostServices(services: ServiceCollection, input
 	// Inert where `ILocalModelSetupService` owns no provider: the proxies' local branches never claim a model then.
 	services.set(ILocalResponsesUpstream, new SyncDescriptor(LocalResponsesUpstream));
 	services.set(ILocalMessagesUpstream, new SyncDescriptor(LocalMessagesUpstream));
+	services.set(IByokResponsesUpstream, new SyncDescriptor(ByokResponsesUpstream));
+	services.set(IByokMessagesUpstream, new SyncDescriptor(ByokMessagesUpstream));
 }

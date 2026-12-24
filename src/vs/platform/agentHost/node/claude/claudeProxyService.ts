@@ -17,6 +17,8 @@ import {
 	type ICopilotApiServiceRequestOptions,
 } from '../shared/copilotApiService.js';
 import { ILocalMessagesUpstream } from '../localModels/upstreams/localMessagesUpstream.js';
+import { IByokMessagesUpstream } from '../byokLm/upstreams/byokUpstreams.js';
+import { IUpstreamResponse } from '../shared/upstreamResponse.js';
 import { buildForwardedChatError, encodeForwardedChatError } from '../shared/proxyChatError.js';
 import {
 	IProxyInFlight,
@@ -178,6 +180,7 @@ export class ClaudeProxyService extends LoopbackProxyServer<IClaudeProxyState, s
 		@ILogService logService: ILogService,
 		@ICopilotApiService private readonly _copilotApiService: ICopilotApiService,
 		@ILocalMessagesUpstream private readonly _localUpstream: ILocalMessagesUpstream,
+		@IByokMessagesUpstream private readonly _byokUpstream: IByokMessagesUpstream,
 	) {
 		super(PROXY_USER_FACING_NAME, logService);
 	}
@@ -350,7 +353,14 @@ export class ClaudeProxyService extends LoopbackProxyServer<IClaudeProxyState, s
 		// loopback `llama-server` through the bridge and never forwarded to CAPI. The Claude model-id
 		// parsing below only understands CAPI-backed ids, so this branch must come before it.
 		if (this._localUpstream.servesModel(sdkModelId)) {
-			await this._handleLocalMessages(bodyString, res, runtime);
+			await this._handleUpstreamMessages(bodyString, res, runtime, 'on-device model', undefined, (body, signal) => this._localUpstream.respondToMessages(body, signal));
+			return;
+		}
+		// BYOK branch: a request whose model is a `vendor/[group/]id` selection id is served by a
+		// renderer's LM API through the BYOK bridge. Checked after the local branch because the
+		// on-device selection id carries a slash too but belongs to the bridge.
+		if (this._byokUpstream.servesModel(sdkModelId)) {
+			await this._handleUpstreamMessages(bodyString, res, runtime, 'BYOK model', sessionId, (body, signal, conversationId) => this._byokUpstream.respondToMessages(body, signal, conversationId));
 			return;
 		}
 
@@ -408,11 +418,18 @@ export class ClaudeProxyService extends LoopbackProxyServer<IClaudeProxyState, s
 		}
 	}
 
-	/** Serves one `/v1/messages` body from the local bridge, mirroring the CAPI branch's in-flight bookkeeping. */
-	private async _handleLocalMessages(
+	/**
+	 * Serves one `/v1/messages` body from a non-CAPI upstream (local bridge or BYOK bridge), mirroring
+	 * the CAPI branch's in-flight bookkeeping. `respond` performs the upstream call; `sessionId`, when
+	 * present, is handed over as the upstream's conversation id.
+	 */
+	private async _handleUpstreamMessages(
 		bodyString: string,
 		res: http.ServerResponse,
 		runtime: IClaudeProxyRuntime,
+		sourceName: string,
+		sessionId: string | undefined,
+		respond: (body: string, signal: AbortSignal, conversationId: string | undefined) => Promise<IUpstreamResponse>,
 	): Promise<void> {
 		const entry: IProxyInFlight = {
 			ac: new AbortController(),
@@ -426,9 +443,9 @@ export class ClaudeProxyService extends LoopbackProxyServer<IClaudeProxyState, s
 		};
 		res.on('close', onClose);
 		try {
-			const local = await this._localUpstream.respondToMessages(bodyString, entry.ac.signal);
-			res.writeHead(local.status, local.headers);
-			const localReader = local.body.getReader();
+			const upstream = await respond(bodyString, entry.ac.signal, sessionId);
+			res.writeHead(upstream.status, upstream.headers);
+			const localReader = upstream.body.getReader();
 			try {
 				while (true) {
 					const { done, value } = await localReader.read();
@@ -452,8 +469,8 @@ export class ClaudeProxyService extends LoopbackProxyServer<IClaudeProxyState, s
 				}
 				return;
 			}
-			this._logService.warn(`[${PROXY_USER_FACING_NAME}] local model request failed: ${stringifyError(err)}`);
-			writeJsonError(res, 500, 'api_error', 'The on-device model failed.');
+			this._logService.warn(`[${PROXY_USER_FACING_NAME}] ${sourceName} request failed: ${stringifyError(err)}`);
+			writeJsonError(res, 500, 'api_error', `The ${sourceName} failed.`);
 		} finally {
 			res.removeListener('close', onClose);
 			runtime.inFlight.delete(entry);

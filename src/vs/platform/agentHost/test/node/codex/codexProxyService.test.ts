@@ -16,6 +16,7 @@ import {
 } from '../../../node/shared/copilotApiService.js';
 import { CodexProxyService, remapCodexReviewerModel } from '../../../node/codex/codexProxyService.js';
 import { extractForwardedErrorInfo } from '../../../node/shared/proxyChatError.js';
+import type { IByokResponsesUpstream } from '../../../node/byokLm/upstreams/byokUpstreams.js';
 import type { ILocalResponsesUpstream, ILocalUpstreamResponse } from '../../../node/localModels/upstreams/localResponsesUpstream.js';
 
 // #region Test fakes
@@ -106,6 +107,31 @@ class FakeLocalResponsesUpstream implements ILocalResponsesUpstream {
 	}
 }
 
+/** BYOK upstream double: same shape as the local one, so branch precedence is observable. */
+class FakeByokResponsesUpstream implements IByokResponsesUpstream {
+	declare readonly _serviceBrand: undefined;
+
+	readonly servedBodies: string[] = [];
+	serves: (modelId: string | undefined) => boolean = () => false;
+	status = 200;
+	contentType = 'text/event-stream';
+	sse = 'event: response.completed\ndata: {}\n\n';
+
+	servesModel(modelId: string | undefined): boolean {
+		return this.serves(modelId);
+	}
+
+	async respondToResponses(body: string): Promise<ILocalUpstreamResponse> {
+		this.servedBodies.push(body);
+		const encoded = new TextEncoder().encode(this.sse);
+		return {
+			status: this.status,
+			headers: { 'content-type': this.contentType },
+			body: new ReadableStream<Uint8Array>({ start: controller => { controller.enqueue(encoded); controller.close(); } }),
+		};
+	}
+}
+
 // #endregion
 
 // #region HTTP helpers
@@ -169,9 +195,9 @@ suite('CodexProxyService', () => {
 
 	ensureNoDisposablesAreLeakedInTestSuite();
 
-	async function withProxy(fn: (handle: { baseUrl: string; nonce: string }, fake: FakeCopilotApiService) => Promise<void>, now?: () => number, local?: FakeLocalResponsesUpstream): Promise<void> {
+	async function withProxy(fn: (handle: { baseUrl: string; nonce: string }, fake: FakeCopilotApiService) => Promise<void>, now?: () => number, local?: FakeLocalResponsesUpstream, byok?: FakeByokResponsesUpstream): Promise<void> {
 		const fake = new FakeCopilotApiService();
-		const service = new CodexProxyService(now, new NullLogService(), fake, local ?? new FakeLocalResponsesUpstream());
+		const service = new CodexProxyService(now, new NullLogService(), fake, local ?? new FakeLocalResponsesUpstream(), byok ?? new FakeByokResponsesUpstream());
 		const handle = await service.start(TOKEN);
 		try {
 			await fn(handle, fake);
@@ -478,6 +504,57 @@ suite('CodexProxyService', () => {
 				assert.strictEqual(local.servedBodies.length, 2);
 				assert.strictEqual(JSON.parse(local.servedBodies[1]).model, LOCAL_ID);
 			}, undefined, local);
+		});
+	});
+
+	suite('BYOK upstream', () => {
+		const BYOK_ID = 'ollama/qwen3-coder';
+
+		test('routes a BYOK selection id to the BYOK upstream and never to CAPI', async () => {
+			const byok = new FakeByokResponsesUpstream();
+			byok.serves = id => id === BYOK_ID;
+			await withProxy(async (handle, fake) => {
+				const response = await postResponses(`${handle.baseUrl}/v1/responses`, {
+					headers: { 'Authorization': `Bearer ${handle.nonce}` },
+					body: JSON.stringify({ model: BYOK_ID, stream: true, input: [] }),
+				});
+				assert.strictEqual(response.status, 200);
+				assert.ok(response.body.includes('response.completed'), response.body);
+				assert.strictEqual(fake.responsesCalls.length, 0, 'CAPI must not see a BYOK-model request');
+				assert.strictEqual(byok.servedBodies.length, 1);
+				assert.strictEqual(JSON.parse(byok.servedBodies[0]).model, BYOK_ID);
+			}, undefined, undefined, byok);
+		});
+
+		test('an on-device id claimed by both upstreams rides the local branch first', async () => {
+			const local = new FakeLocalResponsesUpstream();
+			local.serves = () => true;
+			const byok = new FakeByokResponsesUpstream();
+			byok.serves = () => true;
+			await withProxy(async (handle, fake) => {
+				await postResponses(`${handle.baseUrl}/v1/responses`, {
+					headers: { 'Authorization': `Bearer ${handle.nonce}` },
+					body: JSON.stringify({ model: 'vscode-on-device/mai-code', stream: true, input: [] }),
+				});
+				assert.strictEqual(fake.responsesCalls.length, 0);
+				assert.strictEqual(local.servedBodies.length, 1);
+				assert.strictEqual(byok.servedBodies.length, 0);
+			}, undefined, local, byok);
+		});
+
+		test('a BYOK 404 (model not in any window) is written through unchanged', async () => {
+			const byok = new FakeByokResponsesUpstream();
+			byok.serves = () => true;
+			byok.status = 404;
+			byok.contentType = 'application/json';
+			byok.sse = JSON.stringify({ error: { type: 'not_found_error', message: 'not available' } });
+			await withProxy(async handle => {
+				const response = await postResponses(`${handle.baseUrl}/v1/responses`, {
+					headers: { 'Authorization': `Bearer ${handle.nonce}` },
+					body: JSON.stringify({ model: BYOK_ID, stream: true, input: [] }),
+				});
+				assert.strictEqual(response.status, 404);
+			}, undefined, undefined, byok);
 		});
 	});
 

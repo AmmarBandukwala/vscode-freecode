@@ -20,6 +20,7 @@ import {
 } from '../../node/shared/copilotApiService.js';
 import { PROXY_ERROR_PREFIX, tryParseForwardedChatError } from '../../node/shared/proxyChatError.js';
 import { ClaudeProxyService } from '../../node/claude/claudeProxyService.js';
+import type { IByokMessagesUpstream } from '../../node/byokLm/upstreams/byokUpstreams.js';
 import type { ILocalMessagesUpstream } from '../../node/localModels/upstreams/localMessagesUpstream.js';
 import type { ILocalUpstreamResponse } from '../../node/localModels/upstreams/localResponsesUpstream.js';
 
@@ -365,8 +366,35 @@ class FakeLocalMessagesUpstream implements ILocalMessagesUpstream {
 	}
 }
 
-function createProxyService(fakeApi: FakeCopilotApiService, local?: FakeLocalMessagesUpstream): ClaudeProxyService {
-	return new ClaudeProxyService(new NullLogService(), fakeApi, local ?? new FakeLocalMessagesUpstream());
+/** BYOK upstream double: same shape as the local one, so branch precedence is observable. */
+class FakeByokMessagesUpstream implements IByokMessagesUpstream {
+	declare readonly _serviceBrand: undefined;
+
+	readonly servedBodies: string[] = [];
+	readonly conversationIds: (string | undefined)[] = [];
+	serves: (modelId: string | undefined) => boolean = () => false;
+	status = 200;
+	contentType = 'text/event-stream';
+	sse = 'event: message_stop\ndata: {"type":"message_stop"}\n\n';
+
+	servesModel(modelId: string | undefined): boolean {
+		return this.serves(modelId);
+	}
+
+	async respondToMessages(body: string, _signal: AbortSignal, conversationId?: string): Promise<ILocalUpstreamResponse> {
+		this.servedBodies.push(body);
+		this.conversationIds.push(conversationId);
+		const encoded = new TextEncoder().encode(this.sse);
+		return {
+			status: this.status,
+			headers: { 'content-type': this.contentType },
+			body: new ReadableStream<Uint8Array>({ start: controller => { controller.enqueue(encoded); controller.close(); } }),
+		};
+	}
+}
+
+function createProxyService(fakeApi: FakeCopilotApiService, local?: FakeLocalMessagesUpstream, byok?: FakeByokMessagesUpstream): ClaudeProxyService {
+	return new ClaudeProxyService(new NullLogService(), fakeApi, local ?? new FakeLocalMessagesUpstream(), byok ?? new FakeByokMessagesUpstream());
 }
 
 const TOKEN = 'gh-test-token';
@@ -788,6 +816,76 @@ suite('ClaudeProxyService', () => {
 			});
 			assert.strictEqual(res.status, 409);
 			assert.strictEqual((res.parsed as { error?: { type?: string } }).error?.type, 'not_found_error');
+		});
+	});
+
+	// #endregion
+
+	// #region BYOK upstream
+
+	suite('BYOK upstream', () => {
+		const BYOK_ID = 'ollama/qwen3-coder';
+
+		test('routes a BYOK selection id to the BYOK upstream and never to CAPI', async () => {
+			const fake = new FakeCopilotApiService();
+			const byok = new FakeByokMessagesUpstream();
+			byok.serves = id => id === BYOK_ID;
+			const service = store.add(createProxyService(fake, undefined, byok));
+			const handle = store.add(await service.start(TOKEN));
+			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
+				method: 'POST',
+				headers: {
+					'Authorization': `Bearer ${handle.nonce}.sess-local`,
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify({ model: BYOK_ID, messages: [{ role: 'user', content: 'hi' }], max_tokens: 8, stream: true }),
+			});
+			assert.strictEqual(res.status, 200);
+			assert.ok(res.body.includes('message_stop'), res.body);
+			assert.strictEqual(fake.messagesCalls.length, 0, 'CAPI must not see a BYOK-model request');
+			assert.strictEqual(byok.servedBodies.length, 1);
+			assert.strictEqual(JSON.parse(byok.servedBodies[0]).model, BYOK_ID);
+			assert.deepStrictEqual(byok.conversationIds, ['sess-local'], 'the bearer session id is handed over as the conversation id');
+		});
+
+		test('a BYOK id is not rejected by the Claude model-id 404', async () => {
+			// `ollama/qwen3-coder` is no Claude model id; the BYOK branch must claim the request
+			// before `tryParseClaudeModelId` or the SDK would see "Unknown model".
+			const fake = new FakeCopilotApiService();
+			const byok = new FakeByokMessagesUpstream();
+			byok.serves = () => true;
+			const service = store.add(createProxyService(fake, undefined, byok));
+			const handle = store.add(await service.start(TOKEN));
+			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
+				method: 'POST',
+				headers: {
+					'Authorization': `Bearer ${handle.nonce}.sess-local`,
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify({ model: BYOK_ID, messages: [], max_tokens: 8 }),
+			});
+			assert.strictEqual(res.status, 200);
+			assert.strictEqual(fake.messagesCalls.length, 0);
+		});
+
+		test('an on-device id claimed by both upstreams rides the local branch first', async () => {
+			const fake = new FakeCopilotApiService();
+			const local = new FakeLocalMessagesUpstream();
+			local.serves = () => true;
+			const byok = new FakeByokMessagesUpstream();
+			byok.serves = () => true;
+			const service = store.add(createProxyService(fake, local, byok));
+			const handle = store.add(await service.start(TOKEN));
+			await fetchJson(`${handle.baseUrl}/v1/messages`, {
+				method: 'POST',
+				headers: {
+					'Authorization': `Bearer ${handle.nonce}.sess-local`,
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify({ model: 'vscode-on-device/mai-code', messages: [], max_tokens: 8 }),
+			});
+			assert.strictEqual(local.servedBodies.length, 1);
+			assert.strictEqual(byok.servedBodies.length, 0);
 		});
 	});
 
@@ -1258,7 +1356,7 @@ suite('ClaudeProxyService', () => {
 				resolveRestrictedTelemetryContext: () => Promise.resolve({ restrictedTelemetryEnabled: false, trackingId: undefined, telemetryEndpoint: undefined }),
 				resolveApiEndpoint: () => Promise.resolve(undefined),
 			};
-			const service = store.add(new ClaudeProxyService(new NullLogService(), wrapped, new FakeLocalMessagesUpstream()));
+			const service = store.add(new ClaudeProxyService(new NullLogService(), wrapped, new FakeLocalMessagesUpstream(), new FakeByokMessagesUpstream()));
 			const handle = store.add(await service.start(TOKEN));
 
 			const u = new URL(`${handle.baseUrl}/v1/messages`);
@@ -1325,7 +1423,7 @@ suite('ClaudeProxyService', () => {
 				resolveRestrictedTelemetryContext: fake.resolveRestrictedTelemetryContext.bind(fake),
 				resolveApiEndpoint: fake.resolveApiEndpoint.bind(fake),
 			};
-			const service = new ClaudeProxyService(new NullLogService(), wrapped, new FakeLocalMessagesUpstream());
+			const service = new ClaudeProxyService(new NullLogService(), wrapped, new FakeLocalMessagesUpstream(), new FakeByokMessagesUpstream());
 			const handle = await service.start(TOKEN);
 
 			const inflight = fetchJson(`${handle.baseUrl}/v1/messages`, {

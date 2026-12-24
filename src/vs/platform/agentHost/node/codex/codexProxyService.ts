@@ -11,6 +11,8 @@ import { createDecorator } from '../../../instantiation/common/instantiation.js'
 import { ILogService } from '../../../log/common/log.js';
 import { CopilotApiError, ICopilotApiService } from '../shared/copilotApiService.js';
 import { ILocalResponsesUpstream } from '../localModels/upstreams/localResponsesUpstream.js';
+import { IByokResponsesUpstream } from '../byokLm/upstreams/byokUpstreams.js';
+import { IUpstreamResponse } from '../shared/upstreamResponse.js';
 import { buildForwardedChatError, encodeForwardedChatError } from '../shared/proxyChatError.js';
 import type { JsonValue } from './protocol/generated/serde_json/JsonValue.js';
 import {
@@ -182,6 +184,7 @@ export class CodexProxyService extends LoopbackProxyServer<ICodexProxyState, str
 		@ILogService logService: ILogService,
 		@ICopilotApiService private readonly _copilotApiService: ICopilotApiService,
 		@ILocalResponsesUpstream private readonly _localUpstream: ILocalResponsesUpstream,
+		@IByokResponsesUpstream private readonly _byokUpstream: IByokResponsesUpstream,
 	) {
 		super(PROXY_USER_FACING_NAME, logService);
 	}
@@ -262,6 +265,28 @@ export class CodexProxyService extends LoopbackProxyServer<ICodexProxyState, str
 		}
 
 		writeJsonError(res, 404, 'not_found_error', `No route for ${method} ${pathname}`);
+	}
+
+	/** Writes an upstream response through to the CLI, stopping early once the client has gone. */
+	private async _pipeUpstream(upstream: IUpstreamResponse, res: http.ServerResponse, entry: IProxyInFlight): Promise<void> {
+		res.writeHead(upstream.status, upstream.headers);
+		const reader = upstream.body.getReader();
+		try {
+			while (true) {
+				const { done, value } = await reader.read();
+				if (done || entry.clientGone) {
+					break;
+				}
+				if (value) {
+					res.write(Buffer.from(value));
+				}
+			}
+		} finally {
+			try {
+				reader.releaseLock();
+			} catch { /* ignore */ }
+		}
+		res.end();
 	}
 
 	private async _handleResponses(
@@ -364,25 +389,15 @@ export class CodexProxyService extends LoopbackProxyServer<ICodexProxyState, str
 			// below is unchanged until the Stage B removals.
 			if (this._localUpstream.servesModel(readResponsesModelId(body))) {
 				this._logService.info(`[${PROXY_USER_FACING_NAME}] routing to the local model bridge...`);
-				const local = await this._localUpstream.respondToResponses(body, entry.ac.signal);
-				res.writeHead(local.status, local.headers);
-				const localReader = local.body.getReader();
-				try {
-					while (true) {
-						const { done, value } = await localReader.read();
-						if (done || entry.clientGone) {
-							break;
-						}
-						if (value) {
-							res.write(Buffer.from(value));
-						}
-					}
-				} finally {
-					try {
-						localReader.releaseLock();
-					} catch { /* ignore */ }
-				}
-				res.end();
+				await this._pipeUpstream(await this._localUpstream.respondToResponses(body, entry.ac.signal), res, entry);
+				return;
+			}
+			// BYOK branch: a request whose model is a `vendor/[group/]id` selection id is served by a
+			// renderer's LM API through the BYOK bridge. Checked after the local branch because the
+			// on-device selection id carries a slash too but belongs to the bridge.
+			if (this._byokUpstream.servesModel(readResponsesModelId(body))) {
+				this._logService.info(`[${PROXY_USER_FACING_NAME}] routing to a BYOK model...`);
+				await this._pipeUpstream(await this._byokUpstream.respondToResponses(body, entry.ac.signal), res, entry);
 				return;
 			}
 			this._logService.info(`[${PROXY_USER_FACING_NAME}] forwarding to CAPI responses...`);
