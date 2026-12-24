@@ -126,8 +126,8 @@
 **Interfaces:**
 - Produces: `IProductConfiguration.defaultChatAgent?: IDefaultChatAgent` — all later tasks and Stage B rely on the optional type.
 
-- [ ] **Step 1:** Make the type optional first; run `pnpm run typecheck-client` and capture the full error list — that list is the work queue (pins Review Focus #2's static half).
-- [ ] **Step 2:** Edit `product.json` (validate with `node -e "JSON.parse(require('fs').readFileSync('product.json','utf8'))"`).
+- [x] **Step 1:** Make the type optional first; run `pnpm run typecheck-client` and capture the full error list — that list is the work queue (pins Review Focus #2's static half).
+- [x] **Step 2:** Edit `product.json` (validate with `node -e "JSON.parse(require('fs').readFileSync('product.json','utf8'))"`).
 - [ ] **Step 3:** Work the queue: guard each read site. Copilot-gated features (default account provider, entitlement/quota UI, gallery Copilot-migration entries) must go silent, not throw.
 - [ ] **Step 4:** `pnpm run typecheck-client` → exit 0.
 - [ ] **Step 5:** `./scripts/test.sh --grep "chat"` and `./scripts/test.sh --grep "account"` and `./scripts/test.sh --grep "extension management"` → pass (fix tests that asserted Copilot-endpoint behavior by deleting those cases — deleted functionality takes its tests).

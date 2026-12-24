@@ -358,9 +358,6 @@ suite('Agent Host PR test selection', () => {
 				`${e2eDirectory}/conformance/agentHostConformance.integrationTest.ts`,
 				`${e2eDirectory}/providers/claudeAgentHostE2E.integrationTest.ts`,
 				`${e2eDirectory}/providers/codexAgentHostE2E.integrationTest.ts`,
-				`${e2eDirectory}/providers/copilotAgentHostE2E.integrationTest.ts`,
-				`${e2eDirectory}/providers/copilotManagedSettingsAgentHostE2E.integrationTest.ts`,
-				`${e2eDirectory}/providers/copilotOtelAgentHostE2E.integrationTest.ts`,
 			],
 		});
 	});
@@ -467,8 +464,6 @@ suite('Agent Host test profile registration', () => {
 		for (const relativePath of [
 			'src/vs/platform/agentHost/test/node/e2e/suites/fileOperationsSuite.ts',
 			'src/vs/platform/agentHost/test/node/e2e/suites/multiChatSuite.ts',
-			'src/vs/platform/agentHost/test/node/e2e/suites/copilotCoverageSuite.ts',
-			'src/vs/platform/agentHost/test/node/providerIntegration/copilotOtel.integrationTest.ts',
 		]) {
 			const source = ts.createSourceFile(relativePath, readFileSync(path.join(repositoryRoot, relativePath), 'utf8'), ts.ScriptTarget.Latest, true);
 			const visit = (node: ts.Node): void => {
@@ -494,10 +489,6 @@ suite('Agent Host test profile registration', () => {
 			'inspects git status',
 			'peer chat reads a file from a nested directory',
 			'peer chat creates a file in a nested directory',
-			'view range returns only the requested workspace lines',
-			'grep searches workspace content through the provider tool',
-			'glob finds a nested workspace file through the provider tool',
-			'shell tools and concurrent session events complete with OTel ',
 		].sort());
 	});
 });

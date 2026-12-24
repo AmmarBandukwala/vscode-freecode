@@ -43,7 +43,7 @@ interface IStubModel {
 }
 
 const STUB_MODELS: readonly IStubModel[] = [
-	// Every family pinned by `copilotPromptsE2E`, plus the provider default and
+	// The model families the suites pin, plus the provider default and
 	// the generic models other suites use. `supportedEndpoints` picks the dialect.
 	{ id: 'gpt-5', vendor: 'OpenAI', supportedEndpoints: ['/responses', 'ws:/responses'], maxContextWindowTokens: 400000, maxOutputTokens: 128000, maxPromptTokens: 272000, vision: true },
 	{ id: 'gpt-5-mini', vendor: 'OpenAI', supportedEndpoints: ['/responses', 'ws:/responses'], maxContextWindowTokens: 400000, maxOutputTokens: 128000, maxPromptTokens: 272000, vision: true },
