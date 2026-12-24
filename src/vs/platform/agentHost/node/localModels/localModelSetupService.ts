@@ -20,6 +20,7 @@ import { IAgentHostStorageService } from '../agentHostStorageService.js';
 import { LocalModelSetupChannel } from '../localModelSetupChannel.js';
 import { ICopilotApiService } from '../shared/copilotApiService.js';
 import type { ILocalModelProvider, LocalModelProviderSelection } from './localModelProvider.js';
+import type { IServingAccess } from './shim/servingAccess.js';
 import { resolveLocalModelCapiBaseUrls } from './shim/requestRouter.js';
 import { createNodeShimLocalModelProviderHost, ShimLocalModelProvider, type IShimLocalModelProviderHost } from './shim/shimLocalModelProvider.js';
 
@@ -39,6 +40,9 @@ export interface ILocalModelSetupService {
 	/** The provider currently owned by this process, if any. */
 	readonly provider: ILocalModelProvider | undefined;
 
+	/** The bridge serving access of the owned provider, if any; the claude/codex proxies' local upstreams' only route to `llama-server`. */
+	readonly servingAccess: IServingAccess | undefined;
+
 	/** Applies the provider selection made at client start: `shim` creates the provider and channel once and keeps them across restarts; `none` disposes them. Returns the provider to install. */
 	applySelection(selection: LocalModelProviderSelection): ILocalModelProvider | undefined;
 }
@@ -48,6 +52,7 @@ export class NullLocalModelSetupService implements ILocalModelSetupService {
 	declare readonly _serviceBrand: undefined;
 	readonly isLocalAgentHost = false;
 	readonly provider = undefined;
+	readonly servingAccess = undefined;
 
 	applySelection(_selection: LocalModelProviderSelection): undefined {
 		return undefined;
@@ -81,6 +86,10 @@ export class LocalModelSetupService extends Disposable implements ILocalModelSet
 
 	get provider(): ILocalModelProvider | undefined {
 		return this._provider;
+	}
+
+	get servingAccess(): IServingAccess | undefined {
+		return this._provider?.servingAccess;
 	}
 
 	applySelection(selection: LocalModelProviderSelection): ILocalModelProvider | undefined {

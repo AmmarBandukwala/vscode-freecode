@@ -10,6 +10,7 @@ import { SSEParser } from '../../../../base/common/sseParser.js';
 import { createDecorator } from '../../../instantiation/common/instantiation.js';
 import { ILogService } from '../../../log/common/log.js';
 import { CopilotApiError, ICopilotApiService } from '../shared/copilotApiService.js';
+import { ILocalResponsesUpstream } from '../localModels/upstreams/localResponsesUpstream.js';
 import { buildForwardedChatError, encodeForwardedChatError } from '../shared/proxyChatError.js';
 import type { JsonValue } from './protocol/generated/serde_json/JsonValue.js';
 import {
@@ -152,6 +153,16 @@ function writeJsonError(res: http.ServerResponse, status: number, type: string, 
 	res.end(JSON.stringify({ error: { type, message } }));
 }
 
+/** The `model` id of a `/v1/responses` body, or `undefined` when it cannot be read. */
+function readResponsesModelId(body: string): string | undefined {
+	try {
+		const parsed = JSON.parse(body) as { model?: unknown };
+		return typeof parsed.model === 'string' ? parsed.model : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 /**
  * Local HTTP server that speaks the OpenAI Responses API on its inbound
  * side and forwards to {@link ICopilotApiService.responses} on the
@@ -170,6 +181,7 @@ export class CodexProxyService extends LoopbackProxyServer<ICodexProxyState, str
 		private readonly _now: () => number = () => performance.now(),
 		@ILogService logService: ILogService,
 		@ICopilotApiService private readonly _copilotApiService: ICopilotApiService,
+		@ILocalResponsesUpstream private readonly _localUpstream: ILocalResponsesUpstream,
 	) {
 		super(PROXY_USER_FACING_NAME, logService);
 	}
@@ -347,6 +359,32 @@ export class CodexProxyService extends LoopbackProxyServer<ICodexProxyState, str
 		const headers = buildOutboundHeaders(req.headers);
 
 		try {
+			// Local bridge branch: a request whose model is an on-device selection id is served by the
+			// loopback `llama-server` through the bridge and never forwarded to CAPI. The CAPI branch
+			// below is unchanged until the Stage B removals.
+			if (this._localUpstream.servesModel(readResponsesModelId(body))) {
+				this._logService.info(`[${PROXY_USER_FACING_NAME}] routing to the local model bridge...`);
+				const local = await this._localUpstream.respondToResponses(body, entry.ac.signal);
+				res.writeHead(local.status, local.headers);
+				const localReader = local.body.getReader();
+				try {
+					while (true) {
+						const { done, value } = await localReader.read();
+						if (done || entry.clientGone) {
+							break;
+						}
+						if (value) {
+							res.write(Buffer.from(value));
+						}
+					}
+				} finally {
+					try {
+						localReader.releaseLock();
+					} catch { /* ignore */ }
+				}
+				res.end();
+				return;
+			}
 			this._logService.info(`[${PROXY_USER_FACING_NAME}] forwarding to CAPI responses...`);
 			const upstream = await this._copilotApiService.responses(dispatchedToken, body, { headers, signal: entry.ac.signal, suppressIntegrationId: true });
 			const contentType = upstream.headers.get('content-type') ?? 'application/json';

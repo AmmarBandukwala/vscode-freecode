@@ -16,6 +16,7 @@ import {
 } from '../../../node/shared/copilotApiService.js';
 import { CodexProxyService, remapCodexReviewerModel } from '../../../node/codex/codexProxyService.js';
 import { extractForwardedErrorInfo } from '../../../node/shared/proxyChatError.js';
+import type { ILocalResponsesUpstream, ILocalUpstreamResponse } from '../../../node/localModels/upstreams/localResponsesUpstream.js';
 
 // #region Test fakes
 
@@ -73,6 +74,35 @@ class FakeCopilotApiService implements ICopilotApiService {
 			},
 		}, { highWaterMark: 0 });
 		return new Response(stream, { status: 200, headers: { 'content-type': this.responseContentType } });
+	}
+}
+
+/** Local upstream double: claims models per `serves`, records bodies, replays a canned response. */
+class FakeLocalResponsesUpstream implements ILocalResponsesUpstream {
+	declare readonly _serviceBrand: undefined;
+
+	readonly servedBodies: string[] = [];
+	serves: (modelId: string | undefined) => boolean = () => false;
+	respondError: Error | undefined;
+	status = 200;
+	contentType = 'text/event-stream';
+	sse = 'event: response.completed\ndata: {}\n\n';
+
+	servesModel(modelId: string | undefined): boolean {
+		return this.serves(modelId);
+	}
+
+	async respondToResponses(body: string): Promise<ILocalUpstreamResponse> {
+		this.servedBodies.push(body);
+		if (this.respondError) {
+			throw this.respondError;
+		}
+		const encoded = new TextEncoder().encode(this.sse);
+		return {
+			status: this.status,
+			headers: { 'content-type': this.contentType },
+			body: new ReadableStream<Uint8Array>({ start: controller => { controller.enqueue(encoded); controller.close(); } }),
+		};
 	}
 }
 
@@ -139,9 +169,9 @@ suite('CodexProxyService', () => {
 
 	ensureNoDisposablesAreLeakedInTestSuite();
 
-	async function withProxy(fn: (handle: { baseUrl: string; nonce: string }, fake: FakeCopilotApiService) => Promise<void>, now?: () => number): Promise<void> {
+	async function withProxy(fn: (handle: { baseUrl: string; nonce: string }, fake: FakeCopilotApiService) => Promise<void>, now?: () => number, local?: FakeLocalResponsesUpstream): Promise<void> {
 		const fake = new FakeCopilotApiService();
-		const service = new CodexProxyService(now, new NullLogService(), fake);
+		const service = new CodexProxyService(now, new NullLogService(), fake, local ?? new FakeLocalResponsesUpstream());
 		const handle = await service.start(TOKEN);
 		try {
 			await fn(handle, fake);
@@ -381,6 +411,73 @@ suite('CodexProxyService', () => {
 			await postResponses(`${handle.baseUrl}/v1/responses`, { headers, body: JSON.stringify({ model: 'gpt-5-codex', input: [] }) });
 			await postResponses(`${handle.baseUrl}/v1/responses`, { headers, body: JSON.stringify({ model: 'codex-auto-review', input: [] }) });
 			assert.strictEqual(JSON.parse(fake.responsesCalls.at(-1)!.body).model, 'gpt-5-codex');
+		});
+	});
+
+	suite('local upstream', () => {
+		const LOCAL_ID = 'vscode-on-device/mai-code';
+
+		test('routes a bridge selection id to the local upstream and never to CAPI', async () => {
+			const local = new FakeLocalResponsesUpstream();
+			local.serves = id => id === LOCAL_ID;
+			await withProxy(async (handle, fake) => {
+				const response = await postResponses(`${handle.baseUrl}/v1/responses`, {
+					headers: { 'Authorization': `Bearer ${handle.nonce}` },
+					body: JSON.stringify({ model: LOCAL_ID, stream: true, input: [] }),
+				});
+				assert.strictEqual(response.status, 200);
+				assert.ok(response.body.includes('response.completed'), response.body);
+				assert.strictEqual(fake.responsesCalls.length, 0, 'CAPI must not see a local-model request');
+				assert.strictEqual(local.servedBodies.length, 1);
+				assert.strictEqual(JSON.parse(local.servedBodies[0]).model, LOCAL_ID);
+			}, undefined, local);
+		});
+
+		test('cloud model ids still ride CAPI and never reach the local upstream', async () => {
+			const local = new FakeLocalResponsesUpstream();
+			local.serves = id => id === LOCAL_ID;
+			await withProxy(async (handle, fake) => {
+				await postResponses(`${handle.baseUrl}/v1/responses`, {
+					headers: { 'Authorization': `Bearer ${handle.nonce}` },
+					body: JSON.stringify({ model: 'gpt-5', stream: true, input: [] }),
+				});
+				assert.strictEqual(fake.responsesCalls.length, 1);
+				assert.strictEqual(local.servedBodies.length, 0);
+			}, undefined, local);
+		});
+
+		test('a fail-closed local response (409) is written through unchanged', async () => {
+			const local = new FakeLocalResponsesUpstream();
+			local.serves = () => true;
+			local.status = 409;
+			local.contentType = 'application/json';
+			local.sse = JSON.stringify({ error: { type: 'model_not_active', message: 'MAI Code is not loaded.' } });
+			await withProxy(async handle => {
+				const response = await postResponses(`${handle.baseUrl}/v1/responses`, {
+					headers: { 'Authorization': `Bearer ${handle.nonce}` },
+					body: JSON.stringify({ model: LOCAL_ID, stream: true, input: [] }),
+				});
+				assert.strictEqual(response.status, 409);
+				assert.strictEqual(JSON.parse(response.body).error.type, 'model_not_active');
+			}, undefined, local);
+		});
+
+		test('a reviewer request remapped onto the local model rides the local branch too', async () => {
+			const local = new FakeLocalResponsesUpstream();
+			local.serves = id => id === LOCAL_ID;
+			await withProxy(async (handle, fake) => {
+				await postResponses(`${handle.baseUrl}/v1/responses`, {
+					headers: { 'Authorization': `Bearer ${handle.nonce}` },
+					body: JSON.stringify({ model: LOCAL_ID, stream: true, input: [] }),
+				});
+				await postResponses(`${handle.baseUrl}/v1/responses`, {
+					headers: { 'Authorization': `Bearer ${handle.nonce}` },
+					body: JSON.stringify({ model: 'codex-auto-review', stream: true, input: [] }),
+				});
+				assert.strictEqual(fake.responsesCalls.length, 0);
+				assert.strictEqual(local.servedBodies.length, 2);
+				assert.strictEqual(JSON.parse(local.servedBodies[1]).model, LOCAL_ID);
+			}, undefined, local);
 		});
 	});
 

@@ -76,7 +76,7 @@ function createHarness(disposables: Pick<DisposableStore, 'add'>, fetch: FetchFu
 	instantiationService.stub(IAgentHostGitHubEndpointService, endpoints);
 	instantiationService.stub(ISessionDataService, createNullSessionDataService());
 	instantiationService.stub(IAgentHostFileEditCoordinator, disposables.add(new AgentHostFileEditCoordinator()));
-	instantiationService.stub(ICodexProxyService, disposables.add(new CodexProxyService(undefined, logService, apiService)));
+	instantiationService.stub(ICodexProxyService, disposables.add(new CodexProxyService(undefined, logService, apiService, { _serviceBrand: undefined, servesModel: () => false, respondToResponses: () => { throw new Error('local models are not used by this test'); } })));
 	instantiationService.stub(IAgentHostWorktreeIsolation, new NullAgentHostWorktreeIsolation());
 	instantiationService.stub(IAgentHostStartupPerformance, NullAgentHostStartupPerformance);
 	instantiationService.stub(IAgentHostCustomizationEnablementService, createNoopCustomizationEnablementService());

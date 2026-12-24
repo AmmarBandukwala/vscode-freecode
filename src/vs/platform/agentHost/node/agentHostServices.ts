@@ -44,6 +44,7 @@ import { ClaudeAgentSdkService, IClaudeAgentSdkService } from './claude/claudeAg
 import { ClaudeProxyService, IClaudeProxyService } from './claude/claudeProxyService.js';
 import { ByokLmProxyService, IByokLmProxyService, NullByokLmProxyService } from './byokLm/byokLmProxyService.js';
 import { ILocalModelSetupService, LocalModelSetupService, NullLocalModelSetupService } from './localModels/localModelSetupService.js';
+import { ILocalResponsesUpstream, LocalResponsesUpstream } from './localModels/upstreams/localResponsesUpstream.js';
 import { CodexProxyService, ICodexProxyService } from './codex/codexProxyService.js';
 import { NodeWorkerDiffComputeService } from './diffComputeService.js';
 import { NetworkDiagnosticsService, INetworkDiagnosticsService } from './networkDiagnosticsService.js';
@@ -191,4 +192,6 @@ export function registerAgentHostHostServices(services: ServiceCollection, input
 		ILocalModelSetupService,
 		inputs.localModel?.kind === 'localUtilityProcess' ? new SyncDescriptor(LocalModelSetupService) : new NullLocalModelSetupService(),
 	);
+	// Inert where `ILocalModelSetupService` owns no provider: the proxies' local branches never claim a model then.
+	services.set(ILocalResponsesUpstream, new SyncDescriptor(LocalResponsesUpstream));
 }

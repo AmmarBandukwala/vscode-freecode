@@ -7837,6 +7837,7 @@ suite('CopilotAgent', () => {
 			_serviceBrand: undefined,
 			isLocalAgentHost: true,
 			provider: undefined,
+			servingAccess: undefined,
 			applySelection: selection => {
 				selections.push(selection);
 				return selection === 'shim' ? provider : undefined;
@@ -10470,7 +10471,7 @@ suite('CopilotAgent', () => {
 		sdkDownloader.resolvableWithoutDownload = false;
 		childServices.set(IAgentSdkDownloader, sdkDownloader);
 		childServices.set(IAgentHostCheckpointService, NULL_CHECKPOINT_SERVICE);
-		childServices.set(ICodexProxyService, disposables.add(new CodexProxyService(undefined, new NullLogService(), copilotApiService)));
+		childServices.set(ICodexProxyService, disposables.add(new CodexProxyService(undefined, new NullLogService(), copilotApiService, { _serviceBrand: undefined, servesModel: () => false, respondToResponses: () => { throw new Error('local models are not used by this test'); } })));
 		const child = disposables.add(instantiationService.createChild(childServices));
 		const codex = disposables.add(child.createInstance(CodexAgent));
 		const reporter = new AgentHostTelemetryReporter(telemetryService);
@@ -19627,7 +19628,7 @@ suite('CopilotAgent', () => {
 		});
 
 		function createComputerUseAgent(enabled: boolean, isLocalAgentHost: boolean, client: TestCopilotClient, plugin?: Pick<CopilotComputerUsePlugin, 'isAvailable' | 'installedPath' | 'getInstalledPath' | 'resolve'>, telemetryService?: ITelemetryService) {
-			const localModelSetupService: ILocalModelSetupService = { _serviceBrand: undefined, isLocalAgentHost, provider: undefined, applySelection: () => undefined };
+			const localModelSetupService: ILocalModelSetupService = { _serviceBrand: undefined, isLocalAgentHost, provider: undefined, servingAccess: undefined, applySelection: () => undefined };
 			const context = createTestAgentContext(disposables, {
 				copilotClient: client,
 				localModelSetupService,
@@ -19691,7 +19692,7 @@ suite('CopilotAgent', () => {
 		test('offers the SDK-bundled Browser Use plugin only to the local agent host when the setting is on', async () => {
 			const results = [];
 			for (const [enabled, isLocalAgentHost] of [[false, true], [true, true], [true, false]]) {
-				const localModelSetupService: ILocalModelSetupService = { _serviceBrand: undefined, isLocalAgentHost, provider: undefined, applySelection: () => undefined };
+				const localModelSetupService: ILocalModelSetupService = { _serviceBrand: undefined, isLocalAgentHost, provider: undefined, servingAccess: undefined, applySelection: () => undefined };
 				const { agent } = createTestAgentContext(disposables, {
 					copilotClient: new TestCopilotClient([]),
 					localModelSetupService,

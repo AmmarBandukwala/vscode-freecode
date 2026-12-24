@@ -38,7 +38,7 @@ import { NodeLongLivedProcessSpawner, NodeProcessControl, NodeProcessRunner, typ
 import { computeLocalModelLimits, createLocalModelRouterEnv, type ILocalModelRouterEnv } from './requestRouter.js';
 import { RouteTable } from './routeTable.js';
 import { getServerErrorActions, orphanMessage, ownedElsewhereMessage, reportLocalModelServer, ServerSupervisor, type IServerLaunchPlan, type IServerLoadProgress, type IServerLoadRecord, type IServerSupervisorState, type ServerAdmission } from './serverSupervisor.js';
-import { LocalModelServingError, systemLocalModelClock, type IDirectFamilyLookup, type ILocalModelClock, type ILocalModelFamilyLimits, type ILocalModelLiveGates, type IServingIdentity, type IServingLease, type IServingSnapshot } from './servingAccess.js';
+import { LocalModelServingError, systemLocalModelClock, type IDirectFamilyLookup, type ILocalModelClock, type ILocalModelFamilyLimits, type ILocalModelLiveGates, type IServingAccess, type IServingIdentity, type IServingLease, type IServingSnapshot } from './servingAccess.js';
 import { ServingAccess } from './servingAccessImpl.js';
 import { checkAdmission, chooseServingProfile, computeFitClass, computeFootprintBytes, isOfferableFit, reportLocalModelEligibility, spareSystemMemoryAfterAdmission, toGiB, type IAdmissionInput, type ILlamaDevice, type LocalModelFitResult } from './servingProfile.js';
 import { AZURE_ML_MODELS_DIR_NAME, LocalModelStore, LocalModelStoreError, type ILocalModelInstalledVersion, toCatalogInstallFact } from './store.js';
@@ -538,6 +538,11 @@ export class ShimLocalModelProvider extends Disposable implements ILocalModelPro
 	readonly onDidDirectRequestWait = this._onDidDirectRequestWait.event;
 
 	readonly requestHandler: LocalModelCopilotRequestHandler;
+
+	/** The serving side the proxies' local upstreams lease through; owned by this provider. */
+	get servingAccess(): IServingAccess {
+		return this._serving;
+	}
 
 	private _liveConfig: ILocalModelLiveConfig | undefined;
 	private readonly _clock: ILocalModelClock;

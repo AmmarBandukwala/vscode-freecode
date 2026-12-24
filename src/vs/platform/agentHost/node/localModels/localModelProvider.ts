@@ -13,6 +13,7 @@ import { CopilotCliConfigKey, copilotCliConfigSchema } from '../../common/copilo
 import type { ILocalModelConsent, ILocalModelStatusV1, ILocalTurnExecution } from '../../common/localModel.js';
 import type { IAgentConfigurationService } from '../agentConfigurationService.js';
 import { LOCAL_MODEL_SUPPORTED_TARGETS, type LocalModelTarget } from './shim/constants.js';
+import type { IServingAccess } from './shim/servingAccess.js';
 import type { LocalModelThinkingSupport } from './localModelThinking.js';
 
 /** Settings the provider reads live at dispatch time; pushed by `CopilotAgent` whenever root config changes. */
@@ -77,6 +78,12 @@ export interface ILocalModelProvider extends IDisposable {
 	 * because a running client keeps it until its next restart.
 	 */
 	readonly requestHandler: CopilotRequestHandler | undefined;
+
+	/**
+	 * The serving side the provider's requests run against, for local upstreams outside the request-handler path
+	 * (the claude/codex loopback proxies). Providers without a serving stack expose `undefined`.
+	 */
+	readonly servingAccess?: IServingAccess;
 
 	/** Fires when {@link getModelRows} changes. */
 	readonly onDidChangeModelRows: Event<void>;
