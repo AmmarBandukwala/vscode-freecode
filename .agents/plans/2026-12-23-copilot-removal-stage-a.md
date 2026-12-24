@@ -42,11 +42,11 @@
 **Interfaces:**
 - Produces: no npm script or workspace member references `extensions/copilot`; later tasks' `pnpm run compile` / `watch` must not mention copilot.
 
-- [ ] **Step 1:** `git rm -r --quiet extensions/copilot` (109 MB tree).
-- [ ] **Step 2:** Edit `pnpm-workspace.yaml` and `package.json` per Files. Keep lines 42-43 (`agent-host:*-copilot-meta`) and the two `onlyBuiltDependencies` copilot pins.
-- [ ] **Step 3:** Run `pnpm install` — expect exit 0 and a regenerated `pnpm-lock.yaml` without `extensions/copilot` importers.
-- [ ] **Step 4:** Verify: `grep -c "copilot" package.json` → only the two `agent-host:` script lines remain (expect `2`); `grep -n "extensions/copilot" pnpm-workspace.yaml pnpm-lock.yaml` → no matches.
-- [ ] **Step 5:** Commit: `git add -A && git commit -m "copilot-removal(A): remove copilot extension, workspace members, and build lanes"`
+- [x] **Step 1:** `git rm -r --quiet extensions/copilot` (109 MB tree).
+- [x] **Step 2:** Edit `pnpm-workspace.yaml` and `package.json` per Files. Keep lines 42-43 (`agent-host:*-copilot-meta`) and the two `onlyBuiltDependencies` copilot pins.
+- [x] **Step 3:** Run `pnpm install` — expect exit 0 and a regenerated `pnpm-lock.yaml` without `extensions/copilot` importers.
+- [x] **Step 4:** Verify: `grep -c "copilot" package.json` → only the two `agent-host:` script lines remain (expect `2`); `grep -n "extensions/copilot" pnpm-workspace.yaml pnpm-lock.yaml` → no matches.
+- [x] **Step 5:** Commit: `git add -A && git commit -m "copilot-removal(A): remove copilot extension, workspace members, and build lanes"`
 
 ### Task 2: Unregister the Copilot provider + drop Copilot version metadata (rev-3 scope)
 
@@ -63,11 +63,11 @@
 **Interfaces:**
 - Produces: `agentHostMain.ts` registers only non-Copilot providers (claude/codex); `product.copilotVersions` is never stamped (type member stays, readers degrade via `?.`); no `copilotRuntimeVersion` in any package.json; `@microsoft/copilot-sdk` remains a runtime dep (Task 4/5 packaging for it stays).
 
-- [ ] **Step 1:** Re-verify anchors with grep; confirm the only production import of `CopilotAgent` is `agentHostMain.ts` (earlier grep: rest are comments).
-- [ ] **Step 2:** Apply all Files edits.
-- [ ] **Step 3:** `pnpm run typecheck-client` — expect exit 0.
-- [ ] **Step 4:** Build once so tests can run: `pnpm run build-fast` (first run compiles client + extensions; later tasks reuse its output). Then run `./scripts/test.sh --grep "dialogs"` and `./scripts/test.sh --grep "agent host"` — expect pass (agent-host boot tests now run with the Copilot provider unregistered: this pins Review Focus #1).
-- [ ] **Step 5:** Commit: `git add -A && git commit -m "copilot-removal(A): unregister copilot provider, drop copilot version metadata"`
+- [x] **Step 1:** Re-verify anchors with grep; confirm the only production import of `CopilotAgent` is `agentHostMain.ts` (earlier grep: rest are comments).
+- [x] **Step 2:** Apply all Files edits.
+- [x] **Step 3:** `pnpm run typecheck-client` — expect exit 0.
+- [x] **Step 4:** Build once so tests can run: `pnpm run build-fast` (first run compiles client + extensions; later tasks reuse its output). Then run `./scripts/test.sh --grep "dialogs"` and `./scripts/test.sh --grep "agent host"` — expect pass (agent-host boot tests now run with the Copilot provider unregistered: this pins Review Focus #1).
+- [x] **Step 5:** Commit: `git add -A && git commit -m "copilot-removal(A): unregister copilot provider, drop copilot version metadata"`
 
 ### Task 3: build-fast copilot lane removal
 
@@ -79,11 +79,11 @@
 **Interfaces:**
 - Produces: `BuildLane = 'client' | 'extensions'`; state.json readers must ignore a legacy `copilot` field (Review Focus #3).
 
-- [ ] **Step 1:** In `build/next/test/build-fast.test.ts`, add a test: reading a saved state.json that still contains a `copilot` lane field yields a valid plan (no throw). Run it; expect FAIL against current code only if the reader is strict — if it already passes, keep the test as the pin and note so in the commit message.
-- [ ] **Step 2:** Refactor `build-fast.ts` to two lanes; delete copilot logic; update remaining tests.
-- [ ] **Step 3:** Run the build-fast tests (runner per `build/package.json` scripts, e.g. `pnpm -C build test` — confirm script name there) — expect pass.
-- [ ] **Step 4:** `pnpm run build-fast --client-only` on the repo — expect success (real state file compat check).
-- [ ] **Step 5:** Commit: `git add -A && git commit -m "copilot-removal(A): drop copilot lane from build-fast"`
+- [x] **Step 1:** In `build/next/test/build-fast.test.ts`, add a test: reading a saved state.json that still contains a `copilot` lane field yields a valid plan (no throw). Run it; expect FAIL against current code only if the reader is strict — if it already passes, keep the test as the pin and note so in the commit message.
+- [x] **Step 2:** Refactor `build-fast.ts` to two lanes; delete copilot logic; update remaining tests.
+- [x] **Step 3:** Run the build-fast tests (runner per `build/package.json` scripts, e.g. `pnpm -C build test` — confirm script name there) — expect pass.
+- [x] **Step 4:** `pnpm run build-fast --client-only` on the repo — expect success (real state file compat check).
+- [x] **Step 5:** Commit: `git add -A && git commit -m "copilot-removal(A): drop copilot lane from build-fast"`
 
 ### Task 4: Desktop packaging strip (extension + shim only; SDK/runtime packaging stays until B)
 
