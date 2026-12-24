@@ -1,6 +1,6 @@
 # Design: Remove GitHub Copilot from the Solution
 
-Date: 2026-12-23 · Status: awaiting approval (rev 2, post builder-check) · Owner: rework program (see `.agents/README.md`)
+Date: 2026-12-23 · Status: approved (rev 3; addendum 2026-12-24 from the whole-branch review) · Owner: rework program (see `.agents/README.md`)
 
 ## Intent and why
 
@@ -111,6 +111,7 @@ Remove the source that exists to serve Copilot, while keeping provider-neutral U
 - Contribs: `remoteCodingAgents`, `aiToolUsage`, `agentsVoice` (depends on Copilot voice service), plus Copilot-specific strings/commands in `onboarding`, `terminal-suggest`, `git` (generate-commit-message hooks), `merge-conflict` (resolve-merge-conflicts hook) — audit each
 - Build/test: `build/{agent-sdk,agentHost,codex,dictation-runtime}`, `test/integration/agentHost`, `scripts/code-agent-host.*`, `agent-host:*` scripts, `product.json` agent keys
 - The known coupling to solve: `sessions` contrib imports `contrib/chat` (fine, chat stays) and the agent-host providers (deleted); `remoteTunnel`/`notebook` import `contrib/chat` (unaffected)
+- **Verification checklist addition (Stage A lesson, whole-branch review 2026-12-24):** a typecheck-driven sweep only catches surfaces statically gated on `product.defaultChatAgent`; Copilot surfaces *not* gated on it stay runtime-reachable. B's gate must grep kept user-visible strings/commands/settings for Copilot (command palette titles, quick-input prompts, `chat.*` settings, policy catalog entries) and trace each to a runtime path, not just to a compile error. Stage A's own instance (the macOS "Install 'code' and optionally 'copilot' commands in PATH" action + `chat.copilotCliCommand.enabled` + `CopilotCliCommand` policy) was caught in review and fixed post-gate.
 
 ## Left to the builder
 

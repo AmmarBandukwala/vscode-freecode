@@ -1,32 +1,25 @@
 ---
 name: otel
-description: OpenTelemetry guidance for VS Code agent experiences. Use when changing Agent Host telemetry, local Copilot Chat telemetry, provider-native spans or metrics, OTel settings and managed policy, trace persistence/export, or monitoring documentation.
+description: OpenTelemetry guidance for VS Code agent experiences. Use when changing Agent Host telemetry, provider-native spans or metrics, OTel settings and managed policy, trace persistence/export, or monitoring documentation.
 ---
 
 # OpenTelemetry in VS Code
 
-Start by identifying the execution surface. VS Code has separate OTel pipelines with different owners and configuration:
+Start by identifying the execution surface:
 
 | Surface | Process and producer | Configuration | Authoritative VS Code document |
 |---|---|---|---|
-| Agent Host sessions (Copilot, Claude, Codex) | Provider-native telemetry routed by the Agent Host utility process | `chat.agentHost.otel.*` | [`src/vs/platform/agentHost/OTEL.md`](../../../src/vs/platform/agentHost/OTEL.md) |
-| Local Copilot Chat | Copilot Chat extension host and `IOTelService` | `github.copilot.chat.otel.*` | [`extensions/copilot/docs/monitoring/agent_monitoring.md`](../../../extensions/copilot/docs/monitoring/agent_monitoring.md) |
-
-Do not combine these pipelines or assume that a setting for one configures another.
+| Agent Host sessions (Claude, Codex) | Provider-native telemetry routed by the Agent Host utility process | `chat.agentHost.otel.*` | [`src/vs/platform/agentHost/OTEL.md`](../../../src/vs/platform/agentHost/OTEL.md) |
 
 ## Current architecture
 
-Agent Host is the current execution architecture for Copilot, Claude, and Codex agent sessions. It owns routing, optional trace interception and SQLite persistence, resource normalization, and cross-provider trace context. Each provider owns its native instrumentation.
-
-The extension-host Copilot CLI source remains as a fallback when Agent Host is unavailable and to support legacy-session migration. It is normally hidden when Agent Host is available and is not the current Agent Host architecture. Do not use it as a model for new work.
-
-Local Copilot Chat remains a separate user-visible extension-host surface. Its foreground chat, LLM, tool, hook, metric, and event instrumentation continues to use `IOTelService` under `extensions/copilot/src/platform/otel/`.
+Agent Host is the current execution architecture for Claude and Codex agent sessions. It owns routing, optional trace interception and SQLite persistence, resource normalization, and cross-provider trace context. Each provider owns its native instrumentation.
 
 ## Runtime version discipline
 
 Copilot's native OTel signal contract lives in `github/copilot-agent-runtime`, not in VS Code's TypeScript attribute constants. Before auditing or changing the integration:
 
-1. Read the `@microsoft/copilot-sdk` version from the root importer (`.`) of `pnpm-lock.yaml` and the bundled runtime version from `copilotRuntimeVersion` in the root `package.json`.
+1. Read the `@microsoft/copilot-sdk` version from the root importer (`.`) of `pnpm-lock.yaml`.
 2. Resolve the matching immutable runtime tag and commit.
 3. Read the runtime monitoring reference and implementation at that revision.
 4. Use runtime `main` only after confirming that the relevant files are unchanged from the bundled revision.
@@ -70,24 +63,6 @@ Agent Host supports two routing modes:
 
 Read `src/vs/platform/agentHost/OTEL.md` before changing either mode.
 
-### Local Copilot Chat
-
-```text
-extensions/copilot/src/platform/otel/
-├── common/                                      # IOTelService, config, attributes, events, metrics
-└── node/                                        # SDK implementation and exporters
-
-extensions/copilot/src/extension/
-├── prompt/node/chatMLFetcher.ts                 # chat spans
-├── intents/node/toolCallingLoop.ts              # invoke_agent spans
-├── tools/vscode-node/toolsService.ts            # execute_tool spans
-├── chat/vscode-node/chatHookService.ts           # execute_hook spans
-├── byok/vscode-node/                            # BYOK chat spans
-└── trajectory/vscode-node/                      # Agent Debug Log conversion
-```
-
-For extension-emitted attributes, use constants from `extensions/copilot/src/platform/otel/common/genAiAttributes.ts`. Those constants are not authoritative for provider-native Agent Host telemetry.
-
 ## Configuration checklist
 
 When changing Agent Host configuration:
@@ -99,13 +74,6 @@ When changing Agent Host configuration:
 5. Update `src/vs/platform/agentHost/OTEL.md`.
 6. Add focused translation and integration tests.
 7. Invoke the `policy-and-managed-settings` skill for any enterprise control.
-
-When changing local Copilot Chat configuration:
-
-1. Update `extensions/copilot/package.json`.
-2. Update `resolveOTelConfig()` in `extensions/copilot/src/platform/otel/common/otelConfig.ts`.
-3. Update `agent_monitoring.md`.
-4. Add focused configuration tests.
 
 Never add a new VS Code setting merely to mirror a new runtime-owned managed setting. Follow the runtime-managed-settings ownership rules.
 
@@ -127,15 +95,6 @@ For host-produced spans:
 - Treat titles, prompts, responses, tool arguments, file paths, commands, and raw server names as sensitive content.
 - Gate sensitive content on the effective content-capture policy and apply explicit bounds where required.
 - Propagate W3C `traceparent` and `tracestate` through the provider's supported boundary.
-
-For local Copilot Chat signals:
-
-- Depend on `IOTelService`, not directly on an OTel SDK from consumers.
-- Use standard `gen_ai.*` keys when they exist.
-- Put new Copilot-specific attributes under `github.copilot.*`; do not add new `copilot_chat.*` keys.
-- Preserve documented legacy keys when existing consumers require dual emission.
-- Decide explicitly whether a new operation is exportable.
-- Keep Agent Debug Log-only records out of user OTLP and SQLite export.
 - Pass free-form content through `truncateForOTel` with the configured maximum.
 
 ## Provider boundaries
@@ -153,7 +112,6 @@ Check the provider launch code and bundled provider version before documenting s
 ## Documentation rules
 
 - Keep current Agent Host architecture and data flow in `src/vs/platform/agentHost/OTEL.md`.
-- Keep local extension-host usage in `extensions/copilot/docs/monitoring/agent_monitoring.md`.
 - Keep exhaustive native Copilot signals in the runtime repository.
 - Keep this skill procedural. Do not duplicate complete settings, environment-variable, attribute, event, or metric tables here.
 - Use immutable commit permalinks when citing cross-repository evidence in issues and pull requests. Avoid version-specific links in evergreen guidance unless the update process owns keeping them current.
@@ -170,28 +128,18 @@ Agent Host examples:
 ./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/otel/agentHostOTelService.integrationTest.ts
 ```
 
-Local Copilot Chat examples, from `extensions/copilot/`:
-
-```bash
-pnpm exec tsc --noEmit --project tsconfig.json
-pnpm test --grep "OTel"
-```
-
 For documentation-only changes, verify:
 
 - every relative link resolves;
 - setting and command IDs exist in source;
 - environment-variable names match translation and parsing code;
 - provider/runtime claims match the bundled versions;
-- Mermaid diagrams render;
-- no current document directs contributors to deprecated extension-host CLI architecture.
+- Mermaid diagrams render.
 
 ## Anti-patterns
 
-- Treating deprecated extension-host Copilot CLI code as the current architecture.
 - Copying the runtime's exhaustive signal catalog into VS Code docs.
 - Assuming runtime `main` matches the package bundled by VS Code.
-- Describing Agent Host and local Copilot Chat settings as interchangeable.
 - Sending metrics or logs through the trace-only Agent Host loopback.
 - Claiming all providers support the same OTLP protocols.
 - Emitting sensitive content without the effective capture-content gate.

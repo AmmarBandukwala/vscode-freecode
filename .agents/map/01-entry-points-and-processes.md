@@ -117,7 +117,7 @@ All UtilityProcess children share one contract: parent sets `VSCODE_ESM_ENTRYPOI
 ## resources/ (one line each)
 
 - `resources/darwin/` — macOS bundle assets: per-language `.icns` file icons, `bin/code.sh` launcher wrapper.
-- `resources/linux/` — `.desktop`/appdata/workspace files, PNG icons, `bin/code.sh`, `copilot-link.sh`.
+- `resources/linux/` — `.desktop`/appdata/workspace files, PNG icons, `bin/code.sh`.
 - `resources/win32/` — `.ico` icons, appx/VisualElements manifests, `bin/` (`.cmd` launchers).
 - `resources/server/` — REH distribution: `bin/` + `bin-dev/` (`code-server-*.sh`, `remote-cli`, helpers), icons, `manifest.json`.
 - `resources/completions/` — bash/zsh completions for `code`.
