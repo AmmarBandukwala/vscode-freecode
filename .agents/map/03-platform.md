@@ -3,6 +3,8 @@
 > The platform layer is ~112 modules of cross-process services sitting between `vs/base` (pure utilities) and `vs/editor` / `vs/workbench` (UI). It defines the service interfaces, dependency-injection container, registry/contribution machinery, IPC plumbing, and the node/electron-main implementations for everything the workbench consumes: files, storage, configuration, extensions, remote connections, telemetry, UI primitives, and — since 2025/26 — the entire Copilot/agent-host stack.
 >
 > Note on provenance: this repo is a clean, up-to-date clone of `microsoft/vscode` main (no fork commits). Nothing here is a fork addition. Modules from the 2025–26 Copilot/Agents era are instead marked **new/rapidly evolving upstream** in the inventory below — expect churn there. See [Provenance](#provenance--newrapidly-evolving-upstream).
+>
+> **Stage A removed (2026-12, branch `copilot-removal-stage-a`):** In the platform layer, GitHub Copilot itself is gone: `agentHostMain.ts` no longer registers the Copilot provider and `agentHost/node/copilot/copilotSandboxCertificateCli.ts` was deleted, but the rest of `agentHost/node/copilot/` (~116 files) stays as **unregistered Stage B residue**; all Copilot agent-host E2E/provider-integration suites and snapshots were deleted. `dialogs` lost the About-dialog Copilot version cleanup; `extensionManagement` lost its Copilot bundled-extension/gallery/CLI entries; `product/common/product.ts` no longer reads Copilot version metadata. Kept: `defaultAccount`, `endpoint`, `github`, `chat`, `mcp`, and every other module below — the agent host still serves claude/codex. See `.agents/plans/2026-12-23-copilot-removal-stage-a.md`.
 
 ## The platform module pattern
 
@@ -194,7 +196,7 @@ All 112 directories under `src/vs/platform/`, grouped. Each row: module → one-
 
 | Module | Purpose |
 | --- | --- |
-| `agentHost` | Out-of-process Copilot agent host (largest module, ~100 common files): sessions, proxy channels, credentials/sealing, changesets/checkpoints, BYOK, policy readiness, catalog/customization management; has its own `AGENTS.md`. |
+| `agentHost` | Out-of-process agent host (largest module, ~100 common files): sessions, proxy channels, credentials/sealing, changesets/checkpoints, BYOK, policy readiness, catalog/customization management; serves claude/codex since Stage A (Copilot adapter unregistered, Stage B residue). Has its own `AGENTS.md`. |
 | `agentPlugins` | Parsers for agent plugin (skills/plugins) manifests and contents. |
 | `artifactIntegrations` | Artifact integration registry/runtime: external artifact execution, consent, validation, notices. |
 | `customizationMarketplace` | Marketplace sources for agent customizations (plugins/skills), incl. MCP-gallery-backed provider. |

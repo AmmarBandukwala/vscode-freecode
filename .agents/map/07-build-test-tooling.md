@@ -1,8 +1,10 @@
 # Build, Test & Tooling
 
-> The compile pipeline is gulp-orchestrated but esbuild-powered: `build/next/` transpiles `src/` to `out/`, gulp tasks bundle product targets, and `extensions/copilot` compiles in parallel. Tests span Electron/browser/node unit runners plus integration, agent-host E2E, smoke, scenario, sanity and component-fixture suites, all driven from `scripts/`. This page also maps the newer agent/copilot build machinery (`build/agent-sdk`, `build/agentHost`, `build/codex`, `build/ripple`, `build/next`, `build/dictation-runtime`, `copilot_shim/`).
+> The compile pipeline is gulp-orchestrated but esbuild-powered: `build/next/` transpiles `src/` to `out/`, and gulp tasks bundle product targets. Tests span Electron/browser/node unit runners plus integration, agent-host E2E, smoke, scenario, sanity and component-fixture suites, all driven from `scripts/`. This page also maps the newer agent build machinery (`build/agent-sdk`, `build/agentHost`, `build/codex`, `build/ripple`, `build/next`, `build/dictation-runtime`).
 
-**Provenance note:** verified with git — this repo is a clean, up-to-date clone of `microsoft/vscode` `main` (`origin = microsoft/vscode`, `HEAD == origin/main`, no fork commits). The Copilot/Agents-era areas below (`build/agent-sdk`, `build/agentHost`, `build/codex`, `build/ripple`, `build/next`, `build/dictation-runtime`, `copilot_shim`) are **new/rapidly evolving upstream** code, not local patches — map and rework them as first-class code.
+**Provenance note:** verified with git — this repo is a clean, up-to-date clone of `microsoft/vscode` `main` (`origin = microsoft/vscode`, `HEAD == origin/main`, no fork commits). The Copilot/Agents-era areas below (`build/agent-sdk`, `build/agentHost`, `build/codex`, `build/ripple`, `build/next`, `build/dictation-runtime`) are **new/rapidly evolving upstream** code, not local patches — map and rework them as first-class code.
+
+**Stage A removed (2026-12, branch `copilot-removal-stage-a`):** GitHub Copilot itself is gone from build, test and tooling. Deleted: `extensions/copilot/` (the whole extension incl. its `chat-lib` workspace member, `compile-copilot`/`watch-copilot`/`bundle-copilot-extension-build` lanes, own lint plugin and `.eslintplugin/`), `copilot_shim/` + `resources/win32/bin/copilot.sh` + `build/win32/copilot.iss` + `build/azure-pipelines/copilot-shim/`, `build/azure-pipelines/copilot/`, `build/azure-pipelines/product-copilot-recovery.yml`, `build/copilot-migrate-pr.ts`, the Linux packaging of the `/usr/bin/copilot` shim link (`resources/linux/copilot-link.sh` + debconf `add-copilot-command`), workflows `chat-lib-package.yml`/`chat-perf.yml`/`copilot-setup-steps.yml` + `.github/actions/test-chat-lib/`, the Copilot proxy smoke harness (`test/smoke/scripts/run-agents-window-network-proxy.sh`, `run-agents-window-wsl-kerberos-proxy.ps1`, `test/smoke/network-proxy/`, `test/smoke/src/networkProxy/`), the Copilot-dependent smoke suites (`chatSessions`/`chatSandbox`/`chatModelConfig`/`shellScenarios`) and the Copilot agent-host E2E suites/snapshots, plus every Copilot job/lane in `pr*.yml` and `build/azure-pipelines/` (incl. the Windows `electron-smoke-wsl` job and the unused `VSCODE_PUBLISH_COUNTER` variables). `product.json` lost `defaultChatAgent` and the `copilotVersions` stamp. Kept until Stage B: the `@microsoft/copilot-sdk` runtime dep and its packaged binaries, the unregistered `src/vs/platform/agentHost/node/copilot/` tree, `build/lib/copilot.ts` (SDK platform matrix + packaging filters), the `copilotd` metadata generation in `build/agentHost`, `extensions/github-authentication`, `src/vs/platform/github`, `@vscode/copilot-api`, and the reusable WSL/remote-Dev-Container smoke harness. See `.agents/plans/2026-12-23-copilot-removal-stage-a.md`.
 
 ## Day-one commands
 
@@ -11,8 +13,8 @@ Run from repo root; package manager is **pnpm 12.26.0** (`packageManager` in `pa
 | Command | What it does |
 |---|---|
 | `pnpm install` | Installs root + workspace deps; runs `build/npm/preinstall.ts` / `postinstall.ts` (patches, Electron/node download prep) |
-| `pnpm run compile` | Full dev compile: `compile-client` (gulp) **and** `compile-copilot` (`extensions/copilot`) in parallel |
-| `pnpm run watch` | Long-running watch: client transpile + client typecheck + extensions + copilot extension |
+| `pnpm run compile` | Full dev compile: `compile-client` (gulp, esbuild transpile via `build/next`) |
+| `pnpm run watch` | Long-running watch: client transpile + client typecheck + extensions |
 | `pnpm run build-fast` | Incremental stateful build via `build/next/build-fast.ts` (fastest loop; `build-fast-extensions` for extension copy) |
 | `pnpm run transpile-client` | One-shot esbuild transpile `src/` → `out/` via `build/next/index.ts transpile` |
 | `pnpm run typecheck-client` | `tsc --noEmit` over `src/tsconfig.json` (types only, no emit) |
@@ -47,9 +49,9 @@ Run from repo root; package manager is **pnpm 12.26.0** (`packageManager` in `pa
 | `build/gulpfile.ts` | Aggregator + core client tasks: `compile-client`, `transpile-client`, `watch-client`, `compile`, `watch`; also bundles agent-host crypto (`build/next/agentHostCrypto.ts`) |
 | `build/gulpfile.vscode.ts` | Desktop product packaging: `vscode`, `vscode-min`, `core-ci`, `core-ci-pr`, `esbuild-vscode-min`, `tsgo-typecheck`; stamps `product.json` (commit, checksums, `agentSdks`) |
 | `build/gulpfile.vscode.web.ts` | Web client packaging into `remote/web` (`esbuild-vscode-web`, sourcemaps to CDN) |
-| `build/gulpfile.vscode.linux.ts` | Linux `.deb`/`.rpm` packages (desktop file, copilot link helper) |
+| `build/gulpfile.vscode.linux.ts` | Linux `.deb`/`.rpm` packages (desktop file) |
 | `build/gulpfile.vscode.win32.ts` | Windows Inno Setup installers per arch/target, signing hook |
-| `build/gulpfile.extensions.ts` | Extensions: `compile-extensions`, `watch-extensions`, `compile-extension-media`, `compile-web`, `bundle-copilot-extension-build`, per-extension `watch-extension:*` |
+| `build/gulpfile.extensions.ts` | Extensions: `compile-extensions`, `watch-extensions`, `compile-extension-media`, `compile-web`, per-extension `watch-extension:*` |
 | `build/gulpfile.editor.ts` | Monaco editor: `monacoTypecheckTask`, standalone build/`standaloneEnums.ts` |
 | `build/gulpfile.cli.ts` | Builds the Rust `cli/` (cargo, OpenSSL per platform) |
 | `build/gulpfile.reh.ts` | Remote server packaging: `vscode-reh` (node) and `vscode-reh-web` bundles; `agentSdks` only for node REH |
@@ -114,8 +116,7 @@ All labeled "new/rapidly evolving upstream" — recent Copilot/Agents-era code o
 - **`build/next/` (new/rapidly evolving upstream)** — The modern esbuild build system replacing the old TS-compile pipeline: `index.ts` (transpile/bundle CLI), `build-fast.ts` (incremental stateful builds), `bundle.ts`, `transpile.ts`, `nls-plugin.ts`, `private-to-property.ts`, `standalone.ts`, `agentHostCrypto.ts`, `devTunnelsWeb.ts`, `mobile.ts` + `MOBILE.md` (isolated `out-mobile/` Agents web package; `bundle-mobile`, `smoketest-mobile`, `check-mobile-boundary`), `test/`.
 - **`build/dictation-runtime/` (new/rapidly evolving upstream)** — Integrity pipeline for the dictation (voice) native runtime: `package.ts` builds per-target archives, `build/checksums/dictation-runtime.txt` pins their SHA-256, packaging stamps `product.dictationRuntime.integrityByTarget`; runtime verifies before extraction. `nuget.ts`/`produce.ts`/`upload.ts` for feed builds.
 - **`build/BUILD_EVENTS.md` (new/rapidly evolving upstream)** — Spec for machine-readable JSONL build lifecycle events (`VSCODE_BUILD_EVENTS=1`) emitted by extension watch builds and `extensions/esbuild-common.mts`; implemented in `build/lib/buildEvents.ts`.
-- **`copilot_shim/` (new/rapidly evolving upstream, repo root)** — Standalone Rust Cargo package (sibling of `cli/`) building the `copilot` CLI shim shipped at `bin/copilot-shim/copilot(.exe)`: discovers and launches a real GitHub Copilot CLI from PATH (recursion-safe, interactive install, arg/exit forwarding). Key files: `Cargo.toml`, `build.rs`, `src/`, `tests/`, requirements in `REQUIREMENTS.md`, integration notes in `SHIM_POST_INSTALL.md`.
-- Related root/build helpers: `build/lib/copilot.ts` (copilot platform matrix), `build/copilot-migrate-pr.ts` (migrate a PR from vscode-copilot-chat into this repo via `gh`), `extensions/copilot` compiled by `compile-copilot`/`watch-copilot`.
+- Related root/build helpers: `build/lib/copilot.ts` (kept for Stage B: `@microsoft/copilot-sdk` platform matrix + packaging filters used by the agent-host Copilot adapter).
 
 ## scripts/
 
@@ -168,12 +169,11 @@ All labeled "new/rapidly evolving upstream" — recent Copilot/Agents-era code o
 - `tsconfig` files: `src/tsconfig.json` (+ `tsconfig.base.json`) app build/typecheck; `tsconfig.monaco.json`, `tsconfig.tsec.json` (+ `src/tsec.exemptions.json`), `tsconfig.vscode-dts.json`, `tsconfig.vscode-proposed-dts.json`, `tsconfig.defineClassFields.json` for the `*-compile-check` scripts; `build/tsconfig.json` for build scripts; `test/unit/tsconfig.json` for unit tests.
 - Hygiene: `pnpm run precommit` → `build/hygiene.ts` (headers/whitespace/format) + `gulpfile.hygiene.ts` (package.json dependency sync).
 - `.github/workflows/` main pipelines:
-  - `pr.yml` ("Code OSS") — the PR gate: `Detect Changes` (ripple) + Linux/Windows unit/integration/agent-host-E2E jobs, chat-lib jobs.
+  - `pr.yml` ("Code OSS") — the PR gate: `Detect Changes` (ripple) + Linux/Windows unit/integration/agent-host-E2E jobs.
   - `pr-linux-test.yml` / `pr-win32-test.yml` / `pr-darwin-test.yml` — per-OS test workflows (darwin currently not called from pr.yml); `pr-linux-cli-test.yml` — Rust CLI tests.
   - `pr-ripple.yml` — builds/caches the ripple binary; `pr-workspace-images.yml` (+ `-release`) — prebaked dependency workspace images; `pr-pnpm-store.yml` — pnpm store cache.
   - `component-fixtures.yml` (+ `-publish`) — fixture screenshots & CSS order; `css-order-scan.yml` — daily cascade-order scan.
-  - `chat-perf.yml`, `chat-lib-package.yml` — chat perf comparison / manual chat-lib packaging.
-  - `sessions-e2e.yml` — Sessions E2E (currently disabled trigger); `codeql.yml`, `rulesets.yml`, `copilot-setup-steps.yml`, `issue-triage.*`.
+  - `sessions-e2e.yml` — Sessions E2E (currently disabled trigger); `codeql.yml`, `rulesets.yml`, `issue-triage.*`.
   - Dirs: `caches/`, `shared/issue-triage/`, `workspace_image/` (image build script + win32).
 - `.devcontainer/` — Codespaces/devcontainer with VNC (port 5901/6080) for GUI dev.
 - `.config/` — 1ES pipeline toolkit (`1espt/PipelineAutobaseliningConfig.yml`) and Guardian (security scan) config.
@@ -193,7 +193,6 @@ All labeled "new/rapidly evolving upstream" — recent Copilot/Agents-era code o
 ## Rework notes
 
 - Two compile paths coexist (gulp+tsb legacy vs `build/next` esbuild); `compile-client` still goes through gulp but transpiles via esbuild — expect consolidation toward `build/next`/`build-fast`.
-- `extensions/copilot` is a parallel build universe (`compile-copilot`, `watch-copilot`, own `.vscode-test.mjs`); anything touching root scripts must keep both green.
 - Ripple's `runEverything`/`runEveryIntegrationTest` lists in `build/ripple/vscode.jsonc` must be updated whenever a new build/test entry point is added, or CI silently under-selects.
 - Agent-host supply chain (agent-sdk, codex protocol, copilotd metadata, agent-host-protocol sync) is pin-driven: version bumps are multi-file, lockstep-checked changes — follow each README's procedure, don't hand-edit generated files.
 - Test selection (`--runList`) is now CI's default path; local full runs and ripple-selected runs must stay equivalent (`--isolate` guards against cross-file leakage).
