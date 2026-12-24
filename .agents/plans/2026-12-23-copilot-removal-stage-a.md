@@ -92,7 +92,7 @@
 - Modify: `build/gulpfile.extensions.ts` — delete `compileCopilotExtensionBuildTask` (~282-287) and `packageCopilotExtensionStream` usage; check `build/lib/extensions.ts` for the stream function and delete it there too
 - Modify: `build/lib/copilot.ts` — delete only `renderCopilotShimLauncher` + `CopilotShimLauncherOptions` (shim-only exports); the file itself survives until B
 - Modify: `build/lib/test/extensions.test.ts` — drop the copilot **extension/shim** packaging asserts (keep any SDK/runtime-binary asserts)
-- Delete: `copilot_shim/`, `resources/win32/bin/copilot.sh`, `build/win32/copilot.iss`, `build/azure-pipelines/copilot/`, `build/azure-pipelines/copilot-shim/`, `build/azure-pipelines/product-copilot-recovery.yml`
+- Delete: `copilot_shim/`, `resources/win32/bin/copilot.sh`, `build/win32/copilot.iss` (rev-4: the three `build/azure-pipelines/copilot*` deletions moved to Task 8 — `buildOnlyDependencies.test.ts` and `testCheckpointTemplates.test.ts` read those templates through surviving pipeline ymls, so deleting them here breaks the build test suite until the CI sweep lands)
 - Modify: `build/gulpfile.vscode.win32.ts` — remove any `copilot.iss` / copilot-shim setup references (`grep -in copilot` to confirm sites)
 
 **Interfaces:**
@@ -152,6 +152,7 @@
 - Modify: `.vscode/launch.json` (24), `.vscode/settings.json` (200 `copilot_shim/Cargo.toml`; keep 75 copilotd-meta entry), `.vscode/tasks.json` ("Copilot - Build" task 208-223, its dependency in 244, watch task detail 27)
 - Modify: `.github/workflows/*` — remove steps/lanes referencing deleted paths (`extensions/copilot`, `copilot_shim`, `build/azure-pipelines/copilot*`); audit `pr.yml`, `pr-{linux,darwin,win32}-test.yml`, `workspace_image/image.ts`, `pr-workspace-images.yml`, `pr-pnpm-store.yml`; leave issue-triage label configs alone (upstream repo labels, harmless)
 - Modify: `build/azure-pipelines/` remaining references (grep for the deleted yml paths in other pipeline files)
+- Delete (moved from Task 4, rev-4): `build/azure-pipelines/copilot/`, `build/azure-pipelines/copilot-shim/`, `build/azure-pipelines/product-copilot-recovery.yml` — together with the surviving references in platform pipeline ymls and the copilot expectations in `build/lib/test/testCheckpointTemplates.test.ts`, `build/lib/test/buildOnlyDependencies.test.ts`, `build/lib/test/detectChanges.test.ts`, `.github/actions/detect-changes/detect.ts`, and `build/azure-pipelines/oss/cargo-section4.test.ts` (parses the deleted `copilot_shim/Cargo.lock`)
 
 - [ ] **Step 1:** `grep -rin "extensions/copilot\|copilot_shim\|copilot.iss\|watch-copilot\|compile-copilot" .vscode .github build/azure-pipelines scripts` → repair every hit.
 - [ ] **Step 2:** Verify: same grep → zero matches; `grep -ril copilot .vscode` → only the copilotd-meta settings entry (line 75).
