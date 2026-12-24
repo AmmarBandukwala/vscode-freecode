@@ -22,7 +22,7 @@ import { buildSessionEventLogFromTurns } from '../../node/copilot/buildSessionEv
 import { createCopilotCliEnvironment } from '../../node/copilot/copilotCliEnvironment.js';
 import { CopilotGitHubSessionCredentials } from '../../node/copilot/copilotGitHubCredentials.js';
 import { getCopilotAgentSelection, getCopilotAgentSelectionName, type CopilotSessionLaunchPlan } from '../../node/copilot/copilotSessionLauncher.js';
-import { getSdkCustomAgentName } from '../../node/copilot/copilotPluginConverters.js';
+import { getSdkCustomAgentName } from '../../node/shared/pluginConverters.js';
 import { createTestLauncher, testRuntime } from './copilotSessionLauncherTestHelpers.js';
 import { createIsolatedProviderEnvironment } from './providerTestEnvironment.js';
 

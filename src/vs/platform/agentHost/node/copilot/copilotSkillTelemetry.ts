@@ -6,7 +6,7 @@
 import { isAbsolute } from '../../../../base/common/path.js';
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
-import { copilotHostSkillNames } from './copilotBuiltinSkills.js';
+import { copilotHostSkillNames } from '../shared/builtinSkills.js';
 
 /** Who shipped a skill: VS Code, the bundled Copilot runtime, or anyone else. */
 export type CopilotSkillOrigin = 'vscode' | 'runtime' | 'other';

@@ -15,7 +15,7 @@ import { CustomizationType } from '../../common/state/protocol/state.js';
 import { toAgentCustomizationMeta } from '../../common/meta/agentCustomizationMeta.js';
 import { withCustomizationDiscoveryMeta } from '../../common/meta/customizationDiscoveryMeta.js';
 import { CustomizationLoadStatus, customizationId, type DirectoryCustomization } from '../../common/state/sessionState.js';
-import { toSdkClientToolName } from './copilotPluginConverters.js';
+import { toSdkClientToolName } from '../shared/pluginConverters.js';
 import type { IActiveClientSnapshot } from './copilotSessionLauncher.js';
 import { CopilotToolName } from './copilotToolDisplay.js';
 

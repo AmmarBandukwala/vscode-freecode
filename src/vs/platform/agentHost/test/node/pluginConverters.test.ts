@@ -15,7 +15,7 @@ import { FileService } from '../../../files/common/fileService.js';
 import { createInMemoryFileService } from '../../../files/test/common/inMemoryFileService.js';
 import { IMcpServerConfiguration, McpServerType } from '../../../mcp/common/mcpPlatformTypes.js';
 import { toCopilotMcpServerConfiguration } from '../../../mcp/common/mcpCopilotConfiguration.js';
-import { getSdkCustomAgentName, mapCopilotCustomAgentTools, toSdkInstructionDirectories, toSdkMcpServers, toSdkCustomAgents, toSdkSessionCustomAgents, toSdkSkillDirectories, findRelocatedAgentName, parsedPluginsEqual, toSdkHooks, type IPluginAgentsForSdk } from '../../node/copilot/copilotPluginConverters.js';
+import { getSdkCustomAgentName, mapCopilotCustomAgentTools, toSdkInstructionDirectories, toSdkMcpServers, toSdkCustomAgents, toSdkSessionCustomAgents, toSdkSkillDirectories, findRelocatedAgentName, parsedPluginsEqual, toSdkHooks, type IPluginAgentsForSdk } from '../../node/shared/pluginConverters.js';
 import { PluginFormat, toParsedAgent, type IMcpServerDefinition, type INamedPluginResource, type IParsedHookGroup, type IParsedPlugin, type IParsedSkill } from '../../../agentPlugins/common/pluginParsers.js';
 import { CustomizationType, McpServerStatus, type HookCustomization, type McpServerCustomization, type SkillCustomization } from '../../common/state/protocol/state.js';
 
@@ -166,10 +166,10 @@ suite('copilotPluginConverters', () => {
 			}];
 
 			const result = toSdkMcpServers(defs);
-			assert.strictEqual(result['minimal'].type, 'stdio');
-			assert.deepStrictEqual((result['minimal'] as { args?: string[] }).args, []);
-			assert.strictEqual(Object.hasOwn(result['minimal'], 'env'), false);
-			assert.strictEqual(Object.hasOwn(result['minimal'], 'cwd'), false);
+			assert.strictEqual(result.minimal.type, 'stdio');
+			assert.deepStrictEqual((result.minimal as { args?: string[] }).args, []);
+			assert.strictEqual(Object.hasOwn(result.minimal, 'env'), false);
+			assert.strictEqual(Object.hasOwn(result.minimal, 'cwd'), false);
 		});
 
 		test('uses a URI default cwd without overriding explicit cwd', () => {
@@ -194,9 +194,9 @@ suite('copilotPluginConverters', () => {
 			}];
 
 			const result = toSdkMcpServers(defs);
-			assert.strictEqual((result['defaulted'] as { cwd?: string }).cwd, URI.file('/workspace').fsPath);
-			assert.strictEqual((result['explicit'] as { cwd?: string }).cwd, '/explicit');
-			assert.strictEqual((result['relative'] as { cwd?: string }).cwd, URI.file('/workspace/relative').fsPath);
+			assert.strictEqual((result.defaulted as { cwd?: string }).cwd, URI.file('/workspace').fsPath);
+			assert.strictEqual((result.explicit as { cwd?: string }).cwd, '/explicit');
+			assert.strictEqual((result.relative as { cwd?: string }).cwd, URI.file('/workspace/relative').fsPath);
 		});
 
 		test('filters null values from env', () => {

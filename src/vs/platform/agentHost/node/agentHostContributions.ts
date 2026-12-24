@@ -29,7 +29,7 @@ import { registerBuiltInChatContributions } from './chatContributions/builtInCha
 import { GitHubPullRequestArtifactIntegration } from './artifactIntegrations/githubPullRequestArtifactIntegration.js';
 import { AGENT_BUILTIN_CUSTOMIZATION_SCHEME, AGENT_BUILTIN_SKILL_SCHEME } from '../common/agentHostCustomizationUri.js';
 import { IAgentHostResourceProviders } from './agentHostResourceProviders.js';
-import { CopilotBuiltinSkillResourceProvider } from './copilot/copilotBuiltinSkills.js';
+import { CopilotBuiltinSkillResourceProvider } from './shared/builtinSkills.js';
 
 export function activateAgentHostContributions(accessor: ServicesAccessor, instantiationService: IInstantiationService): DisposableStore {
 	const store = new DisposableStore();

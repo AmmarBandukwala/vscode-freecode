@@ -11,7 +11,7 @@ import { hasReadableCustomizationContent, isAgentBuiltinCustomizationUri } from 
 import type { IAgentModelInfo } from '../../common/agent.js';
 import { parseModelRouter, resolveModelRouter } from '../../common/modelRouter.js';
 import { ReasoningEffortConfigKey } from '../../common/reasoningEffort.js';
-import { buildCopilotBuiltinSkillsContainer, CopilotBuiltinSkillResourceProvider, createCopilotSkillProvider } from '../../node/copilot/copilotBuiltinSkills.js';
+import { buildCopilotBuiltinSkillsContainer, CopilotBuiltinSkillResourceProvider, createCopilotSkillProvider } from '../../node/shared/builtinSkills.js';
 import { AhpErrorCodes, ContentEncoding } from '../../common/state/sessionProtocol.js';
 
 suite('Copilot builtin troubleshoot skill', () => {
