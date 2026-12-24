@@ -38,6 +38,8 @@ import { IAgentHostProxyResolver } from '../../../node/agentHostProxyResolver.js
 import { createTestGitHubEndpointService } from '../testGitHubEndpointService.js';
 import { createTestAgentHostProxyResolver } from '../agentServiceTestUtils.js';
 import { RecordingOTelService } from '../../common/recordingOTelService.js';
+import { constObservable } from '../../../../../base/common/observable.js';
+import { IModelCatalogService, type IModelCatalogEntry } from '../../../node/localModels/modelCatalog.js';
 
 /**
  * Builds a Codex agent whose only host input is the narrow session-title seam,
@@ -72,6 +74,7 @@ function createTestContext(disposables: Pick<DisposableStore, 'add'>): { stateMa
 	instantiationService.stub(IProductService, { _serviceBrand: undefined, version: '1.0.0-test' } as IProductService);
 	instantiationService.stub(INativeEnvironmentService, { userHome: URI.file('/tmp') });
 	instantiationService.stub(ILogService, logService);
+	instantiationService.stub(IModelCatalogService, { _serviceBrand: undefined, getAvailableModelCatalog: () => constObservable<readonly IModelCatalogEntry[]>([]) });
 	instantiationService.stub(ITelemetryService, NullTelemetryService);
 	disposables.add(instantiationService.createInstance(CodexAgent));
 	return { stateManager, otelService };

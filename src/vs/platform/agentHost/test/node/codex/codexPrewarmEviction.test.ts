@@ -76,6 +76,8 @@ import { mintedTestChatStorage, requireMintedTestChatOwner } from '../../common/
 import { createTestChatOwnershipService } from '../chatOwnershipTestUtils.js';
 import { TestChatOwnerRef } from '../agentChatContextTestUtils.js';
 import { IAgentHostChatOwnershipService } from '../../../node/agentHostChatOwnershipService.js';
+import { constObservable } from '../../../../../base/common/observable.js';
+import { IModelCatalogService, type IModelCatalogEntry } from '../../../node/localModels/modelCatalog.js';
 
 interface ITestWireRequest {
 	readonly id: number;
@@ -328,6 +330,7 @@ async function createAgent(disposables: Pick<DisposableStore, 'add'>, options: I
 	instantiationService.stub(INativeEnvironmentService, { userHome });
 	instantiationService.stub(IFileService, fileService);
 	instantiationService.stub(ILogService, logService);
+	instantiationService.stub(IModelCatalogService, { _serviceBrand: undefined, getAvailableModelCatalog: () => constObservable<readonly IModelCatalogEntry[]>([]) });
 	instantiationService.stub(ITelemetryService, options.telemetryService ?? NullTelemetryService);
 	const agent = disposables.add(instantiationService.createInstance(CodexAgent));
 	agent['_activated'] = true;

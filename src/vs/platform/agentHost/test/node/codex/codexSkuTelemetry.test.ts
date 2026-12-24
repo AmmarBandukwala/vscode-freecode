@@ -47,6 +47,8 @@ import { createNullSessionDataService } from '../../common/sessionTestHelpers.js
 import { createTestAgentHostProxyResolver } from '../agentServiceTestUtils.js';
 import { RecordingAgentSdkDownloader } from '../testAgentSdkDownloader.js';
 import { createNoopCustomizationEnablementService } from '../testCustomizationEnablementService.js';
+import { constObservable } from '../../../../../base/common/observable.js';
+import { IModelCatalogService, type IModelCatalogEntry } from '../../../node/localModels/modelCatalog.js';
 
 function createHarness(disposables: Pick<DisposableStore, 'add'>, fetch: FetchFunction) {
 	const instantiationService = disposables.add(new TestInstantiationService());
@@ -69,6 +71,7 @@ function createHarness(disposables: Pick<DisposableStore, 'add'>, fetch: FetchFu
 		}],
 	}, productService)));
 	instantiationService.stub(ILogService, logService);
+	instantiationService.stub(IModelCatalogService, { _serviceBrand: undefined, getAvailableModelCatalog: () => constObservable<readonly IModelCatalogEntry[]>([]) });
 	instantiationService.stub(IProductService, productService);
 	instantiationService.stub(ITelemetryService, telemetry);
 	instantiationService.stub(ICopilotApiService, apiService);

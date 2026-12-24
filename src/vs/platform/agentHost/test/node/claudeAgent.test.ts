@@ -34,7 +34,7 @@ import { DeferredPromise, timeout } from '../../../../base/common/async.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import { waitForState } from '../../../../base/common/observable.js';
+import { constObservable, waitForState } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid, isUUID } from '../../../../base/common/uuid.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
@@ -110,6 +110,11 @@ import { mintedTestChatOwner, requireMintedTestChatOwner, isMintedTestDefaultCha
 import { createTestChatOwnershipService } from './chatOwnershipTestUtils.js';
 import { IAgentHostChatOwnershipService } from '../../node/agentHostChatOwnershipService.js';
 import { RecordingOTelService } from '../common/recordingOTelService.js';
+import { IModelCatalogService, type IModelCatalogEntry } from '../../node/localModels/modelCatalog.js';
+
+/** The unified local+BYOK catalog is empty in these tests unless a test overrides it. */
+const fakeModelCatalogService: IModelCatalogService = { _serviceBrand: undefined, getAvailableModelCatalog: () => constObservable<readonly IModelCatalogEntry[]>([]) };
+
 
 // #region Test fakes
 
@@ -1176,6 +1181,7 @@ function createTestContext(
 		[IFileService, fileService],
 		[INativeEnvironmentService, { userHome: overrides?.userHome ?? URI.file('/mock-home') } as INativeEnvironmentService],
 		[ILogService, logService],
+		[IModelCatalogService, fakeModelCatalogService],
 		[IAgentHostStartupPerformance, overrides?.startupPerformance ?? NullAgentHostStartupPerformance],
 		[ICopilotApiService, overrides?.copilotApiService ?? api],
 		[IClaudeProxyService, overrides?.claudeProxyService ?? proxy],
@@ -2218,6 +2224,7 @@ suite('ClaudeAgent', () => {
 
 		const services = new ServiceCollection(
 			[ILogService, new NullLogService()],
+			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
 			[ICopilotApiService, api],
 			[IClaudeProxyService, proxy],
@@ -2293,6 +2300,7 @@ suite('ClaudeAgent', () => {
 
 		const services = new ServiceCollection(
 			[ILogService, new NullLogService()],
+			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
 			[ICopilotApiService, api],
 			[IClaudeProxyService, proxy],
@@ -2365,6 +2373,7 @@ suite('ClaudeAgent', () => {
 
 		const services = new ServiceCollection(
 			[ILogService, new NullLogService()],
+			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
 			[ICopilotApiService, api],
 			[IClaudeProxyService, proxy],
@@ -4741,6 +4750,7 @@ suite('ClaudeAgent', () => {
 		const services = new ServiceCollection(
 			...claudeFileEnvServices(disposables),
 			[ILogService, logService],
+			[IModelCatalogService, fakeModelCatalogService],
 			[ICopilotApiService, api],
 			[IClaudeProxyService, proxy],
 			[ISessionDataService, sessionData],
@@ -5682,6 +5692,7 @@ suite('ClaudeAgent', () => {
 
 		const services = new ServiceCollection(
 			[ILogService, new NullLogService()],
+			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
 			[ICopilotApiService, new FakeCopilotApiService()],
 			[IClaudeProxyService, new FakeClaudeProxyService()],
@@ -5796,6 +5807,7 @@ suite('ClaudeAgent', () => {
 
 		const services = new ServiceCollection(
 			[ILogService, new NullLogService()],
+			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
 			[ICopilotApiService, new FakeCopilotApiService()],
 			[IClaudeProxyService, new FakeClaudeProxyService()],
@@ -5839,6 +5851,7 @@ suite('ClaudeAgent', () => {
 
 		const services = new ServiceCollection(
 			[ILogService, new NullLogService()],
+			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
 			[ICopilotApiService, new FakeCopilotApiService()],
 			[IClaudeProxyService, new FakeClaudeProxyService()],
@@ -5889,6 +5902,7 @@ suite('ClaudeAgent', () => {
 
 		const services = new ServiceCollection(
 			[ILogService, new NullLogService()],
+			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
 			[ICopilotApiService, new FakeCopilotApiService()],
 			[IClaudeProxyService, new FakeClaudeProxyService()],
@@ -5980,6 +5994,7 @@ suite('ClaudeAgent', () => {
 
 		const services = new ServiceCollection(
 			[ILogService, new NullLogService()],
+			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
 			[IAgentHostGitHubEndpointService, createTestGitHubEndpointService()],
 			[ICopilotApiService, new FakeCopilotApiService()],
@@ -6088,6 +6103,7 @@ suite('ClaudeAgent', () => {
 
 		const services = new ServiceCollection(
 			[ILogService, new RecordingLogService()],
+			[IModelCatalogService, fakeModelCatalogService],
 			[IAgentSdkDownloader, new RecordingAgentSdkDownloader(false)],
 		);
 		const inst = disposables.add(new InstantiationService(services));
@@ -6175,6 +6191,7 @@ suite('ClaudeAgent', () => {
 
 		const inst = disposables.add(new InstantiationService(new ServiceCollection(
 			[ILogService, new NullLogService()],
+			[IModelCatalogService, fakeModelCatalogService],
 			[IAgentSdkDownloader, new RecordingAgentSdkDownloader(false)],
 		)));
 		const svc = inst.createInstance(TestableClaudeAgentSdkService);
@@ -6288,6 +6305,7 @@ suite('ClaudeAgent', () => {
 		const services = new ServiceCollection(
 			...claudeFileEnvServices(disposables),
 			[ILogService, new NullLogService()],
+			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
 			[ICopilotApiService, new FakeCopilotApiService()],
 			[IClaudeProxyService, new RecordingProxyService()],
@@ -6345,6 +6363,7 @@ suite('ClaudeAgent', () => {
 		const services = new ServiceCollection(
 			...claudeFileEnvServices(disposables),
 			[ILogService, logService],
+			[IModelCatalogService, fakeModelCatalogService],
 			[ICopilotApiService, api],
 			[IClaudeProxyService, proxy],
 			[ISessionDataService, sessionData],
@@ -7741,6 +7760,7 @@ suite('ClaudeAgentSession (Phase 7 §3.2)', () => {
 		const services = new ServiceCollection(
 			...claudeFileEnvServices(disposables),
 			[ILogService, new NullLogService()],
+			[IModelCatalogService, fakeModelCatalogService],
 			[IAgentConfigurationService, fakeConfigService],
 			[IAgentHostStateManager, stateManager],
 			[IAgentHostChatOwnershipService, createTestChatOwnershipService(stateManager)],
@@ -9619,6 +9639,7 @@ suite('ClaudeAgent — Phase 11 customizations', () => {
 			[IFileService, fileService],
 			[INativeEnvironmentService, { userHome: URI.file('/mock-home') } as INativeEnvironmentService],
 			[ILogService, logService],
+			[IModelCatalogService, fakeModelCatalogService],
 			[ICopilotApiService, api],
 			[IClaudeProxyService, proxy],
 			[ISessionDataService, sessionData],

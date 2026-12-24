@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { Event } from '../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { ICopilotHomeService } from '../../../environment/common/copilotHome.js';
 import { INativeEnvironmentService } from '../../../environment/common/environment.js';
@@ -40,6 +40,9 @@ export interface ILocalModelSetupService {
 	/** The provider currently owned by this process, if any. */
 	readonly provider: ILocalModelProvider | undefined;
 
+	/** Fires whenever {@link provider} changes (client-start selection applied or withdrawn), so catalog consumers can rebind. */
+	readonly onDidChangeProvider: Event<ILocalModelProvider | undefined>;
+
 	/** The bridge serving access of the owned provider, if any; the claude/codex proxies' local upstreams' only route to `llama-server`. */
 	readonly servingAccess: IServingAccess | undefined;
 
@@ -53,6 +56,7 @@ export class NullLocalModelSetupService implements ILocalModelSetupService {
 	readonly isLocalAgentHost = false;
 	readonly provider = undefined;
 	readonly servingAccess = undefined;
+	readonly onDidChangeProvider = Event.None;
 
 	applySelection(_selection: LocalModelProviderSelection): undefined {
 		return undefined;
@@ -65,6 +69,8 @@ export class LocalModelSetupService extends Disposable implements ILocalModelSet
 	readonly isLocalAgentHost = true;
 
 	private readonly _current = this._register(new MutableDisposable<DisposableStore>());
+	private readonly _onDidChangeProvider = this._register(new Emitter<ILocalModelProvider | undefined>());
+	readonly onDidChangeProvider = this._onDidChangeProvider.event;
 	private _provider: ILocalModelProvider | undefined;
 
 	constructor(
@@ -99,6 +105,7 @@ export class LocalModelSetupService extends Disposable implements ILocalModelSet
 			}
 			this._provider = undefined;
 			this._current.clear();
+			this._onDidChangeProvider.fire(undefined);
 			return undefined;
 		}
 		if (!this._provider) {
@@ -110,6 +117,7 @@ export class LocalModelSetupService extends Disposable implements ILocalModelSet
 			store.add(provider);
 			this._current.value = store;
 			this._provider = provider;
+			this._onDidChangeProvider.fire(provider);
 		}
 		return this._provider;
 	}

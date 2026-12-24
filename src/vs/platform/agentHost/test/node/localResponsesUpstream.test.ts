@@ -6,6 +6,7 @@
 import assert from 'assert';
 import type * as http from 'http';
 import type { AddressInfo } from 'net';
+import { Event } from '../../../../base/common/event.js';
 import { NullLogService } from '../../../log/common/log.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import type { ILocalModelSetupService } from '../../node/localModels/localModelSetupService.js';
@@ -160,6 +161,7 @@ class FakeServingAccess implements IServingAccess {
 class FakeLocalModelSetupService implements ILocalModelSetupService {
 	declare readonly _serviceBrand: undefined;
 	readonly isLocalAgentHost = true;
+	readonly onDidChangeProvider = Event.None;
 	readonly provider: ILocalModelProvider | undefined = undefined;
 	constructor(public serving: IServingAccess | undefined) { }
 	get servingAccess(): IServingAccess | undefined {

@@ -12,7 +12,7 @@ import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore, IDisposable, IReference } from '../../../../base/common/lifecycle.js';
-import { IObservable, observableValue } from '../../../../base/common/observable.js';
+import { autorun, IObservable, observableValue } from '../../../../base/common/observable.js';
 import { extUriBiasedIgnorePathCase, isEqual } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
@@ -52,6 +52,7 @@ import { ClaudeSdkPackage, IClaudeAgentSdkService } from './claudeAgentSdkServic
 import { buildModelEnumerationOptions } from './claudeSdkOptions.js';
 import { isClaudeAccountSetUp, resolveClaudeTransportMode, type ClaudeTransportMode } from './claudeTransportMode.js';
 import { mergeClaudeModelCatalogs, resolveClaudeSessionTransport } from './claudeModelSelection.js';
+import { type IModelCatalogEntry, IModelCatalogService } from '../localModels/modelCatalog.js';
 import { mapSessionMessagesToTurns, resolveForkAnchorUuid } from './claudeReplayMapper.js';
 import { getSubagentTranscript } from './claudeSubagentResolver.js';
 import { SubagentRegistry } from './claudeSubagentRegistry.js';
@@ -369,6 +370,26 @@ function sessionBackedSdkId(context: IAgentChatContext, chat: URI): string | und
 	return storage ? AgentSession.id(storage) : undefined;
 }
 
+/**
+ * Projects unified-catalog entries into picker rows for claude. The selection id
+ * is published bare (no `@provider=` wrapper): the picker groups BYOK rows by the
+ * id's vendor prefix and local rows by the sentinel prefix, and
+ * {@link resolveClaudeSessionTransport} recognizes both shapes and forces the
+ * proxy transport, where the proxies' local/BYOK branches resolve the id back to
+ * its source.
+ */
+export function projectClaudeCatalogModels(entries: readonly IModelCatalogEntry[]): IAgentModelInfo[] {
+	return entries.map(entry => ({
+		provider: CLAUDE_AGENT_PROVIDER_ID,
+		id: entry.selectionId,
+		name: entry.label,
+		maxContextWindow: entry.maxContextWindow,
+		maxOutputTokens: entry.maxOutputTokens,
+		maxPromptTokens: entry.maxPromptTokens,
+		supportsVision: entry.supportsVision,
+	}));
+}
+
 export class ClaudeAgent extends Disposable implements IAgent {
 	readonly id: AgentProvider = CLAUDE_AGENT_PROVIDER_ID;
 	readonly agentHostCapabilities = { workspaceConversion: false } as const;
@@ -381,6 +402,11 @@ export class ClaudeAgent extends Disposable implements IAgent {
 
 	private readonly _models = observableValue<readonly IAgentModelInfo[]>(this, []);
 	readonly models: IObservable<readonly IAgentModelInfo[]> = this._models;
+	/** Last fetched halves of the merged catalog; kept so a failed refresh keeps publishing the last known-good rows. */
+	private _proxyModels: readonly IAgentModelInfo[] = [];
+	private _nativeModels: readonly IAgentModelInfo[] = [];
+	/** Unified local+BYOK rows, republished whenever the catalog observable moves. */
+	private _catalogModels: readonly IAgentModelInfo[] = [];
 	/**
 	 * In-flight {@link refreshModels} call, so overlapping triggers (an auth
 	 * token change, a transport flip, or a periodic tick from the host's
@@ -656,10 +682,17 @@ export class ClaudeAgent extends Disposable implements IAgent {
 		@INativeEnvironmentService private readonly _environmentService: INativeEnvironmentService,
 		@IFileService private readonly _fileService: IFileService,
 		@IAgentHostStartupPerformance private readonly _startupPerformance: IAgentHostStartupPerformance,
+		@IModelCatalogService private readonly _modelCatalog: IModelCatalogService,
 	) {
 		super();
 		this._metadataStore = _instantiationService.createInstance(ClaudeSessionMetadataStore);
 		this._terminalOutputs = _instantiationService.createInstance(ClaudeTerminalOutputs);
+		// Unified local+BYOK catalog rows publish alongside the fetched halves, so
+		// the picker offers them even without a Copilot account or a native setup.
+		this._register(autorun(reader => {
+			this._catalogModels = projectClaudeCatalogModels(this._modelCatalog.getAvailableModelCatalog().read(reader));
+			this._publishModels();
+		}));
 		this._register(this._gitHubEndpointService.onDidChange(() => {
 			this._gitHubEndpointGeneration++;
 			void this.authenticate(this._gitHubEndpointService.getCopilotResource().resource, '').catch(error =>
@@ -807,7 +840,7 @@ export class ClaudeAgent extends Disposable implements IAgent {
 			this._proxyHandle = undefined;
 			oldHandle?.dispose();
 			if (changed) {
-				this._models.set([], undefined);
+				this._clearFetchedModels();
 				void this._startModelRefresh();
 			}
 			this._logService.info(changed ? '[Claude] Auth token cleared' : '[Claude] Auth token unchanged');
@@ -862,7 +895,7 @@ export class ClaudeAgent extends Disposable implements IAgent {
 				staleHandle.dispose();
 				// Drop the superseded account's entitlements; the refresh below re-lists
 				// native-only (no handle) and republishes the protected resources.
-				this._models.set([], undefined);
+				this._clearFetchedModels();
 			}
 			this._logService.warn('[Claude] Copilot proxy start failed; Copilot-routed models unavailable until the next sign-in', err);
 			void this._startModelRefresh();
@@ -879,7 +912,7 @@ export class ClaudeAgent extends Disposable implements IAgent {
 		oldHandle?.dispose();
 		// A replacement invalidates the previous account's catalog; first sign-in must preserve the native catalog.
 		if (oldHandle) {
-			this._models.set([], undefined);
+			this._clearFetchedModels();
 		}
 		void this._startModelRefresh();
 		return true;
@@ -939,6 +972,18 @@ export class ClaudeAgent extends Disposable implements IAgent {
 	 * costs a multi-hundred-megabyte download, and that download is the user's
 	 * explicit choice to make.
 	 */
+	/** Publishes the merged picker catalog: the fetched provider-qualified halves, then the unified local+BYOK rows. */
+	private _publishModels(): void {
+		this._models.set([...mergeClaudeModelCatalogs(this._proxyModels, this._nativeModels), ...this._catalogModels], undefined);
+	}
+
+	/** Withdraws the fetched (cloud) halves, keeping the unified local+BYOK rows a sign-out can never take away. */
+	private _clearFetchedModels(): void {
+		this._proxyModels = [];
+		this._nativeModels = [];
+		this._publishModels();
+	}
+
 	private async _refreshModels(): Promise<void> {
 		const tokenAtStart = this._githubToken;
 		// True only for a dev override, a dev bare import, or an already-cached SDK.
@@ -974,11 +1019,11 @@ export class ClaudeAgent extends Disposable implements IAgent {
 				this._logService.error(outcome.reason, `[Claude] Failed to fetch ${label} models (merged refresh); keeping the other provider`);
 				return [];
 			};
-			const proxyModels = settledCatalog(proxyOutcome, 'proxy');
-			const nativeModels = settledCatalog(nativeOutcome, 'native');
-			const merged = mergeClaudeModelCatalogs(proxyModels, nativeModels);
-			this._logService.info(`[Claude] Models refreshed (merged). Count: ${merged.length}, ${merged.map(m => m.name).join(', ')}`);
-			this._models.set(merged, undefined);
+			this._proxyModels = settledCatalog(proxyOutcome, 'proxy');
+			this._nativeModels = settledCatalog(nativeOutcome, 'native');
+			this._publishModels();
+			const published = this._models.get();
+			this._logService.info(`[Claude] Models refreshed (merged). Count: ${published.length}, ${published.map(m => m.name).join(', ')}`);
 		}
 		// Last, never first: announcing `ready` before the catalog lands is exactly
 		// how the window renders "no account found".

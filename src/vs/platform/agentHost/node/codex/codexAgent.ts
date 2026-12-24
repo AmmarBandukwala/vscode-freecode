@@ -17,7 +17,7 @@ import { Disposable, DisposableMap, DisposableStore, IDisposable, MutableDisposa
 import { ResourceMap } from '../../../../base/common/map.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { equals } from '../../../../base/common/objects.js';
-import { type IObservable, observableValue } from '../../../../base/common/observable.js';
+import { autorun, type IObservable, observableValue } from '../../../../base/common/observable.js';
 import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from '../../../../base/common/path.js';
 import { extUriBiasedIgnorePathCase, isEqual } from '../../../../base/common/resources.js';
 import { StopWatch } from '../../../../base/common/stopwatch.js';
@@ -88,6 +88,7 @@ import { ICopilotApiService } from '../shared/copilotApiService.js';
 import { extractForwardedErrorInfo } from '../shared/proxyChatError.js';
 import { IAgentHostWorktreeIsolation, type IAgentHostWorktreePendingState } from '../shared/worktreeIsolation.js';
 import { getServerToolDisplay } from '../shared/serverToolGroups.js';
+import { isByokCatalogSelectionId, isLocalCatalogSelectionId, type IModelCatalogEntry, IModelCatalogService } from '../localModels/modelCatalog.js';
 import { IAgentSdkDownloader } from '../agentSdkDownloader.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { PendingRequestRegistry } from '../../common/pendingRequestRegistry.js';
@@ -1147,6 +1148,24 @@ function narrowFileChangeDecision(decision: CommandExecutionApprovalDecision): F
 	}
 }
 
+/**
+ * Projects unified-catalog entries into picker rows for codex. The selection id is
+ * published verbatim: codex sends it as `body.model` through the `vscode-proxy`
+ * provider (see `parseCodexModelSelection`'s bare-id fallback), and the proxies'
+ * local/BYOK upstreams resolve exactly that id back to its source.
+ */
+export function projectCodexCatalogModels(entries: readonly IModelCatalogEntry[]): IAgentModelInfo[] {
+	return entries.map(entry => ({
+		provider: CODEX_AGENT_PROVIDER_ID,
+		id: entry.selectionId,
+		name: entry.label,
+		maxContextWindow: entry.maxContextWindow,
+		maxOutputTokens: entry.maxOutputTokens,
+		maxPromptTokens: entry.maxPromptTokens,
+		supportsVision: entry.supportsVision,
+	}));
+}
+
 export class CodexAgent extends Disposable implements IAgent {
 
 	readonly id: AgentProvider = CODEX_AGENT_PROVIDER_ID;
@@ -1337,6 +1356,7 @@ export class CodexAgent extends Disposable implements IAgent {
 	private _modelCatalogGeneration = 0;
 	private _copilotModels: readonly IAgentModelInfo[] = [];
 	private _codexModels: readonly IAgentModelInfo[] = [];
+	private _catalogModels: readonly IAgentModelInfo[] = [];
 	private readonly _metadataStore: CodexSessionMetadataStore;
 	private _lastSignInRequest: string | undefined;
 	private _lastSignOutRequest: string | undefined;
@@ -1373,10 +1393,18 @@ export class CodexAgent extends Disposable implements IAgent {
 		@IAgentHostFileEditCoordinator private readonly _fileEditCoordinator: IAgentHostFileEditCoordinator,
 		@ITelemetryService private readonly _telemetryService: ITelemetryService,
 		@IAgentHostStartupPerformance private readonly _startupPerformance: IAgentHostStartupPerformance,
+		@IModelCatalogService private readonly _modelCatalog: IModelCatalogService,
 	) {
 		super();
 		this._worktree = worktree;
 		this._metadataStore = this._instantiationService.createInstance(CodexSessionMetadataStore);
+		// Unified local+BYOK catalog rows publish alongside the fetched catalogs, so
+		// the picker offers them even without a Copilot account; the proxies'
+		// local/BYOK branches serve them without any cloud token.
+		this._register(autorun(reader => {
+			this._catalogModels = projectCodexCatalogModels(this._modelCatalog.getAvailableModelCatalog().read(reader));
+			this._publishModels();
+		}));
 		this._githubMcpServerEnabled = this._isGitHubMcpServerEnabled();
 		this._autoApprovePolicyRestricted = this._isAutoApprovePolicyRestricted();
 		this._publishAccountInfo({ status: 'unknown' });
@@ -1867,8 +1895,14 @@ export class CodexAgent extends Disposable implements IAgent {
 	}
 
 	private _ensureModelProviderAuthenticated(model: ModelSelection | undefined): void {
-		const modelProvider = model ? parseCodexModelSelection(model).modelProvider : CODEX_COPILOT_MODEL_PROVIDER;
+		const parsed = model ? parseCodexModelSelection(model) : undefined;
+		const modelProvider = parsed?.modelProvider ?? CODEX_COPILOT_MODEL_PROVIDER;
 		if (modelProvider !== CODEX_COPILOT_MODEL_PROVIDER) {
+			return;
+		}
+		// Unified-catalog rows run on the proxies' local/BYOK branches, which need no
+		// Copilot token; only cloud rows routed through the proxy require sign-in.
+		if (isLocalCatalogSelectionId(parsed?.modelId) || isByokCatalogSelectionId(parsed?.modelId)) {
 			return;
 		}
 		const token = this._githubToken;
@@ -2333,6 +2367,11 @@ export class CodexAgent extends Disposable implements IAgent {
 		return { plugins, candidates, resolution };
 	}
 
+	/** Publishes the merged picker catalog: Copilot-routed rows, native codex rows, then unified local+BYOK rows. */
+	private _publishModels(): void {
+		this._models.set([...this._copilotModels, ...this._codexModels, ...this._catalogModels], undefined);
+	}
+
 	private async _refreshModels(attempt = 0, generation = this._modelCatalogGeneration): Promise<void> {
 		if (this._isShuttingDown || this._store.isDisposed) {
 			return;
@@ -2343,7 +2382,7 @@ export class CodexAgent extends Disposable implements IAgent {
 		if (generation !== this._modelCatalogGeneration || this._isShuttingDown || this._store.isDisposed) {
 			return;
 		}
-		this._models.set([...this._copilotModels, ...this._codexModels], undefined);
+		this._publishModels();
 		// Last, never first: announcing `ready` before the catalog lands is how the
 		// window renders "no account found".
 		this._sdkSetupChannel.refresh();

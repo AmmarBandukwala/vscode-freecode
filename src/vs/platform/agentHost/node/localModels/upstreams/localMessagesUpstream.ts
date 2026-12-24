@@ -7,8 +7,8 @@ import { Disposable, DisposableStore } from '../../../../../base/common/lifecycl
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { createDecorator } from '../../../../instantiation/common/instantiation.js';
 import { ILogService } from '../../../../log/common/log.js';
-import { LOCAL_MODEL_SENTINEL_PROVIDER_NAME } from '../../../common/localModel.js';
 import { ILocalModelSetupService } from '../localModelSetupService.js';
+import { parseLocalModelSelectionId } from '../selectionId.js';
 import { adaptLocalRequestBody, computeLocalModelLimits, isConnectFailure, type LocalModelJsonBody } from '../shim/requestRouter.js';
 import { LocalModelServingError } from '../shim/servingAccess.js';
 import { anthropicToChatCompletions, streamChatCompletionsToAnthropic } from './chatCompletionsTranslation.js';
@@ -19,15 +19,6 @@ const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 /** Whether `url` targets this machine's loopback interface. Nothing else may receive an on-device request. */
 function isLoopbackUrl(url: URL): boolean {
 	return LOOPBACK_HOSTNAMES.has(url.hostname.toLowerCase());
-}
-
-/** Resolves a unified selection id (`vscode-on-device/<alias>`) to the serving alias, or `undefined` for any other id. */
-function aliasOfLocalSelection(modelId: string | undefined): string | undefined {
-	if (!modelId) {
-		return undefined;
-	}
-	const prefix = `${LOCAL_MODEL_SENTINEL_PROVIDER_NAME}/`;
-	return modelId.startsWith(prefix) && modelId.length > prefix.length ? modelId.slice(prefix.length) : undefined;
 }
 
 function jsonError(status: number, type: string, message: string): ILocalUpstreamResponse {
@@ -86,7 +77,7 @@ export class LocalMessagesUpstream extends Disposable implements ILocalMessagesU
 	}
 
 	servesModel(modelId: string | undefined): boolean {
-		const alias = aliasOfLocalSelection(modelId);
+		const alias = parseLocalModelSelectionId(modelId);
 		if (alias === undefined) {
 			return false;
 		}
@@ -102,7 +93,7 @@ export class LocalMessagesUpstream extends Disposable implements ILocalMessagesU
 			return jsonError(400, 'invalid_request_error', 'The on-device model received a request it could not read.');
 		}
 		const serving = this._localModelSetup.servingAccess;
-		const alias = aliasOfLocalSelection(typeof parsed.model === 'string' ? parsed.model : undefined);
+		const alias = parseLocalModelSelectionId(typeof parsed.model === 'string' ? parsed.model : undefined);
 		if (!serving || alias === undefined) {
 			return jsonError(404, 'not_found_error', 'The requested model is not an on-device model.');
 		}

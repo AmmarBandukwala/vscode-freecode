@@ -47,6 +47,7 @@ import { ILocalModelSetupService, LocalModelSetupService, NullLocalModelSetupSer
 import { ILocalResponsesUpstream, LocalResponsesUpstream } from './localModels/upstreams/localResponsesUpstream.js';
 import { ILocalMessagesUpstream, LocalMessagesUpstream } from './localModels/upstreams/localMessagesUpstream.js';
 import { ByokMessagesUpstream, ByokResponsesUpstream, IByokMessagesUpstream, IByokResponsesUpstream } from './byokLm/upstreams/byokUpstreams.js';
+import { IModelCatalogService, ModelCatalogService } from './localModels/modelCatalog.js';
 import { CodexProxyService, ICodexProxyService } from './codex/codexProxyService.js';
 import { NodeWorkerDiffComputeService } from './diffComputeService.js';
 import { NetworkDiagnosticsService, INetworkDiagnosticsService } from './networkDiagnosticsService.js';
@@ -199,4 +200,6 @@ export function registerAgentHostHostServices(services: ServiceCollection, input
 	services.set(ILocalMessagesUpstream, new SyncDescriptor(LocalMessagesUpstream));
 	services.set(IByokResponsesUpstream, new SyncDescriptor(ByokResponsesUpstream));
 	services.set(IByokMessagesUpstream, new SyncDescriptor(ByokMessagesUpstream));
+	// Unified local+BYOK catalog the claude/codex pickers publish their rows from.
+	services.set(IModelCatalogService, new SyncDescriptor(ModelCatalogService));
 }

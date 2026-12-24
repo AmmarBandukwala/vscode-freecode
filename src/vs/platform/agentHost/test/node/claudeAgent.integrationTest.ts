@@ -90,6 +90,12 @@ import {
 } from './claudeMapSessionEventsTestUtils.js';
 import { createTestChatOwnershipService } from './chatOwnershipTestUtils.js';
 import { IAgentHostChatOwnershipService } from '../../node/agentHostChatOwnershipService.js';
+import { constObservable } from '../../../../base/common/observable.js';
+import { IModelCatalogService, type IModelCatalogEntry } from '../../node/localModels/modelCatalog.js';
+
+/** The unified local+BYOK catalog is empty in these tests unless a test overrides it. */
+const fakeModelCatalogService: IModelCatalogService = { _serviceBrand: undefined, getAvailableModelCatalog: () => constObservable<readonly IModelCatalogEntry[]>([]) };
+
 
 const noopOTelService: IAgentHostOTelService = {
 	_serviceBrand: undefined,
@@ -731,6 +737,7 @@ suite('ClaudeAgent integration (proxy-backed)', function () {
 
 		const services = new ServiceCollection(
 			[ILogService, logService],
+			[IModelCatalogService, fakeModelCatalogService],
 			[IAgentHostStartupPerformance, NullAgentHostStartupPerformance],
 			[ICopilotApiService, capi],
 			[IClaudeProxyService, realProxy],
@@ -874,6 +881,7 @@ suite('ClaudeAgent integration (proxy-backed)', function () {
 
 		const services = new ServiceCollection(
 			[ILogService, logService],
+			[IModelCatalogService, fakeModelCatalogService],
 			[IAgentHostStartupPerformance, NullAgentHostStartupPerformance],
 			[ICopilotApiService, capi],
 			[IClaudeProxyService, realProxy],
@@ -959,6 +967,7 @@ suite('ClaudeAgent integration (proxy-backed)', function () {
 
 		const services = new ServiceCollection(
 			[ILogService, logService],
+			[IModelCatalogService, fakeModelCatalogService],
 			[IAgentHostStartupPerformance, NullAgentHostStartupPerformance],
 			[ICopilotApiService, capi],
 			[IClaudeProxyService, realProxy],

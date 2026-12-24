@@ -32,7 +32,7 @@ import { equals as objectsEqual } from '../../../../base/common/objects.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { basename as resourceBasename, isEqual, isEqualOrParent, joinPath } from '../../../../base/common/resources.js';
-import { autorun, observableValue, waitForState } from '../../../../base/common/observable.js';
+import { constObservable, autorun, observableValue, waitForState } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Promises } from '../../../../base/node/pfs.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
@@ -197,6 +197,7 @@ import { createTestChatOwnershipService } from './chatOwnershipTestUtils.js';
 import { IAgentHostChatOwnershipService } from '../../node/agentHostChatOwnershipService.js';
 import { AgentHostClientCommandsRegistry, IAgentHostClientCommandsRegistry } from '../../node/agentHostClientCommandsRegistry.js';
 import { AGENT_HOST_EXTENSION_API_ENV, IAgentHostExtensionApiLaunchConfig } from '../../node/copilot/extensionHost/agentHostExtensionApiProtocol.js';
+import { IModelCatalogService, type IModelCatalogEntry } from '../../node/localModels/modelCatalog.js';
 
 /** The session-backed chat a host addresses when it resumes the Copilot session `id`. */
 function sessionBackedChat(id: string): URI {
@@ -1757,6 +1758,7 @@ function createTestAgentContext(disposables: Pick<DisposableStore, 'add'>, optio
 	const managedSettingsService = disposables.add(new AgentHostManagedSettingsService());
 	const telemetryService = options?.telemetryService ?? NullTelemetryService;
 	services.set(ILogService, logService);
+	services.set(IModelCatalogService, { _serviceBrand: undefined, getAvailableModelCatalog: () => constObservable<readonly IModelCatalogEntry[]>([]) });
 	services.set(IRequestService, new class extends mock<IRequestService>() { }());
 	services.set(IAgentHostAuthenticationService, authenticationService);
 	services.set(IFileService, fileService);
@@ -7836,6 +7838,7 @@ suite('CopilotAgent', () => {
 		return {
 			_serviceBrand: undefined,
 			isLocalAgentHost: true,
+			onDidChangeProvider: Event.None,
 			provider: undefined,
 			servingAccess: undefined,
 			applySelection: selection => {
@@ -19628,7 +19631,7 @@ suite('CopilotAgent', () => {
 		});
 
 		function createComputerUseAgent(enabled: boolean, isLocalAgentHost: boolean, client: TestCopilotClient, plugin?: Pick<CopilotComputerUsePlugin, 'isAvailable' | 'installedPath' | 'getInstalledPath' | 'resolve'>, telemetryService?: ITelemetryService) {
-			const localModelSetupService: ILocalModelSetupService = { _serviceBrand: undefined, isLocalAgentHost, provider: undefined, servingAccess: undefined, applySelection: () => undefined };
+			const localModelSetupService: ILocalModelSetupService = { _serviceBrand: undefined, isLocalAgentHost, onDidChangeProvider: Event.None, provider: undefined, servingAccess: undefined, applySelection: () => undefined };
 			const context = createTestAgentContext(disposables, {
 				copilotClient: client,
 				localModelSetupService,
@@ -19692,7 +19695,7 @@ suite('CopilotAgent', () => {
 		test('offers the SDK-bundled Browser Use plugin only to the local agent host when the setting is on', async () => {
 			const results = [];
 			for (const [enabled, isLocalAgentHost] of [[false, true], [true, true], [true, false]]) {
-				const localModelSetupService: ILocalModelSetupService = { _serviceBrand: undefined, isLocalAgentHost, provider: undefined, servingAccess: undefined, applySelection: () => undefined };
+				const localModelSetupService: ILocalModelSetupService = { _serviceBrand: undefined, isLocalAgentHost, onDidChangeProvider: Event.None, provider: undefined, servingAccess: undefined, applySelection: () => undefined };
 				const { agent } = createTestAgentContext(disposables, {
 					copilotClient: new TestCopilotClient([]),
 					localModelSetupService,
@@ -29681,6 +29684,7 @@ suite('CopilotAgent', () => {
 			const stateManager = disposables.add(new AgentHostStateManager(logService));
 			const services = new ServiceCollection();
 			services.set(ILogService, logService);
+			services.set(IModelCatalogService, { _serviceBrand: undefined, getAvailableModelCatalog: () => constObservable<readonly IModelCatalogEntry[]>([]) });
 			services.set(IFileService, disposables.add(new FileService(logService)));
 			services.set(IAgentConfigurationService, disposables.add(new AgentConfigurationService(stateManager, logService)));
 			services.set(IAgentHostAuthenticationService, disposables.add(new AgentHostAuthenticationService(logService)));
@@ -29973,6 +29977,7 @@ suite('CopilotAgent', () => {
 			const otel = new RecordingTitleOTelService();
 			const services = new ServiceCollection();
 			services.set(ILogService, logService);
+			services.set(IModelCatalogService, { _serviceBrand: undefined, getAvailableModelCatalog: () => constObservable<readonly IModelCatalogEntry[]>([]) });
 			services.set(IFileService, disposables.add(new FileService(logService)));
 			services.set(IAgentConfigurationService, disposables.add(new AgentConfigurationService(stateManager, logService)));
 			services.set(IAgentHostAuthenticationService, disposables.add(new AgentHostAuthenticationService(logService)));

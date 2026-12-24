@@ -55,6 +55,8 @@ import { createTestGitHubEndpointService } from '../testGitHubEndpointService.js
 import { AgentHostStartupPerformance, IAgentHostStartupPerformance, NullAgentHostStartupPerformance } from '../../../node/agentHostStartupPerformance.js';
 import { AgentHostLaunchKind } from '../../../common/agentHostTelemetry.js';
 import { TestAgentHostStartupTelemetryService } from '../testAgentHostStartupTelemetryService.js';
+import { constObservable } from '../../../../../base/common/observable.js';
+import { IModelCatalogService, type IModelCatalogEntry } from '../../../node/localModels/modelCatalog.js';
 
 const codexHome = URI.file('/codex-discovery/custom-home');
 
@@ -171,6 +173,7 @@ function createHarness(store: DisposableStore, sessionData = createSessionDataSe
 	const state = store.add(new AgentHostStateManager(log));
 	const config = store.add(new AgentConfigurationService(state, log));
 	instantiation.stub(ILogService, log);
+	instantiation.stub(IModelCatalogService, { _serviceBrand: undefined, getAvailableModelCatalog: () => constObservable<readonly IModelCatalogEntry[]>([]) });
 	instantiation.stub(IFileService, files);
 	instantiation.stub(IAgentConfigurationService, config);
 	instantiation.stub(ISessionDataService, sessionData);

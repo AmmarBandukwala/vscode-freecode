@@ -8,6 +8,7 @@ import { createAgentModelGroupMeta } from '../../common/agentModelSource.js';
 import { CLAUDE_PROVIDER_ANTHROPIC, CLAUDE_PROVIDER_COPILOT } from '../../common/claudeProviders.js';
 import { parseProviderQualifiedModelId, toProviderQualifiedModelId } from '../../common/providerQualifiedModelId.js';
 import type { ModelSelection } from '../../common/state/protocol/state.js';
+import { isByokCatalogSelectionId, isLocalCatalogSelectionId } from '../localModels/modelCatalog.js';
 import { toSdkModelId } from './claudeModelId.js';
 import type { ClaudeTransportMode } from './claudeTransportMode.js';
 
@@ -95,6 +96,12 @@ export function resolveClaudeSessionTransport(inputs: {
 		return defaultMode;
 	}
 	const parsed = parseClaudeModelSelection(model);
+	// A unified-catalog row (local bridge or renderer BYOK) is served by the loopback
+	// proxy's local/BYOK branches, so it always routes proxy — whatever the host
+	// default — because the model does not exist on the SDK's own transport.
+	if (isLocalCatalogSelectionId(parsed.modelId) || isByokCatalogSelectionId(parsed.modelId)) {
+		return 'proxy';
+	}
 	if (!parsed.explicitProvider) {
 		// A bare / legacy id carries no explicit provider, so it follows the host
 		// default transport exactly like the model-less case above. Without this, a

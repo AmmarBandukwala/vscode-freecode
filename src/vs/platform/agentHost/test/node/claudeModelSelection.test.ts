@@ -135,6 +135,20 @@ suite('claudeModelSelection', () => {
 				['native', 'proxy'],
 			);
 		});
+
+		test('a local or BYOK selection id forces the proxy transport, whatever the host default', () => {
+			// Unified catalog rows are served by the loopback proxy's local/BYOK
+			// branches; they must never follow a native host default onto the SDK's
+			// own transport, where the model does not exist.
+			assert.deepStrictEqual(
+				[
+					resolveClaudeSessionTransport({ model: { id: 'vscode-on-device/mai-code' }, defaultMode: 'native' }),
+					resolveClaudeSessionTransport({ model: { id: 'ollama/qwen3-coder' }, defaultMode: 'native' }),
+					resolveClaudeSessionTransport({ model: { id: toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'vscode-on-device/mai-code') }, defaultMode: 'native' }),
+				],
+				['proxy', 'proxy', 'proxy'],
+			);
+		});
 	});
 
 	suite('toClaudeSdkModelId', () => {
