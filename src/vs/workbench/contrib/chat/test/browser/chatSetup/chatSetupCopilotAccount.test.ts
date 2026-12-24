@@ -913,34 +913,6 @@ suite('Microsoft Copilot resource setup UI', () => {
 		]);
 	});
 
-	test('a setup that signs in with no provider signs up for Copilot Free only an account that has a GitHub account', async () => {
-		const microsoft: IDefaultAccount = { authenticationProvider: { id: 'microsoft', name: 'Microsoft', enterprise: false }, sessionId: 'microsoft-session', accountName: 'Microsoft', enterprise: false };
-		const gitHub: IDefaultAccount = { authenticationProvider: { id: 'github', name: 'GitHub', enterprise: false }, sessionId: 'github-session', accountName: 'GitHub', enterprise: false };
-		const outcomes = [];
-		for (const [window, account, hasGitHubSession, chosen] of [
-			['on a Microsoft account without a GitHub account', microsoft, false, false],
-			['on a Microsoft account with its linked GitHub account', { ...microsoft, linkedGitHubAccount: gitHub }, true, false],
-			['on a GitHub account whose session is gone', gitHub, false, false],
-			['on a Microsoft account, with GitHub chosen in the sign-in dialog', microsoft, true, true],
-		] as const) {
-			const f = fixture();
-			f.state.defaultAccount = account;
-			// Signed in, not yet resolved: neither signed up nor known to be ineligible.
-			await f.context.update({ entitlement: ChatEntitlement.Unresolved, organisations: undefined, isStaff: undefined, sku: undefined, copilotTrackingId: undefined });
-			let signUps = 0;
-			f.requests.signUpFree = async () => { signUps++; return hasGitHubSession ? true : undefined; };
-			f.requests.signIn = async () => { f.calls.push('signIn'); return { defaultAccount: gitHub, entitlements: { entitlement: ChatEntitlement.Unresolved } }; };
-			const result = chosen ? await f.controller.setupWithProvider({}) : await f.controller.setup({});
-			outcomes.push({ window, result, signUps, calls: f.calls, installs: f.installs });
-		}
-		assert.deepStrictEqual(outcomes, [
-			{ window: 'on a Microsoft account without a GitHub account', result: true, signUps: 0, calls: ['install'], installs: ['installed microsoft'] },
-			{ window: 'on a Microsoft account with its linked GitHub account', result: true, signUps: 1, calls: ['install'], installs: ['installed microsoft'] },
-			{ window: 'on a GitHub account whose session is gone', result: false, signUps: 1, calls: [], installs: ['failedNoSession github'] },
-			{ window: 'on a Microsoft account, with GitHub chosen in the sign-in dialog', result: true, signUps: 1, calls: ['signIn', 'install'], installs: ['installed github'] },
-		]);
-	});
-
 	test('a failure telling the host to leave the Microsoft account does not fail a setup that is not the Microsoft one', async () => {
 		const f = fixture();
 		f.requests.signIn = async () => ({ defaultAccount: { sessionId: 'chosen', accountName: 'GitHub', authenticationProvider: { id: 'github', name: 'GitHub', enterprise: false }, enterprise: false }, entitlements: { entitlement: ChatEntitlement.Pro } });

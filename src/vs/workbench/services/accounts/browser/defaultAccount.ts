@@ -96,28 +96,28 @@ interface IMcpRegistryResponse {
 	readonly mcp_registries: ReadonlyArray<IMcpRegistryProvider>;
 }
 
-function toDefaultAccountConfig(defaultChatAgent: IDefaultChatAgent): IDefaultAccountConfig {
+function toDefaultAccountConfig(defaultChatAgent: IDefaultChatAgent | undefined): IDefaultAccountConfig {
 	return {
-		preferredExtensions: [
+		preferredExtensions: defaultChatAgent ? [
 			defaultChatAgent.chatExtensionId,
 			defaultChatAgent.extensionId,
-		],
+		] : [],
 		authenticationProvider: {
 			default: {
-				id: defaultChatAgent.provider.default.id,
-				name: defaultChatAgent.provider.default.name,
+				id: defaultChatAgent?.provider.default.id ?? '',
+				name: defaultChatAgent?.provider.default.name ?? '',
 			},
 			enterprise: {
-				id: defaultChatAgent.provider.enterprise.id,
-				name: defaultChatAgent.provider.enterprise.name,
+				id: defaultChatAgent?.provider.enterprise.id ?? '',
+				name: defaultChatAgent?.provider.enterprise.name ?? '',
 			},
-			enterpriseProviderConfig: `${defaultChatAgent.completionsAdvancedSetting}.authProvider`,
-			scopes: defaultChatAgent.providerScopes,
+			enterpriseProviderConfig: defaultChatAgent ? `${defaultChatAgent.completionsAdvancedSetting}.authProvider` : '',
+			scopes: defaultChatAgent?.providerScopes ?? [],
 		},
-		entitlementUrl: defaultChatAgent.entitlementUrl,
-		tokenEntitlementUrl: defaultChatAgent.tokenEntitlementUrl,
-		mcpRegistryDataUrl: defaultChatAgent.mcpRegistryDataUrl,
-		managedSettingsUrl: defaultChatAgent.managedSettingsUrl,
+		entitlementUrl: defaultChatAgent?.entitlementUrl ?? '',
+		tokenEntitlementUrl: defaultChatAgent?.tokenEntitlementUrl ?? '',
+		mcpRegistryDataUrl: defaultChatAgent?.mcpRegistryDataUrl ?? '',
+		managedSettingsUrl: defaultChatAgent?.managedSettingsUrl ?? '',
 	};
 }
 
@@ -444,6 +444,13 @@ export class DefaultAccountProvider extends Disposable implements IDefaultAccoun
 	}
 
 	private async init(): Promise<void> {
+		// Without a default chat agent there is no default account to discover; stay
+		// silent instead of waiting for an authentication provider that never appears.
+		if (!this.defaultAccountConfig.authenticationProvider.default.id) {
+			this.logService.debug('[DefaultAccount] No default chat agent configured, skipping initialization');
+			return;
+		}
+
 		// Skip initialization for classic web-no-remote (vscode.dev editor), but
 		// still initialize for the agents web workbench (vscode.dev/agents) where
 		// account state drives the title bar and the welcome walkthrough.

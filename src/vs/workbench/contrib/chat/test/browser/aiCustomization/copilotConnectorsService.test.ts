@@ -30,7 +30,7 @@ import { GitHubAuthorizationContext, GitHubCredentialChange, GitHubRequestError 
 import { createConnectorPlugin } from '../../../../../../platform/github/test/common/connectorsFixtures.js';
 import { NullLogService } from '../../../../../../platform/log/common/log.js';
 import { IOpenerService } from '../../../../../../platform/opener/common/opener.js';
-import product from '../../../../../../platform/product/common/product.js';
+import type { IDefaultChatAgent } from '../../../../../../base/common/product.js';
 import { IProductService } from '../../../../../../platform/product/common/productService.js';
 import { NullTelemetryService } from '../../../../../../platform/telemetry/common/telemetryUtils.js';
 import { TestDataTelemetryService } from '../../../../../../platform/telemetry/test/common/testTelemetryService.js';
@@ -125,9 +125,8 @@ suite('CopilotConnectorsService', () => {
 		}();
 		const productService = new class extends mock<IProductService>() {
 			override readonly defaultChatAgent = {
-				...product.defaultChatAgent,
 				mcpConnectorsUrl: 'https://api.github.test/copilot-connectors/api/v1',
-			};
+			} as IDefaultChatAgent;
 		}();
 		const configurationService = new TestConfigurationService({
 			[CustomizationMarketplaceConfiguration.CopilotConnectorsEnabled]: enabled,

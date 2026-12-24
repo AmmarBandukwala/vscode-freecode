@@ -111,10 +111,10 @@
 - Modify: `build/gulpfile.reh.ts` — import 27 (`compileCopilotExtensionBuildTask`) and the copilot-extension series entry ~554 + any copilot-extension packaging lines. **Keep until B:** import 34 SDK/runtime helpers, prebuilds/filters 360-364, win32 native-patch copilot globs ~490
 - No `build/lib/copilot.ts` deletion, no `build/lib/ripgrep.ts` (rev-3)
 
-- [ ] **Step 1:** Apply edits; `grep -in copilot build/gulpfile.reh.ts` shows only SDK/runtime-helper lines; `grep -in copilot remote/package.json` shows only the two kept dependency lines.
-- [ ] **Step 2:** Run `pnpm install` in `remote/` and at root — both exit 0.
-- [ ] **Step 3:** `pnpm -C build run typecheck` and `pnpm run gulp --tasks` — both exit 0.
-- [ ] **Step 4:** Commit: `git add -A && git commit -m "copilot-removal(A): strip copilot extension packaging from REH"`
+- [x] **Step 1:** Apply edits; `grep -in copilot build/gulpfile.reh.ts` shows only SDK/runtime-helper lines; `grep -in copilot remote/package.json` shows only the two kept dependency lines.
+- [x] **Step 2:** Run `pnpm install` in `remote/` and at root — both exit 0.
+- [x] **Step 3:** `pnpm -C build run typecheck` and `pnpm run gulp --tasks` — both exit 0.
+- [x] **Step 4:** Commit: `git add -A && git commit -m "copilot-removal(A): strip copilot extension packaging from REH"`
 
 ### Task 6: product.json endpoints + `defaultChatAgent` type sweep
 
