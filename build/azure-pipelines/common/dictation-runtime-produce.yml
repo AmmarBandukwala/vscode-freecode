@@ -40,8 +40,8 @@ steps:
     displayName: "Dictation runtime: authenticate NuGet"
     condition: and(succeeded(), eq(lower(variables['VSCODE_PUBLISH']), 'true'))
 
-  # The SDK validation pipeline (sdk-validation-build.yml) never publishes
-  # and must not reference the vscode connection.
+  # Dev builds (branches other than main and release/*) never publish and
+  # must not reference the vscode connection.
   - ${{ if eq(parameters.VSCODE_PRIVILEGED_CONNECTIONS, true) }}:
     - task: AzureCLI@2
       displayName: "Dictation runtime: fetch CDN credentials"

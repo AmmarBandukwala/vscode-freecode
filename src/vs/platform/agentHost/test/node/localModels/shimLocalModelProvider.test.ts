@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { CopilotRequestContext } from '@microsoft/copilot-sdk';
 import assert from 'assert';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
@@ -20,6 +19,7 @@ import { NullTelemetryServiceShape } from '../../../../telemetry/common/telemetr
 import { computeLocalModelConsentScope, deriveLocalModelReadiness, type ILocalModelConsent, type ILocalModelFamilyV1, type LocalModelPublicRegistryState } from '../../../common/localModel.js';
 import type { IAgentHostProxyResolver } from '../../../node/agentHostProxyResolver.js';
 import type { ILocalModelLiveConfig } from '../../../node/localModels/localModelProvider.js';
+import type { ILocalModelRequestContext } from '../../../node/localModels/sdkTypes.js';
 import { OPTIONAL_SPEC_FLAGS, REQUIRED_DRAFT_LLAMA_SERVER_FLAGS, REQUIRED_LLAMA_SERVER_FLAGS, SERVER_HEALTH_POLL_MS } from '../../../node/localModels/shim/constants.js';
 import { LocalModelDownloadError, type ILocalModelDownloadRequest, type ILocalModelDownloadResult } from '../../../node/localModels/shim/downloader.js';
 import type { IGpuAdapter, IGpuMemoryProbeOutcome } from '../../../node/localModels/shim/gpuMemoryProbe.js';
@@ -359,7 +359,7 @@ function createFakeCapi() {
 	return { chats, fetch };
 }
 
-function requestContext(url: string): CopilotRequestContext {
+function requestContext(url: string): ILocalModelRequestContext {
 	return { requestId: 'request-1', sessionId: 'session-1', interactionType: 'conversation-agent', transport: 'http', url, headers: {}, signal: new AbortController().signal };
 }
 

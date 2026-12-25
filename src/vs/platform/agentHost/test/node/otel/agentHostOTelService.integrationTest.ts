@@ -25,6 +25,7 @@ import {
 import { AgentHostComparisonAttemptCountAttribute, AgentHostComparisonAttemptIndexAttribute, AgentHostComparisonIdAttribute, AgentHostComparisonRoleAttribute, AgentHostSessionSpanName, AgentHostSessionTitleAttribute, AgentHostSessionTitleSpanName, AgentHostSessionUriAttribute, IAgentHostOTelService } from '../../../common/otel/agentHostOTelService.js';
 import { AgentHostOTelService, normalizeAgentHostOtlpBody, readAgentHostOTelEnv } from '../../../node/otel/agentHostOTelService.js';
 import { AgentHostOTelEnvVars, AgentHostOTelSpansDbSubPath, buildAgentHostOTelEnv } from '../../../common/agentService.js';
+import { getCopilotHomePath } from '../../../../environment/common/copilotHome.js';
 
 interface IPostResponse {
 	statusCode: number;
@@ -241,9 +242,9 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 						readOSUsername: () => { identityReads++; return 'synthetic-os-user'; },
 						readHostname: () => { identityReads++; return 'synthetic-host'; },
 					}, log, makeEnvService(tmp)));
-					const config = await svc.getSdkTelemetryConfig();
-					ok(config?.otlpEndpoint);
-					deepStrictEqual((await svc.getNativeSdkTelemetryConfig())?.resourceAttributes, {
+					const native = await svc.getNativeSdkTelemetryConfig();
+					ok(native?.traces?.endpoint);
+					deepStrictEqual(native.resourceAttributes, {
 						...(captureIdentity ? { 'host.name': 'synthetic-override' } : {}),
 						custom: 'kept',
 						'service.namespace': 'vscode.agent-host',
@@ -255,7 +256,7 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 					const spanId = '0000000000000001';
 					const payload = makeOtlpRequest(traceId, spanId);
 					const providerSpan = payload.resourceSpans![0].scopeSpans![0].spans![0];
-					const response = await postOtlp(config.otlpEndpoint, {
+					const response = await postOtlp(native.traces.endpoint, {
 						resourceSpans: [{
 							resource: { attributes: [{ key: 'process.user.name', value: { stringValue: 'synthetic-provider-os' } }] },
 							scopeSpans: [{
@@ -330,8 +331,8 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 			}, new class extends NullLogService {
 				override warn(message: string): void { warnings.push(message); }
 			}, makeEnvService(tmp)));
-			const config = await svc.getSdkTelemetryConfig();
-			ok(config?.otlpEndpoint);
+			const native = await svc.getNativeSdkTelemetryConfig();
+			ok(native?.traces?.endpoint);
 			const traceId = '1122334455667788aabbccddeeff0011';
 			const spanId = '0000000000000001';
 			const resourceSpan = makeOtlpRequest(traceId, spanId).resourceSpans![0];
@@ -346,7 +347,7 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 					},
 				}],
 			};
-			const response = await postOtlp(config.otlpEndpoint, {
+			const response = await postOtlp(native.traces.endpoint, {
 				resourceSpans: [
 					...payload.resourceSpans!,
 					{ resource: { attributes: { unexpected: 'synthetic-private-identity' } } },
@@ -360,7 +361,7 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 			const reader = new OTelSqliteStore(svc.getSpansDbPath()!.fsPath);
 			try {
 				deepStrictEqual(reader.getSpansByTraceId(traceId), []);
-				strictEqual((await postOtlp(config.otlpEndpoint, payload)).statusCode, 200);
+				strictEqual((await postOtlp(native.traces.endpoint, payload)).statusCode, 200);
 				await svc.flush();
 				strictEqual(reader.getSpansByTraceId(traceId).length, 1);
 				strictEqual(reader.getSpanAttribute(spanId, 'user.name'), null);
@@ -456,11 +457,10 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 				readHostname: () => { identityReads++; return 'synthetic-host'; },
 			}, new NullLogService(), makeEnvService('/unused')));
 			deepStrictEqual({
-				sdk: await svc.getSdkTelemetryConfig(),
 				native: await svc.getNativeSdkTelemetryConfig(),
 				context: svc.getSessionTraceContext('synthetic', 'copilot:/synthetic'),
 				identityReads,
-			}, { sdk: undefined, native: undefined, context: undefined, identityReads: 0 });
+			}, { native: undefined, context: undefined, identityReads: 0 });
 		} finally {
 			restoreEnv(saved);
 		}
@@ -482,12 +482,12 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 			...buildAgentHostOTelEnv({}, {}, { enabled: true, exporterType: 'file', outfile }),
 			...extra,
 		});
-		const config = async (env: NodeJS.ProcessEnv) => {
-			const service = store.add(new AgentHostOTelService({ env }, new NullLogService(), makeEnvService(join(tmpdir(), 'synthetic-user-data'), userHome)));
-			return service.getSdkTelemetryConfig();
+		const config = (env: NodeJS.ProcessEnv) => {
+			const cfg = readAgentHostOTelEnv(env, getCopilotHomePath(userHome, env));
+			return { exporterType: cfg.exporterType, filePath: cfg.filePath };
 		};
 
-		deepStrictEqual(await Promise.all([
+		deepStrictEqual([
 			config(managedEnv(relativePath, { COPILOT_HOME: customHome })),
 			config(managedEnv(relativePath)),
 			config(managedEnv(relativePath, { COPILOT_HOME: '' })),
@@ -500,13 +500,13 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 				COPILOT_HOME: customHome,
 				...(isWindows ? { USERPROFILE: writerHome } : { HOME: writerHome }),
 			})),
-		]), [
-			{ exporterType: 'file', filePath: join(customHome, relativePath), otlpEndpoint: '', sourceName: undefined, captureContent: undefined },
-			{ exporterType: 'file', filePath: join(userHome, '.copilot', relativePath), otlpEndpoint: '', sourceName: undefined, captureContent: undefined },
-			{ exporterType: 'file', filePath: join(userHome, '.copilot', relativePath), otlpEndpoint: '', sourceName: undefined, captureContent: undefined },
-			{ exporterType: 'file', filePath: absolutePath, otlpEndpoint: '', sourceName: undefined, captureContent: undefined },
-			{ exporterType: 'file', filePath: join(writerHome, 'nested', 'otel.jsonl'), otlpEndpoint: '', sourceName: undefined, captureContent: undefined },
-			{ exporterType: 'file', filePath: join(writerHome, 'nested', 'otel.jsonl'), otlpEndpoint: '', sourceName: undefined, captureContent: undefined },
+		], [
+			{ exporterType: 'file', filePath: join(customHome, relativePath) },
+			{ exporterType: 'file', filePath: join(userHome, '.copilot', relativePath) },
+			{ exporterType: 'file', filePath: join(userHome, '.copilot', relativePath) },
+			{ exporterType: 'file', filePath: absolutePath },
+			{ exporterType: 'file', filePath: join(writerHome, 'nested', 'otel.jsonl') },
+			{ exporterType: 'file', filePath: join(writerHome, 'nested', 'otel.jsonl') },
 		]);
 	});
 
@@ -519,27 +519,27 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 			['dot-relative', '.'],
 		].map(async ([label, copilotHome]) => {
 			const logMessages: string[] = [];
-			const service = store.add(new AgentHostOTelService({
-				env: {
-					...buildAgentHostOTelEnv({}, {}, { enabled: true, exporterType: 'file', outfile: relativePath }),
-					COPILOT_HOME: copilotHome,
-				},
-			}, new class extends NullLogService {
+			const userHome = join(tmpdir(), 'synthetic-user-home');
+			const env = {
+				...buildAgentHostOTelEnv({}, {}, { enabled: true, exporterType: 'file', outfile: relativePath }),
+				COPILOT_HOME: copilotHome,
+			};
+			store.add(new AgentHostOTelService({ env }, new class extends NullLogService {
 				override error(message: string): void { logMessages.push(message); }
-			}, makeEnvService(join(tmpdir(), 'synthetic-user-data'), join(tmpdir(), 'synthetic-user-home'))));
-			const config = await service.getSdkTelemetryConfig();
+			}, makeEnvService(join(tmpdir(), 'synthetic-user-data'), userHome)));
+			const config = readAgentHostOTelEnv(env, getCopilotHomePath(userHome, env));
 			return {
 				label,
-				filePath: config?.filePath,
+				filePath: config.filePath,
 				safeError: logMessages.length === 1 && logMessages[0].startsWith('[agentHost.otel] ignored managed file export path:'),
-				usedCwd: config?.filePath === cwdPath,
+				usedCwd: config.filePath === cwdPath,
 			};
 		}));
 
 		deepStrictEqual(results, [
-			{ label: 'blank', filePath: '', safeError: true, usedCwd: false },
-			{ label: 'relative', filePath: '', safeError: true, usedCwd: false },
-			{ label: 'dot-relative', filePath: '', safeError: true, usedCwd: false },
+			{ label: 'blank', filePath: undefined, safeError: true, usedCwd: false },
+			{ label: 'relative', filePath: undefined, safeError: true, usedCwd: false },
+			{ label: 'dot-relative', filePath: undefined, safeError: true, usedCwd: false },
 		]);
 	});
 
@@ -601,13 +601,10 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 		const service = store.add(new AgentHostOTelService({ env }, new class extends NullLogService {
 			override error(message: string): void { logMessages.push(message); }
 		}, makeEnvService(tmpdir())));
-		deepStrictEqual(await service.getSdkTelemetryConfig(), {
-			exporterType: 'file',
-			filePath: '',
-			otlpEndpoint: undefined,
-			sourceName: undefined,
-			captureContent: undefined,
-		});
+		const native = await service.getNativeSdkTelemetryConfig();
+		ok(native);
+		strictEqual(native.traces, undefined);
+		strictEqual(native.external, undefined);
 		deepStrictEqual(logMessages, ['[agentHost.otel] ignored managed file export path: path is empty']);
 	});
 
@@ -666,13 +663,7 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 			}, new class extends NullLogService {
 				override error(message: string): void { logMessages.push(message); }
 			}, makeEnvService(tmp)));
-			deepStrictEqual(await missingHomeService.getSdkTelemetryConfig(), {
-				exporterType: 'file',
-				filePath: '',
-				otlpEndpoint: undefined,
-				sourceName: undefined,
-				captureContent: undefined,
-			});
+			ok(await missingHomeService.getNativeSdkTelemetryConfig());
 			strictEqual(logMessages.length, 1);
 
 			const dbService = services.add(new AgentHostOTelService({
@@ -682,9 +673,8 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 					return new Response(null, { status: 200 });
 				},
 			}, new NullLogService(), makeEnvService(tmp)));
-			const dbConfig = await dbService.getSdkTelemetryConfig();
-			ok(dbConfig?.otlpEndpoint?.startsWith('http://127.0.0.1:'));
-			strictEqual(dbConfig?.filePath, '');
+			const dbConfig = await dbService.getNativeSdkTelemetryConfig();
+			ok(dbConfig?.traces?.endpoint.startsWith('http://127.0.0.1:'));
 			ok(dbService.getSessionTraceContext('invalid-file', 'copilot:/invalid-file'));
 			await dbService.flush();
 			const dbPath = dbService.getSpansDbPath();
@@ -714,13 +704,9 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 			),
 		}, new NullLogService(), makeEnvService(userDataPath)));
 		try {
-			deepStrictEqual(await service.getSdkTelemetryConfig(), {
-				exporterType: 'file',
-				filePath: '',
-				otlpEndpoint: undefined,
-				sourceName: undefined,
-				captureContent: undefined,
-			});
+			const native = await service.getNativeSdkTelemetryConfig();
+			strictEqual(native?.traces, undefined);
+			strictEqual(native?.external, undefined);
 		} finally {
 			await rm(tmp, { recursive: true, force: true });
 		}
@@ -976,7 +962,7 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 		ok(result.resourceSpans.every(resourceSpan => resourceSpan.resource.attributes.some(attribute => attribute.key === 'service.namespace' && attribute.value.stringValue === 'vscode.agent-host')));
 	});
 
-	test('getSdkTelemetryConfig: returns undefined when fully disabled', async () => {
+	test('getNativeSdkTelemetryConfig: returns undefined when fully disabled', async () => {
 		const saved = saveEnv();
 		try {
 			const tmp = await mkdtemp(join(tmpdir(), 'vscode-otel-svc-'));
@@ -988,14 +974,14 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 			const svc = store.add(di.createInstance(AgentHostOTelService, undefined));
 			di.set(IAgentHostOTelService, svc);
 
-			strictEqual(await svc.getSdkTelemetryConfig(), undefined);
+			strictEqual(await svc.getNativeSdkTelemetryConfig(), undefined);
 			strictEqual(svc.getSpansDbPath(), undefined);
 		} finally {
 			restoreEnv(saved);
 		}
 	});
 
-	test('getSdkTelemetryConfig: pass-through mode returns user-configured exporter settings', async () => {
+	test('getNativeSdkTelemetryConfig: enabled mode without an endpoint reports content capture only', async () => {
 		const saved = saveEnv();
 		try {
 			process.env.COPILOT_OTEL_ENABLED = 'true';
@@ -1011,10 +997,10 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 			di.set(INativeEnvironmentService, makeEnvService(tmp));
 			const svc = store.add(di.createInstance(AgentHostOTelService, undefined));
 
-			const cfg = await svc.getSdkTelemetryConfig();
-			ok(cfg, 'expected a TelemetryConfig');
-			strictEqual(cfg!.exporterType, 'console');
-			strictEqual(cfg!.sourceName, 'agent-host');
+			const cfg = await svc.getNativeSdkTelemetryConfig();
+			ok(cfg, 'expected a native config');
+			strictEqual(cfg!.traces, undefined);
+			strictEqual(cfg!.external, undefined);
 			strictEqual(cfg!.captureContent, true);
 			strictEqual(svc.getSpansDbPath(), undefined);
 		} finally {
@@ -1046,12 +1032,10 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 					process.env.OTEL_EXPORTER_OTLP_ENDPOINT = endpoint;
 					const svc = store.add(di.createInstance(AgentHostOTelService, undefined));
 					const native = await svc.getNativeSdkTelemetryConfig();
-					const sdk = await svc.getSdkTelemetryConfig();
-					actual.push({ traces: native?.traces, external: native?.external, sdkEndpoint: sdk?.otlpEndpoint });
+					actual.push({ traces: native?.traces, external: native?.external });
 					expected.push({
 						traces: { endpoint: protocol === 'grpc' ? endpoint : tracesEndpoint, protocol, headers: { Authorization: 'Bearer test-token' } },
 						external: { endpoint, protocol, headers: { Authorization: 'Bearer test-token' } },
-						sdkEndpoint: endpoint,
 					});
 				}
 				deepStrictEqual(actual, expected);
@@ -1165,10 +1149,9 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 			di.set(INativeEnvironmentService, makeEnvService(tmp));
 			const svc = store.add(di.createInstance(AgentHostOTelService, undefined));
 
-			const cfg = await svc.getSdkTelemetryConfig();
-			ok(cfg, 'expected a TelemetryConfig');
-			strictEqual(cfg!.exporterType, 'otlp-http');
-			ok(cfg!.otlpEndpoint?.startsWith('http://127.0.0.1:'), `expected loopback endpoint, got ${cfg!.otlpEndpoint}`);
+			const native = await svc.getNativeSdkTelemetryConfig();
+			ok(native?.traces?.endpoint, 'expected a loopback trace endpoint');
+			ok(native.traces.endpoint.startsWith('http://127.0.0.1:'), `expected loopback endpoint, got ${native.traces.endpoint}`);
 
 			const dbPath = svc.getSpansDbPath();
 			ok(dbPath, 'expected a db path in DB mode');
@@ -1180,16 +1163,16 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 			const traceId = '1122334455667788aabbccddeeff0011';
 			const spanIdA = '0000000000000001';
 			const spanIdB = '0000000000000002';
-			const res1 = await postOtlp(cfg!.otlpEndpoint!, makeOtlpRequest(traceId, spanIdA));
+			const res1 = await postOtlp(native.traces.endpoint, makeOtlpRequest(traceId, spanIdA));
 			strictEqual(res1.statusCode, 200, `unexpected res1: ${res1.body}`);
-			const res2 = await postOtlp(cfg!.otlpEndpoint!, makeOtlpRequest(traceId, spanIdB));
+			const res2 = await postOtlp(native.traces.endpoint, makeOtlpRequest(traceId, spanIdB));
 			strictEqual(res2.statusCode, 200, `unexpected res2: ${res2.body}`);
 
 			await svc.flush();
 
 			// Calling again returns the same loopback endpoint (idempotent start).
-			const cfg2 = await svc.getSdkTelemetryConfig();
-			strictEqual(cfg2!.otlpEndpoint, cfg!.otlpEndpoint);
+			const native2 = await svc.getNativeSdkTelemetryConfig();
+			strictEqual(native2?.traces?.endpoint, native.traces.endpoint);
 
 			// Verify spans landed in SQLite via a separate read-only connection.
 			// (The store keeps the writer open with WAL; a parallel reader is safe.)
@@ -1222,7 +1205,7 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 			di.set(INativeEnvironmentService, makeEnvService(tmp));
 			const svc = store.add(di.createInstance(AgentHostOTelService, undefined));
 
-			await svc.getSdkTelemetryConfig();
+			await svc.getNativeSdkTelemetryConfig();
 			svc.setSessionComparisonMetadata('claude:/attempt', {
 				id: 'comparison-id',
 				role: 'attempt',
@@ -1272,7 +1255,7 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 			di.set(INativeEnvironmentService, makeEnvService(tmp));
 			const svc = store.add(di.createInstance(AgentHostOTelService, undefined));
 
-			await svc.getSdkTelemetryConfig();
+			await svc.getNativeSdkTelemetryConfig();
 			svc.emitSessionTitleChanged('conv-title', 'copilotcli:/conv-title', `Updated title ${'x'.repeat(300)}`);
 			await svc.flush();
 
@@ -1317,8 +1300,9 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 						return new Response(null, { status: 200 });
 					},
 				}));
-				const config = await svc.getSdkTelemetryConfig();
-				const res = await postOtlp(config!.otlpEndpoint!, makeOtlpRequest('ffeeddccbbaa99887766554433221100', '00000000000000aa'));
+				const native = await svc.getNativeSdkTelemetryConfig();
+				ok(native?.traces?.endpoint);
+				const res = await postOtlp(native.traces.endpoint, makeOtlpRequest('ffeeddccbbaa99887766554433221100', '00000000000000aa'));
 				strictEqual(res.statusCode, 200);
 				await svc.flush();
 				strictEqual(fetchCalls, 0);
@@ -1344,13 +1328,13 @@ suite('platform/agentHost - AgentHostOTelService (integration)', () => {
 			di.set(INativeEnvironmentService, makeEnvService(tmp));
 			const svc = store.add(di.createInstance(AgentHostOTelService, undefined));
 
-			const cfg = await svc.getSdkTelemetryConfig();
-			ok(cfg!.otlpEndpoint?.startsWith('http://127.0.0.1:'));
-			// The SDK is still pointed at our loopback, not the user's endpoint.
-			notStrictEqual(cfg!.otlpEndpoint, process.env.OTEL_EXPORTER_OTLP_ENDPOINT);
+			const native = await svc.getNativeSdkTelemetryConfig();
+			ok(native?.traces?.endpoint?.startsWith('http://127.0.0.1:'));
+			// Traces still go to our loopback, not the user's endpoint.
+			notStrictEqual(native!.traces!.endpoint, process.env.OTEL_EXPORTER_OTLP_ENDPOINT);
 
 			const traceId = 'ffeeddccbbaa99887766554433221100';
-			const res = await postOtlp(cfg!.otlpEndpoint!, makeOtlpRequest(traceId, '00000000000000ff'));
+			const res = await postOtlp(native!.traces!.endpoint, makeOtlpRequest(traceId, '00000000000000ff'));
 			strictEqual(res.statusCode, 200);
 			// flush() awaits the forwarder Queue — must not throw even though the
 			// upstream is unreachable.

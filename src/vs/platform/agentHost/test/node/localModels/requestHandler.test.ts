@@ -3,12 +3,12 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { CopilotRequestContext } from '@microsoft/copilot-sdk';
 import assert from 'assert';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { NullLogService } from '../../../../log/common/log.js';
 import { DOWN_MARK_MS, FIRST_OUTPUT_TIMEOUT_MS, QUEUE_TIMEOUT_MS, SENTINEL_ORIGIN } from '../../../node/localModels/shim/constants.js';
+import type { ILocalModelRequestContext } from '../../../node/localModels/sdkTypes.js';
 import { isLoopbackUrl, LocalModelRequestHandler, type ILocalModelRouteTelemetryEvent, type LocalModelFetch } from '../../../node/localModels/shim/requestHandler.js';
 import { createLocalModelRouterEnv, type LocalModelJsonBody } from '../../../node/localModels/shim/requestRouter.js';
 import { RouteTable } from '../../../node/localModels/shim/routeTable.js';
@@ -23,7 +23,7 @@ const DIRECT_URL = `${SENTINEL_ORIGIN}/v1/chat/completions`;
 const TOKEN = 'jwt-for-fallback';
 const MAI_LOCAL = 'mai-code-1.1-flash-local';
 
-function context(url: string, options: { readonly signal?: AbortSignal; readonly sessionId?: string; readonly interactionType?: string } = {}): CopilotRequestContext {
+function context(url: string, options: { readonly signal?: AbortSignal; readonly sessionId?: string; readonly interactionType?: string } = {}): ILocalModelRequestContext {
 	return { requestId: 'request-1', sessionId: options.sessionId ?? 'session-1', interactionType: options.interactionType ?? 'conversation-agent', transport: 'http', url, headers: {}, signal: options.signal ?? new AbortController().signal };
 }
 
@@ -477,7 +477,7 @@ suite('LocalModelRequestHandler', () => {
 		suite('non-streaming requests (assembled from a local stream)', () => {
 
 			// `/auto` carries no sessionId or interactionType; the `-local` chat request is non-streaming.
-			const withoutIds = (url: string, sessionId?: string): CopilotRequestContext => ({ ...context(url), sessionId, interactionType: undefined });
+			const withoutIds = (url: string, sessionId?: string): ILocalModelRequestContext => ({ ...context(url), sessionId, interactionType: undefined });
 			const nonStreaming = (signal?: AbortSignal) => ({
 				request: chatRequest({ stream: undefined }, { 'copilot-session-token': TOKEN, 'accept': 'application/json' }),
 				ctx: { ...withoutIds(CHAT_URL, 'session-1'), signal: signal ?? new AbortController().signal },

@@ -3,95 +3,16 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { SkillProvider } from '@microsoft/copilot-sdk';
 import { encodeBase64, VSBuffer } from '../../../../base/common/buffer.js';
-import { isEqual, joinPath } from '../../../../base/common/resources.js';
+import { isEqual } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { AGENT_BUILTIN_CUSTOMIZATION_SCHEME, AGENT_BUILTIN_SKILL_SCHEME } from '../../common/agentHostCustomizationUri.js';
-import { MODEL_ROUTER_FOLDER } from '../../common/modelRouter.js';
-import { ModelRouterSkillName } from '../../common/modelRouterConfig.js';
-import { CustomizationType } from '../../common/state/protocol/state.js';
-import { CustomizationLoadStatus, customizationId, type DirectoryCustomization } from '../../common/state/sessionState.js';
 import { AhpErrorCodes, ContentEncoding, ProtocolError, type ResourceReadResult } from '../../common/state/sessionProtocol.js';
 import type { IAgentHostResourceProvider } from '../agentHostResourceProviders.js';
 
-const troubleshootName = 'troubleshoot';
-
-/** Names of the skills {@link createCopilotSkillProvider} serves. */
-export const copilotHostSkillNames: ReadonlySet<string> = new Set([troubleshootName, ModelRouterSkillName]);
-const skillsDirectory = URI.from({ scheme: AGENT_BUILTIN_CUSTOMIZATION_SCHEME, path: '/skills' });
 const troubleshootUri = URI.from({ scheme: AGENT_BUILTIN_SKILL_SCHEME, path: '/troubleshoot/SKILL.md' });
 const modelRouterUri = URI.from({ scheme: AGENT_BUILTIN_SKILL_SCHEME, path: '/model-router/SKILL.md' });
-
-function troubleshootDescriptor() {
-	return {
-		name: troubleshootName,
-		description: localize('copilot.builtinTroubleshoot.description', "Investigate unexpected Copilot session behavior, slow requests, tool failures, and customization loading by analyzing session event logs."),
-		userInvocable: true,
-	};
-}
-
-function modelRouterDescriptor() {
-	return {
-		name: ModelRouterSkillName,
-		description: localize('copilot.builtinModelRouter.description', "Create, edit, clean up or fix a model router: a .model-router.yaml file that picks the model for a chat from routes the user writes. Checks every edit with check_model_router."),
-		userInvocable: true,
-	};
-}
-
-/** Publishes the host-owned skills without exporting session-specific paths to clients. */
-export function buildCopilotBuiltinSkillsContainer(modelRouterEnabled = false): DirectoryCustomization {
-	const uri = skillsDirectory.toString();
-	const skills = [{ uri: troubleshootUri, ...troubleshootDescriptor() }, ...(modelRouterEnabled ? [{ uri: modelRouterUri, ...modelRouterDescriptor() }] : [])];
-	return {
-		type: CustomizationType.Directory,
-		id: customizationId(uri),
-		uri,
-		name: 'builtin',
-		enabled: true,
-		contents: CustomizationType.Skill,
-		writable: false,
-		load: { kind: CustomizationLoadStatus.Loaded },
-		children: skills.map(({ uri, name, description }) => ({
-			type: CustomizationType.Skill,
-			id: customizationId(uri.toString()),
-			uri: uri.toString(),
-			name,
-			description,
-		})),
-	};
-}
-
-/**
- * Supplies paths for the exact SDK conversation on create and resume, including peer chats.
- * The `model-router` skill is listed and readable only while `isModelRouterEnabled` is true.
- */
-export function createCopilotSkillProvider(sdkConversationId: string, copilotHome: URI, isModelRouterEnabled: () => boolean = () => false): SkillProvider {
-	const sessionStateDirectory = joinPath(copilotHome, 'session-state');
-	const eventsFile = joinPath(sessionStateDirectory, sdkConversationId, 'events.jsonl');
-	return {
-		listSkills: () => isModelRouterEnabled() ? [troubleshootDescriptor(), modelRouterDescriptor()] : [troubleshootDescriptor()],
-		readSkill: (name, { signal }) => {
-			if (name === ModelRouterSkillName) {
-				return isModelRouterEnabled()
-					? modelRouterSkillContent
-						.replace('{{COPILOT_MODEL_ROUTERS}}', () => joinPath(copilotHome, MODEL_ROUTER_FOLDER).fsPath)
-						.replace('{{COPILOT_SESSION_STATE}}', () => sessionStateDirectory.fsPath)
-					: undefined;
-			}
-			if (name !== troubleshootName) {
-				return undefined;
-			}
-			signal.throwIfAborted();
-			const context = [
-				`Current conversation events file (JSON-encoded host path): ${JSON.stringify(eventsFile.fsPath)}`,
-				`Session-state directory (JSON-encoded host path): ${JSON.stringify(sessionStateDirectory.fsPath)}`,
-			].join('\n');
-			return troubleshootSkillContent.replace('{{COPILOT_SESSION_LOG_CONTEXT}}', () => context);
-		},
-	};
-}
 
 export function getCopilotBuiltinSkillSource(uri: URI): string | undefined {
 	if (isEqual(uri, troubleshootUri, true) || isEqual(uri, URI.from({ scheme: AGENT_BUILTIN_CUSTOMIZATION_SCHEME, path: '/skill/troubleshoot' }), true)) {

@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { CopilotRequestHandler, NamedProviderConfig, ProviderModelConfig } from '@microsoft/copilot-sdk';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
@@ -12,6 +11,7 @@ import type { LibcFamily } from '../../../../base/node/libc.js';
 import { CopilotCliConfigKey, copilotCliConfigSchema } from '../../common/copilotCliConfig.js';
 import type { ILocalModelConsent, ILocalModelStatusV1, ILocalTurnExecution } from '../../common/localModel.js';
 import type { IAgentConfigurationService } from '../agentConfigurationService.js';
+import type { ILocalModelNamedProviderConfig, ILocalModelProviderModelConfig, ILocalModelRequestHandler } from './sdkTypes.js';
 import { LOCAL_MODEL_SUPPORTED_TARGETS, type LocalModelTarget } from './shim/constants.js';
 import type { IServingAccess } from './shim/servingAccess.js';
 import type { LocalModelThinkingSupport } from './localModelThinking.js';
@@ -30,8 +30,8 @@ export interface ILocalModelLiveConfig {
 
 /** Sentinel BYOK provider and direct-selection rows for every session; replaceable, as callers drop earlier `vscode-on-device` entries before merging. */
 export interface ILocalModelSessionConfigContribution {
-	readonly providers: NamedProviderConfig[];
-	readonly models: ProviderModelConfig[];
+	readonly providers: ILocalModelNamedProviderConfig[];
+	readonly models: ILocalModelProviderModelConfig[];
 }
 
 /** One direct-selection model row, which `CopilotAgent._publishModels` turns into an `IAgentModelInfo` with `vscode.localModel` meta. */
@@ -74,10 +74,10 @@ export interface ILocalModelProvider extends IDisposable {
 	readonly status: IObservable<ILocalModelStatusV1>;
 
 	/**
-	 * Request handler installed on the `CopilotClient` at start. Must stay safe to call after the provider is disposed,
-	 * because a running client keeps it until its next restart.
+	 * The bridge's request handler, exposed for relaying model-layer requests. Must stay safe to call after the
+	 * provider is disposed, because a caller may still hold a reference to it.
 	 */
-	readonly requestHandler: CopilotRequestHandler | undefined;
+	readonly requestHandler: ILocalModelRequestHandler | undefined;
 
 	/**
 	 * The serving side the provider's requests run against, for local upstreams outside the request-handler path

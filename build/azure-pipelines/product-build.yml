@@ -107,8 +107,8 @@ variables:
   - name: VSCODE_QUALITY
     value: ${{ parameters.VSCODE_QUALITY }}
   # Builds of branches other than main and release/* are dev builds. They neither sign nor publish, so the
-  # shared templates drop every step and job that needs a signing, publishing or release service connection
-  # (see sdk-validation-build.yml), and those connections can be restricted to the main and release branches.
+  # shared templates drop every step and job that needs a signing, publishing or release service connection,
+  # and those connections can be restricted to the main and release branches.
   - name: VSCODE_PRIVILEGED_CONNECTIONS
     value: ${{ or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/')) }}
   - name: VSCODE_BUILD_STAGE_LINUX

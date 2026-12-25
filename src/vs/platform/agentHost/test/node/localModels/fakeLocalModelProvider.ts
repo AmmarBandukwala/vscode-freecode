@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { CopilotRequestHandler } from '@microsoft/copilot-sdk';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { observableValue } from '../../../../../base/common/observable.js';
@@ -12,6 +11,7 @@ import { NullTelemetryService } from '../../../../telemetry/common/telemetryUtil
 import { LOCAL_MODEL_SENTINEL_PROVIDER_NAME, type ILocalModelStatusV1, type ILocalTurnExecution } from '../../../common/localModel.js';
 import type { ProtectedResourceMetadata } from '../../../common/state/protocol/state.js';
 import type { ILocalModelDirectRequestWait, ILocalModelLiveConfig, ILocalModelModelRow, ILocalModelProvider, ILocalModelSessionConfigContribution } from '../../../node/localModels/localModelProvider.js';
+import type { ILocalModelRequestHandler } from '../../../node/localModels/sdkTypes.js';
 import { createNodeShimLocalModelProviderHost, type IShimLocalModelProviderHost } from '../../../node/localModels/shim/shimLocalModelProvider.js';
 
 /** A direct-selection row for MAI, as the shim would publish it. */
@@ -53,7 +53,7 @@ export class FakeLocalModelProvider extends Disposable implements ILocalModelPro
 	private _rows: readonly ILocalModelModelRow[];
 	private _generation = 0;
 
-	constructor(rows: readonly ILocalModelModelRow[] = [], readonly requestHandler: CopilotRequestHandler | undefined = undefined) {
+	constructor(rows: readonly ILocalModelModelRow[] = [], readonly requestHandler: ILocalModelRequestHandler | undefined = undefined) {
 		super();
 		this._rows = rows;
 	}

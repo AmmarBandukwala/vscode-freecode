@@ -3,11 +3,11 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { CopilotRequestHandler, type CopilotRequestContext } from '@microsoft/copilot-sdk';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
 import type { ILogService } from '../../../../log/common/log.js';
 import type { ITelemetryService } from '../../../../telemetry/common/telemetry.js';
+import type { ILocalModelRequestContext, ILocalModelRequestHandler } from '../sdkTypes.js';
 import { FIRST_OUTPUT_TIMEOUT_MS, PROMPT_PROGRESS_INTERVAL_MS, PROMPT_PROGRESS_MIN_TOKENS, SENTINEL_ORIGIN } from './constants.js';
 import {
 	adaptLocalJsonResponse,
@@ -352,7 +352,7 @@ function throwAborted(signal: AbortSignal): never {
 }
 
 /**
- * The bridge's `CopilotRequestHandler`: the runtime relays every model-layer HTTP request through {@link sendRequest}.
+ * The bridge's request handler: every relayed model-layer HTTP request enters through {@link handleRequest}.
  *
  * Routes:
  * - `capiAuto` (fail open): declares the active model to `/auto` and patches a local pick;
@@ -361,31 +361,25 @@ function throwAborted(signal: AbortSignal): never {
  * - `passThrough`: byte-for-byte; loopback directly, everything else through the proxy-aware fetch.
  *
  * A `-local` id or the sentinel host never leaves for anything but the loopback `llama-server`, which only receives
- * `content-type`, `accept` and its own `authorization` header. The runtime prefers HTTP Responses over WebSockets while
- * this handler is installed (`COPILOT_CLI_DISABLE_WEBSOCKET_RESPONSES`).
+ * `content-type`, `accept` and its own `authorization` header.
  */
-export class LocalModelRequestHandler extends CopilotRequestHandler {
+export class LocalModelRequestHandler implements ILocalModelRequestHandler {
 
 	constructor(
 		private readonly _transport: ILocalModelRequestHandlerTransport,
 		private readonly _logService: ILogService,
 		private readonly _routing: ILocalModelRoutingDependencies,
 	) {
-		super();
-	}
-
-	protected override sendRequest(request: Request, ctx: CopilotRequestContext): Promise<Response> {
-		return this.handleRequest(request, ctx);
 	}
 
 	/** Entry point for every relayed HTTP request. */
-	async handleRequest(request: Request, ctx: CopilotRequestContext): Promise<Response> {
+	async handleRequest(request: Request, ctx: ILocalModelRequestContext): Promise<Response> {
 		const buffered = await bufferRequest(request);
 		return this.route(buffered, ctx);
 	}
 
 	/** Decides where a buffered request goes. */
-	protected async route(request: ILocalModelBufferedRequest, ctx: CopilotRequestContext): Promise<Response> {
+	protected async route(request: ILocalModelBufferedRequest, ctx: ILocalModelRequestContext): Promise<Response> {
 		const routing = this._routing;
 		const env = this._readEnv(routing);
 		const classification = classifyLocalModelRequest(request, ctx, env);
@@ -407,7 +401,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 	}
 
 	/** Forwards a buffered request unchanged. */
-	protected passThrough(request: ILocalModelBufferedRequest, ctx: CopilotRequestContext): Promise<Response> {
+	protected passThrough(request: ILocalModelBufferedRequest, ctx: ILocalModelRequestContext): Promise<Response> {
 		const fetchFn = isLoopbackUrl(request.url) ? this._transport.loopbackFetch : this._transport.proxyFetch;
 		return fetchFn(toRequest(request), { signal: ctx.signal });
 	}
@@ -422,7 +416,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 	}
 
 	/** Sends a CAPI request the router built, enforcing the isolation boundary: never the sentinel host, never a `-local` model id. */
-	private _sendToCapi(request: ILocalModelBufferedRequest, ctx: CopilotRequestContext): Promise<Response> {
+	private _sendToCapi(request: ILocalModelBufferedRequest, ctx: ILocalModelRequestContext): Promise<Response> {
 		const model = parseJsonObject(request.body)?.model;
 		if (request.url.origin === SENTINEL_ORIGIN || (typeof model === 'string' && isLocalCapiModelId(model))) {
 			throw new Error('Refusing to send an on-device request to the cloud');
@@ -430,7 +424,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 		return this.passThrough(request, ctx);
 	}
 
-	private _report(routing: ILocalModelRoutingDependencies, ctx: CopilotRequestContext, selection: LocalModelRouteSelection, fields: { readonly reason?: string; readonly tier?: string; readonly firstOutputMs?: number; readonly outputTokens?: number; readonly queueWaitMs?: number; readonly direct?: boolean }): void {
+	private _report(routing: ILocalModelRoutingDependencies, ctx: ILocalModelRequestContext, selection: LocalModelRouteSelection, fields: { readonly reason?: string; readonly tier?: string; readonly firstOutputMs?: number; readonly outputTokens?: number; readonly queueWaitMs?: number; readonly direct?: boolean }): void {
 		try {
 			routing.telemetry.reportRoute({
 				selection,
@@ -447,7 +441,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 		}
 	}
 
-	private async _failClosed(routing: ILocalModelRoutingDependencies, ctx: CopilotRequestContext, direct: boolean, serve: () => Promise<Response>): Promise<Response> {
+	private async _failClosed(routing: ILocalModelRoutingDependencies, ctx: ILocalModelRequestContext, direct: boolean, serve: () => Promise<Response>): Promise<Response> {
 		try {
 			return await serve();
 		} catch (error) {
@@ -469,7 +463,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 		}
 	}
 
-	private async _reject(routing: ILocalModelRoutingDependencies, ctx: CopilotRequestContext, reason: LocalModelRejectReason): Promise<Response> {
+	private async _reject(routing: ILocalModelRoutingDependencies, ctx: ILocalModelRequestContext, reason: LocalModelRejectReason): Promise<Response> {
 		this._logService.warn(`[LocalModel] Rejected an on-device request (${reason})`);
 		this._report(routing, ctx, 'modelNotActive', { reason, direct: reason === 'sentinelEndpoint' });
 		if (reason === 'sentinelEndpoint') {
@@ -480,7 +474,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 
 	// #region `capiAuto`: fail open
 
-	private async _handleCapiAuto(routing: ILocalModelRoutingDependencies, env: ILocalModelRouterEnv, request: ILocalModelBufferedRequest, ctx: CopilotRequestContext, body: LocalModelJsonBody): Promise<Response> {
+	private async _handleCapiAuto(routing: ILocalModelRoutingDependencies, env: ILocalModelRouterEnv, request: ILocalModelBufferedRequest, ctx: ILocalModelRequestContext, body: LocalModelJsonBody): Promise<Response> {
 		const tier = typeof body.tier === 'string' ? body.tier : undefined;
 		let serving: IServingSnapshot;
 		let accountGeneration: number;
@@ -520,7 +514,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 	}
 
 	/** Settles CAPI's answer to an `/auto` request that declared the on-device model, logging each decision with {@link describeAutoDecision}. */
-	private async _completeCapiAuto(routing: ILocalModelRoutingDependencies, request: ILocalModelBufferedRequest, body: LocalModelJsonBody, ctx: CopilotRequestContext, response: Response, serving: IServingSnapshot, accountGeneration: number, tier: string | undefined): Promise<Response> {
+	private async _completeCapiAuto(routing: ILocalModelRoutingDependencies, request: ILocalModelBufferedRequest, body: LocalModelJsonBody, ctx: ILocalModelRequestContext, response: Response, serving: IServingSnapshot, accountGeneration: number, tier: string | undefined): Promise<Response> {
 		const bytes = new Uint8Array(await response.arrayBuffer());
 		if (!response.ok) {
 			const decision = describeAutoDecision(body, undefined, response.headers);
@@ -573,7 +567,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 
 	// #region `localAuto`: fail closed
 
-	private async _handleLocalAuto(routing: ILocalModelRoutingDependencies, request: ILocalModelBufferedRequest, ctx: CopilotRequestContext, body: LocalModelJsonBody, model: string): Promise<Response> {
+	private async _handleLocalAuto(routing: ILocalModelRoutingDependencies, request: ILocalModelBufferedRequest, ctx: ILocalModelRequestContext, body: LocalModelJsonBody, model: string): Promise<Response> {
 		const resources = new DisposableStore();
 		const ownership = { transferred: false };
 		try {
@@ -591,7 +585,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 		}
 	}
 
-	private async _serveRoutedAuto(routing: ILocalModelRoutingDependencies, request: ILocalModelBufferedRequest, ctx: CopilotRequestContext, body: LocalModelJsonBody, model: string, token: string, route: IRouteRecord, resources: DisposableStore, ownership: { transferred: boolean }): Promise<Response> {
+	private async _serveRoutedAuto(routing: ILocalModelRoutingDependencies, request: ILocalModelBufferedRequest, ctx: ILocalModelRequestContext, body: LocalModelJsonBody, model: string, token: string, route: IRouteRecord, resources: DisposableStore, ownership: { transferred: boolean }): Promise<Response> {
 		const serving = routing.serving;
 		const servingLease = serving.acquireServingLease(route.serving, ctx.sessionId);
 		if (servingLease) {
@@ -658,7 +652,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 		}
 	}
 
-	private async _serveUnroutedAuto(routing: ILocalModelRoutingDependencies, request: ILocalModelBufferedRequest, ctx: CopilotRequestContext, body: LocalModelJsonBody, model: string, resources: DisposableStore, ownership: { transferred: boolean }): Promise<Response> {
+	private async _serveUnroutedAuto(routing: ILocalModelRoutingDependencies, request: ILocalModelBufferedRequest, ctx: ILocalModelRequestContext, body: LocalModelJsonBody, model: string, resources: DisposableStore, ownership: { transferred: boolean }): Promise<Response> {
 		const serving = routing.serving;
 		// A turn holding the model continues on it through a swap, reload or stop.
 		const held = serving.getHeldServing(ctx.sessionId);
@@ -725,7 +719,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 		}
 	}
 
-	private async _fallback(routing: ILocalModelRoutingDependencies, request: ILocalModelBufferedRequest, ctx: CopilotRequestContext, body: LocalModelJsonBody, token: string, route: IRouteRecord, reason: LocalModelFallbackReason, localStatus?: number): Promise<Response> {
+	private async _fallback(routing: ILocalModelRoutingDependencies, request: ILocalModelBufferedRequest, ctx: ILocalModelRequestContext, body: LocalModelJsonBody, token: string, route: IRouteRecord, reason: LocalModelFallbackReason, localStatus?: number): Promise<Response> {
 		if (ctx.signal.aborted) {
 			// User cancellation never starts cloud inference.
 			throwAborted(ctx.signal);
@@ -744,7 +738,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 	 * Calls a fallback that serves only the Responses API with the runtime's request translated, and answers in chat
 	 * completions: a streaming request gets the whole answer as one chunk. A non-2xx answer goes back as CAPI sent it.
 	 */
-	private async _sendResponsesFallback(request: ILocalModelBufferedRequest, ctx: CopilotRequestContext, body: LocalModelJsonBody, fallback: ILocalModelFallbackModel, token: string): Promise<Response> {
+	private async _sendResponsesFallback(request: ILocalModelBufferedRequest, ctx: ILocalModelRequestContext, body: LocalModelJsonBody, fallback: ILocalModelFallbackModel, token: string): Promise<Response> {
 		const response = await this._sendToCapi(buildFallbackResponsesRequest(request, body, fallback, token), ctx);
 		if (!response.ok) {
 			return response;
@@ -765,7 +759,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 
 	// #region `localDirect`: fail closed, no fallback
 
-	private async _handleLocalDirect(routing: ILocalModelRoutingDependencies, request: ILocalModelBufferedRequest, ctx: CopilotRequestContext, body: LocalModelJsonBody | undefined): Promise<Response> {
+	private async _handleLocalDirect(routing: ILocalModelRoutingDependencies, request: ILocalModelBufferedRequest, ctx: ILocalModelRequestContext, body: LocalModelJsonBody | undefined): Promise<Response> {
 		const serving = routing.serving;
 		const model = typeof body?.model === 'string' ? body.model : undefined;
 		if (!body || !model) {
@@ -872,7 +866,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 		}
 	}
 
-	private _directServingError(routing: ILocalModelRoutingDependencies, ctx: CopilotRequestContext, error: unknown, displayName: string): Response {
+	private _directServingError(routing: ILocalModelRoutingDependencies, ctx: ILocalModelRequestContext, error: unknown, displayName: string): Response {
 		if (ctx.signal.aborted) {
 			throwAborted(ctx.signal);
 		}
@@ -888,7 +882,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 	// #region Local dispatch
 
 	/** Reports one request's waits for `familyId` to {@link ILocalModelRoutingDependencies.onDirectRequestWaiting}. */
-	private _createWaitReporter(routing: ILocalModelRoutingDependencies, ctx: CopilotRequestContext, familyId: string): LocalRequestWaitReporter {
+	private _createWaitReporter(routing: ILocalModelRoutingDependencies, ctx: ILocalModelRequestContext, familyId: string): LocalRequestWaitReporter {
 		return new LocalRequestWaitReporter((kind, details) => {
 			try {
 				routing.onDirectRequestWaiting?.({ sessionId: ctx.sessionId, familyId, kind, ...details });
@@ -898,7 +892,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 		}, routing.clock);
 	}
 
-	private _onLocalEnd(routing: ILocalModelRoutingDependencies, ctx: CopilotRequestContext, end: { readonly outcome: 'eof' | 'cancel' | 'error'; readonly firstOutputMs: number; readonly outputTokens: number | undefined }, tier: string | undefined, direct: boolean, queueWaitMs?: number): void {
+	private _onLocalEnd(routing: ILocalModelRoutingDependencies, ctx: ILocalModelRequestContext, end: { readonly outcome: 'eof' | 'cancel' | 'error'; readonly firstOutputMs: number; readonly outputTokens: number | undefined }, tier: string | undefined, direct: boolean, queueWaitMs?: number): void {
 		const reason = end.outcome === 'eof' ? '' : end.outcome === 'cancel' ? 'cancelled' : 'streamError';
 		if (end.outcome === 'error') {
 			this._logService.warn('[LocalModel] Local response ended with an error after output started; not replayed');
@@ -911,7 +905,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 	 * other than prompt progress (or a complete JSON body). Until then nothing has reached the runtime, so the caller can
 	 * still fall back. The first-output timer is separate from the user's signal and cleared at the commit point.
 	 */
-	private async _dispatchLocal(routing: ILocalModelRoutingDependencies, ctx: CopilotRequestContext, requested: ILocalDispatch): Promise<LocalDispatchResult> {
+	private async _dispatchLocal(routing: ILocalModelRoutingDependencies, ctx: ILocalModelRequestContext, requested: ILocalDispatch): Promise<LocalDispatchResult> {
 		const dispatch: ILocalDispatch = requested.assemble
 			? { ...requested, accept: 'text/event-stream', body: toStreamingLocalRequestBody(requested.body) }
 			: requested;
@@ -1012,7 +1006,7 @@ export class LocalModelRequestHandler extends CopilotRequestHandler {
 	 * After the commit point of a non-streaming request: reads the rest of the stream with no overall timeout and returns
 	 * one `chat.completion`. No fallback or replay from here; the slot and leases are released when assembly ends.
 	 */
-	private async _assembleCompletion(ctx: CopilotRequestContext, dispatch: ILocalDispatch, reader: ReadableStreamDefaultReader<Uint8Array>, prefix: readonly Uint8Array[], status: number, firstOutputMs: number): Promise<LocalDispatchResult> {
+	private async _assembleCompletion(ctx: ILocalModelRequestContext, dispatch: ILocalDispatch, reader: ReadableStreamDefaultReader<Uint8Array>, prefix: readonly Uint8Array[], status: number, firstOutputMs: number): Promise<LocalDispatchResult> {
 		const assembler = new LocalChatCompletionAssembler(dispatch.mode, dispatch.identity.capiId);
 		let outcome: 'eof' | 'cancel' | 'error' = 'error';
 		try {

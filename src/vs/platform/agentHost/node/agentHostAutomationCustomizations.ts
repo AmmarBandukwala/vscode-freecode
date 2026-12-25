@@ -9,15 +9,15 @@ import { extUriBiasedIgnorePathCase, joinPath } from '../../../base/common/resou
 import { URI } from '../../../base/common/uri.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import { localize } from '../../../nls.js';
-import { parsePlugin } from '../../agentPlugins/common/pluginParsers.js';
+import { parsePlugin, type IParsedPlugin } from '../../agentPlugins/common/pluginParsers.js';
 import { IFileService } from '../../files/common/files.js';
 import { ILogService } from '../../log/common/log.js';
 import { toAgentClientUri } from '../common/agentClientUri.js';
 import { SYNCED_CUSTOMIZATION_SCHEME } from '../common/agentHostCustomizationUri.js';
 import { AUTOMATION_ACTIVE_CLIENT_ID, toAgentHostFileUri } from '../common/agentPluginManager.js';
 import type { AutomationEntry, AutomationSessionTemplate } from '../common/state/protocol/channels-automation/state.js';
+import type { ChildCustomization } from '../common/state/protocol/state.js';
 import { CustomizationLoadStatus, CustomizationType, type AgentSelection, type ClientPluginCustomization, type PluginCustomization, type SessionActiveClient } from '../common/state/sessionState.js';
-import { toChildCustomizations } from './shared/pluginConverters.js';
 import { restoreSyncedCustomizationExecutables } from './agentPluginManager.js';
 
 
@@ -158,4 +158,28 @@ export class AgentHostAutomationCustomizations {
 			this._logService.warn('[AutomationCustomizations] Failed to collect unused plugins', error);
 		}
 	}
+}
+
+/**
+ * Collects every child customization (agent, skill, rule, hook, MCP
+ * server) produced by a parsed plugin, deduped by id. This is the single
+ * source of truth for populating a container customization's `children`
+ * array.
+ */
+function toChildCustomizations(plugins: readonly IParsedPlugin[]): ChildCustomization[] {
+	const byId = new Map<string, ChildCustomization>();
+	const add = (c: ChildCustomization) => {
+		if (!byId.has(c.id)) {
+			byId.set(c.id, c);
+		}
+	};
+	for (const plugin of plugins) {
+		for (const a of plugin.agents) { add(a.customization); }
+		for (const s of plugin.skills) { add(s.customization); }
+		for (const r of plugin.instructions) { add(r.customization); }
+		for (const prompt of plugin.prompts ?? []) { add(prompt); }
+		for (const h of plugin.hooks) { add(h.customization); }
+		for (const m of plugin.mcpServers) { add(m.customization); }
+	}
+	return [...byId.values()];
 }

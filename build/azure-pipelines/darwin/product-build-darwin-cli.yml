@@ -105,8 +105,7 @@ jobs:
           displayName: Publish unsigned CLI
           sbomEnabled: false
 
-      # Signing needs the ESRP connection. The SDK validation pipeline
-      # (sdk-validation-build.yml) only uses the unsigned CLI.
+      # Signing needs the ESRP connection. Dev builds only use the unsigned CLI.
       - ${{ if eq(parameters.VSCODE_PRIVILEGED_CONNECTIONS, true) }}:
         - script: |
             set -e

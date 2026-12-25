@@ -3,8 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { CopilotRequestContext } from '@microsoft/copilot-sdk';
 import { toChatTemplateKwargs, type LocalModelThinkingSupport } from '../localModelThinking.js';
+import type { ILocalModelRequestContext } from '../sdkTypes.js';
 import { CHAT_TEMPLATE_RESERVE_TOKENS, DEFAULT_CAPI_ORIGIN, KNOWN_AUTO_LOCAL_IDS, LOCAL_CAPI_ID_SUFFIX, SENTINEL_ORIGIN } from './constants.js';
 import type { ILocalModelFamilyLimits, ILocalModelLiveGates, ILocalModelServerProps, IServingSnapshot } from './servingAccess.js';
 
@@ -156,7 +156,7 @@ function capiBasePathFor(url: URL, env: ILocalModelRouterEnv): string[] {
  * | `rejected` | any other sentinel request; any other CAPI request whose `body.model` is a `-local` id |
  * | `passThrough` | everything else (BYOK bridge on loopback, other providers, ...) |
  */
-export function classifyLocalModelRequest(request: ILocalModelBufferedRequest, ctx: Pick<CopilotRequestContext, 'transport'>, env: ILocalModelRouterEnv): LocalModelRequestClassification {
+export function classifyLocalModelRequest(request: ILocalModelBufferedRequest, ctx: Pick<ILocalModelRequestContext, 'transport'>, env: ILocalModelRouterEnv): LocalModelRequestClassification {
 	const url = request.url;
 	if (url.origin === env.sentinelOrigin) {
 		if (request.method === 'POST' && url.pathname === '/v1/chat/completions') {

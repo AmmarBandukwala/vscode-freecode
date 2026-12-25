@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { ModelCapabilitiesOverride, NamedProviderConfig, ProviderModelConfig } from '@microsoft/copilot-sdk';
 import * as fs from 'fs';
 import * as os from 'os';
 import { Throttler } from '../../../../../base/common/async.js';
@@ -25,6 +24,7 @@ import { IAgentHostProxyResolver } from '../../agentHostProxyResolver.js';
 import type { IAgentHostStorageService } from '../../agentHostStorageService.js';
 import type { ILocalModelDirectRequestWait, ILocalModelLiveConfig, ILocalModelModelRow, ILocalModelProvider, ILocalModelSessionConfigContribution } from '../localModelProvider.js';
 import { getLocalModelSelectionId } from '../selectionId.js';
+import type { ILocalModelCapabilitiesOverride, ILocalModelNamedProviderConfig, ILocalModelProviderModelConfig } from '../sdkTypes.js';
 import { createLocalModelRouteTelemetrySink, LocalModelRequestHandler, type LocalModelFetch } from './requestHandler.js';
 import { CATALOG_REFRESH_INTERVAL_MS, CONTEXT_SIZE_OPTIONS, DEFAULT_CONTEXT_SIZE, GGUF_ARCHITECTURE_READ_MAX_BYTES, PRESET_INI_FILE_NAME, PRESET_INI_MAX_BYTES, PRESET_JSON_FILE_NAME, PRESET_MAX_PARALLEL, RECURRENT_MODEL_CTX_CHECKPOINTS, SENTINEL_BASE_URL, SENTINEL_MODEL_PROVIDER, PUBLIC_REGISTRY, type LocalModelRegistryName } from './constants.js';
 import { createLocalModelAcquisitionError, findResumablePartial, LocalModelDownloadError, ModelDownloader, reportLocalModelSetup, RequestServiceHttpClient, resolveModelFilePath, toTelemetryArchitecture, type ILocalModelSetupEvent } from './downloader.js';
@@ -431,16 +431,15 @@ export function estimateServingFootprint(input: IServingFootprintInput, ctxSize:
 }
 
 /**
- * The sentinel provider and one direct row per installed family. The public capability override
- * type lacks `supports.toolCalls`, which the runtime accepts, so that typing is adapted here.
+ * The sentinel provider and one direct row per installed family.
  */
 export function buildLocalModelSessionConfig(rows: readonly ILocalModelModelRow[]): ILocalModelSessionConfigContribution {
 	if (!rows.length) {
 		return { providers: [], models: [] };
 	}
-	const providers: NamedProviderConfig[] = [{ name: LOCAL_MODEL_SENTINEL_PROVIDER_NAME, type: 'openai', wireApi: 'completions', baseUrl: SENTINEL_BASE_URL, modelProvider: SENTINEL_MODEL_PROVIDER }];
-	const capabilitiesOf = (row: ILocalModelModelRow): ModelCapabilitiesOverride & { readonly supports: { readonly vision: boolean; readonly toolCalls: boolean } } => ({ supports: { vision: false, toolCalls: true, ...(row.thinking ? { reasoningEffort: true } : {}) } });
-	const models: ProviderModelConfig[] = rows.map(row => ({
+	const providers: ILocalModelNamedProviderConfig[] = [{ name: LOCAL_MODEL_SENTINEL_PROVIDER_NAME, type: 'openai', wireApi: 'completions', baseUrl: SENTINEL_BASE_URL, modelProvider: SENTINEL_MODEL_PROVIDER }];
+	const capabilitiesOf = (row: ILocalModelModelRow): ILocalModelCapabilitiesOverride => ({ supports: { vision: false, toolCalls: true, ...(row.thinking ? { reasoningEffort: true } : {}) } });
+	const models: ILocalModelProviderModelConfig[] = rows.map(row => ({
 		id: row.id,
 		provider: LOCAL_MODEL_SENTINEL_PROVIDER_NAME,
 		name: row.name,
