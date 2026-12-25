@@ -86,11 +86,15 @@ export interface IAgentHostUtilityModelRequestOptions {
  * `copilot-utility-small` resolution:
  *
  * 1. A resolvable BYOK `utilitySmallModel` override.
- * 2. When the chat's selected main agent model is BYOK, `byokUtilityModelDefault`:
- *    the main agent model, no model, or the Copilot default.
- * 3. The Copilot default utility model: the first utility model the Copilot
+ * 2. When the chat's selected main agent model is BYOK or comes from a registered
+ *    model source, `byokUtilityModelDefault`: the main agent model, no model, or
+ *    the Copilot default.
+ * 3. With the `mainAgent` default (the default), the first BYOK model a renderer
+ *    serves, so utility work stays on the user's own models.
+ * 4. The Copilot default utility model: the first utility model the Copilot
  *    account lists, in a short-lived runtime session (see
- *    {@link ICopilotUtilityModelService}).
+ *    {@link ICopilotUtilityModelService}). This is the last resort and disappears
+ *    with the Copilot route.
  *
  * A BYOK model that a registered model source serves is called directly, in
  * a short-lived runtime session on the source's endpoint (see
@@ -202,12 +206,32 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 		const mainAgent = new Lazy(() => this._resolveMainAgentModel(context));
 		return (this._byokUtilityModelsSupported ? this._resolveByokRoute(mainAgent) : undefined)
 			?? this._resolveModelSourceRoute(mainAgent.value)
+			?? this._resolveByokDefaultRoute()
 			?? this._resolveCopilotRoute(context);
 	}
 
 	/**
-	 * Resolves the route of a chat whose main agent model comes from a registered model source, or `undefined` to use
-	 * the Copilot default. Like a BYOK model, the model is the user's own, so `byokUtilityModelDefault` applies.
+	 * The default utility route for a chat whose main agent model reaches no model of its own: the first BYOK
+	 * model a renderer serves, while `byokUtilityModelDefault` is its `mainAgent` default. This keeps utility
+	 * work on the user's own models; the Copilot route is the last resort only when no BYOK model is served
+	 * or the user configured another default.
+	 */
+	private _resolveByokDefaultRoute(): UtilityModelRoute | undefined {
+		if (!this._byokUtilityModelsSupported || this._byokUtilityModelDefault() !== 'mainAgent') {
+			return undefined;
+		}
+		const byokModels = this._byokModels();
+		if (!byokModels?.length || !this._byokBridgeRegistry.getServingConnection()) {
+			return undefined;
+		}
+		const model = byokModels[0];
+		return { kind: 'byok', vendor: model.vendor, modelId: getByokLmSelectionModelId(model) };
+	}
+
+	/**
+	 * Resolves the route of a chat whose main agent model comes from a registered model source, or `undefined` to
+	 * fall through to the default BYOK route. Like a BYOK model, the model is the user's own, so
+	 * `byokUtilityModelDefault` applies.
 	 */
 	private _resolveModelSourceRoute(mainAgent: IMainAgentModel | undefined): UtilityModelRoute | undefined {
 		if (!mainAgent || !isModelSourceSelection(mainAgent.agent, mainAgent.selection, mainAgent.model)) {
@@ -223,7 +247,7 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 		}
 	}
 
-	/** Resolves a BYOK route, or `undefined` to use the Copilot default. */
+	/** Resolves a BYOK route, or `undefined` to fall through to the default BYOK route. */
 	private _resolveByokRoute(mainAgent: Lazy<IMainAgentModel | undefined>): UtilityModelRoute | undefined {
 		const byokModels = this._byokModels();
 		const rendererConnected = this._byokBridgeRegistry.getServingConnection() !== undefined;
@@ -402,7 +426,7 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 	}
 
 	private _byokUtilityModelDefault(): AgentHostByokUtilityModelDefault {
-		return this._configurationService.getRootValue(platformRootSchema, AgentHostByokUtilityModelDefaultConfigKey) ?? 'copilot';
+		return this._configurationService.getRootValue(platformRootSchema, AgentHostByokUtilityModelDefaultConfigKey) ?? 'mainAgent';
 	}
 
 	/**

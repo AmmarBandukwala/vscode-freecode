@@ -31,9 +31,9 @@ export interface IAgentHostManagedSettingsService {
 	readonly _serviceBrand: undefined;
 	/** Last known policy for advertising and display. No harnesses are denied until the first successful resolution. */
 	readonly policy: IObservable<IAgentHostManagedPolicy>;
-	/** Installs the lazy source, which rejects when policy cannot be determined. */
+	/** Installs the lazy source, which rejects when policy cannot be determined. Removing the source returns the host to unmanaged. */
 	setSource(resolve: ManagedPolicySource): IDisposable;
-	/** Resolves and publishes current policy, rejecting if it cannot be determined. */
+	/** Resolves and publishes current policy, rejecting if a registered source cannot determine it. With no source the host is unmanaged and the default permissive policy applies. */
 	resolve(): Promise<IAgentHostManagedPolicy>;
 	/** Transitional client contribution until the policy source provides permissions. */
 	setClientPermissions(clientId: string, permissions: IAgentHostManagedSettingsPermissions): void;
@@ -74,9 +74,14 @@ export class AgentHostManagedSettingsService extends Disposable implements IAgen
 	}
 
 	async resolve(): Promise<IAgentHostManagedPolicy> {
+		if (this._store.isDisposed) {
+			throw new Error('Managed policy service is disposed');
+		}
 		const source = this._source;
-		if (!source || this._store.isDisposed) {
-			throw new Error('Managed policy source is unavailable');
+		if (!source) {
+			// No policy source is registered, so there is no enterprise channel to consult; the host is
+			// unmanaged and the default permissive policy applies rather than failing closed.
+			return this._policy.get();
 		}
 		const { deniedHarnesses, isCurrent } = await source.resolve();
 		if (this._source !== source || this._store.isDisposed || isCurrent?.() === false) {

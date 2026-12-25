@@ -22,7 +22,7 @@ import { AuthRequiredReason, NotificationType } from '../../../../../../platform
 import { type AgentInfo, type RootState } from '../../../../../../platform/agentHost/common/state/sessionState.js';
 import { CHATGPT_SUBSCRIPTION_MODEL_SOURCE_ID } from '../../../../../../platform/agentHost/common/agentModelSource.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
-import { IContextKeyService } from '../../../../../../platform/contextkey/common/contextkey.js';
+import { IContextKey, IContextKeyService } from '../../../../../../platform/contextkey/common/contextkey.js';
 import { IDefaultAccountService } from '../../../../../../platform/defaultAccount/common/defaultAccount.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../../../platform/log/common/log.js';
@@ -36,6 +36,7 @@ import { AuthenticationSession, IAuthenticationService } from '../../../../../se
 import { IWorkbenchEnvironmentService } from '../../../../../services/environment/common/environmentService.js';
 import { ChatSessionsExtensions, IAsyncChatSessionActivationRegistry, IChatSessionsService, isLocalAgentHostTarget } from '../../../common/chatSessionsService.js';
 import { ChatAgentLocation } from '../../../common/constants.js';
+import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
 import { ICustomizationHarnessService } from '../../../common/customizationHarnessService.js';
 import { ILanguageModelsService } from '../../../common/languageModels.js';
 import { languageModelSourcePresentationRegistry } from '../../../common/languageModelSourcePresentation.js';
@@ -172,6 +173,8 @@ export class AgentHostContribution extends Disposable implements IWorkbenchContr
 	private readonly _canvasPresentationAvailable: IObservable<boolean>;
 	private readonly _connectionAuthority: string;
 	private readonly _enableSmokeTestDriver: boolean;
+	/** The Agents window's claim on the `chatIsEnabled` gate, set once an agent is surfaced (see {@link _handleRootStateChange}). */
+	private _chatEnabledKey: IContextKey<boolean> | undefined;
 	private _initialized = false;
 	private readonly _enablementStore = this._register(new MutableDisposable<DisposableStore>());
 	private _authenticationGeneration = 0;
@@ -197,7 +200,7 @@ export class AgentHostContribution extends Disposable implements IWorkbenchContr
 		@IAgentHostEnablementService private readonly _agentHostEnablementService: IAgentHostEnablementService,
 		@IWorkspaceContextService private readonly _workspaceContextService: IWorkspaceContextService,
 		@IChatViewSessionsListService chatViewSessionsListService: IChatViewSessionsListService,
-		@IContextKeyService contextKeyService: IContextKeyService,
+		@IContextKeyService private readonly _contextKeyService: IContextKeyService,
 	) {
 		super();
 		this._authRecovery = this._instantiationService.createInstance(AgentHostAuthenticationRecovery);
@@ -209,7 +212,7 @@ export class AgentHostContribution extends Disposable implements IWorkbenchContr
 		this._enableSmokeTestDriver = !!environmentService.enableSmokeTestDriver;
 
 		if (this._isLocalAgentHost && !this._isSessionsWindow) {
-			const workspaceHasVirtualContent = observableContextKey<boolean>(WorkspaceHasVirtualContentContext.key, contextKeyService);
+			const workspaceHasVirtualContent = observableContextKey<boolean>(WorkspaceHasVirtualContentContext.key, this._contextKeyService);
 			this._onDidChangeVirtualWorkspaceContent = Event.signal(Event.fromObservable(workspaceHasVirtualContent, this._store));
 		}
 
@@ -322,6 +325,15 @@ export class AgentHostContribution extends Disposable implements IWorkbenchContr
 		}
 		const allowed = rootState && !(rootState instanceof Error) ? rootState.agents.filter(a => this._shouldRegisterAgent(a.provider)) : undefined;
 		const incoming = allowed ? new Set(allowed.map(a => a.provider)) : undefined;
+
+		// The `chatIsEnabled` gate was set by the Copilot Chat extension's default
+		// participant, which this product does not ship. In the Agents window, an
+		// agent surfaced by the agent host is the proof that chat works, so claim
+		// the gate here; editor windows keep their registration-driven value.
+		if (this._isSessionsWindow && allowed?.length) {
+			this._chatEnabledKey ??= ChatContextKeys.enabled.bindTo(this._contextKeyService);
+			this._chatEnabledKey.set(true);
+		}
 
 		for (const [provider] of this._agentRegistrations) {
 			if (!this._shouldRegisterAgent(provider) || incoming?.has(provider) === false) {

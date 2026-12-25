@@ -271,10 +271,6 @@ registerAgentSdkSetupCommand(AGENT_SDK_SETUP_SIGN_IN_COMMAND_ID, (setupService, 
 /**
  * Offers the SDK download, and explains a missing account once it is on disk,
  * for every agent whose setup lives outside the app.
- *
- * Sibling to `AgentHostSignedOutModelsNotification`, which stays Copilot-scoped
- * — these are different asks aimed at different people and share only the
- * notification machinery.
  */
 export class AgentHostSdkSetupNotificationContribution extends Disposable implements IWorkbenchContribution {
 

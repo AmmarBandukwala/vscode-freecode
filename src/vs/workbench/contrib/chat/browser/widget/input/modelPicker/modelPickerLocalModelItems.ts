@@ -23,10 +23,9 @@ import { IOpenerService } from '../../../../../../../platform/opener/common/open
 import { ITelemetryService } from '../../../../../../../platform/telemetry/common/telemetry.js';
 import { getLocalModelStopNowId, ILocalModelService } from '../../../../../../services/agentHost/common/localModelService.js';
 import { ChatContextKeys } from '../../../../common/actions/chatContextKeys.js';
-import { SessionType } from '../../../../common/chatSessionsService.js';
 import { ILanguageModelChatMetadataAndIdentifier } from '../../../../common/languageModels.js';
 import { runLocalModelErrorAction } from '../../../agentSessions/agentHost/localModelErrorActions.js';
-import { formatLocalModelBytes, getLocalModelDrainingStreams, getLocalModelLoad, isLocalModelReload, LocalModelEntryPath, logLocalModelFlow } from '../../../agentSessions/agentHost/localModelSetupFlow.js';
+import { formatLocalModelBytes, getLocalModelDrainingStreams, getLocalModelLoad, isLocalModelReload, isLocalModelSessionType, LocalModelEntryPath, logLocalModelFlow } from '../../../agentSessions/agentHost/localModelSetupFlow.js';
 import { getModelConfigProperty, getModelConfigValueLabel, IModelConfigProperty, IModelConfigurationAccess, MODEL_CONFIG_GROUP_EFFORT, ModelConfigChangeListener } from './modelPickerModelConfig.js';
 
 /** Prefix of the ids of the "On This Device" rows that don't select a model; the rest is the family id. */
@@ -516,9 +515,9 @@ export function getLocalModelConfigSummary(family: ILocalModelFamilyV1, status: 
 	return labels.length ? { label: labels.join(' \u00b7 '), description: descriptions.join(', ') } : undefined;
 }
 
-/** Whether `model` is the direct-selection row of the installed `family`. */
+/** Whether `model` is the direct-selection row of the installed `family`, on any local agent host. */
 function isDirectModelOf(model: ILanguageModelChatMetadataAndIdentifier, family: ILocalModelFamilyV1): boolean {
-	return model.metadata.targetChatSessionType === SessionType.AgentHostCopilot && matchesLocalModelRowId(family.install?.modelId, model.metadata.id);
+	return isLocalModelSessionType(model.metadata.targetChatSessionType) && matchesLocalModelRowId(family.install?.modelId, model.metadata.id);
 }
 
 /** The action on a family's row that opens its detail page, labelled with `summary` like a cloud model's. */
@@ -675,7 +674,7 @@ const LOCAL_MODEL_ROW_ID_PREFIX = `${LOCAL_MODEL_SENTINEL_PROVIDER_NAME}/`;
 
 /** Whether `model` is an on-device direct row, known from its id alone so it stays out of the cloud tabs even without status. */
 export function isLocalModelDirectRow(model: ILanguageModelChatMetadataAndIdentifier): boolean {
-	return model.metadata.targetChatSessionType === SessionType.AgentHostCopilot && model.metadata.id.startsWith(LOCAL_MODEL_ROW_ID_PREFIX);
+	return isLocalModelSessionType(model.metadata.targetChatSessionType) && model.metadata.id.startsWith(LOCAL_MODEL_ROW_ID_PREFIX);
 }
 
 /** An on-device model's name where it is selected or answered, e.g. "MAI Code 1.1 Flash · On-device", as the Copilot CLI and app show it. */

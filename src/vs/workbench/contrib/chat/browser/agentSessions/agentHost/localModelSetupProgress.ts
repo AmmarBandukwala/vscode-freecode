@@ -17,10 +17,9 @@ import { IContextKeyService } from '../../../../../../platform/contextkey/common
 import { IOpenerService } from '../../../../../../platform/opener/common/opener.js';
 import { ILifecycleService } from '../../../../../services/lifecycle/common/lifecycle.js';
 import { getLocalModelServerStopId, getLocalModelStopNowId, ILocalModelService } from '../../../../../services/agentHost/common/localModelService.js';
-import { SessionType } from '../../../common/chatSessionsService.js';
 import { ChatInputNotificationActionKind, ChatInputNotificationSeverity, IChatInputNotification, IChatInputNotificationAction, IChatInputNotificationGroup, IChatInputNotificationProgress, IChatInputNotificationService } from '../../widget/input/chatInputNotificationService.js';
 import { getLocalModelErrorActionLabel, runLocalModelErrorAction } from './localModelErrorActions.js';
-import { formatLocalModelBytes, formatLocalModelDuration, getLocalModelDrainingStreams, getLocalModelLoadProgress, getLocalModelLoadStepKey, ILocalModelLoadProgress, isLocalModelReload, LOCAL_MODEL_SHOW_DETAILS_COMMAND_ID, LocalModelLoadTicker, observeLocalModelUiEnabled } from './localModelSetupFlow.js';
+import { formatLocalModelBytes, formatLocalModelDuration, getLocalModelDrainingStreams, getLocalModelLoadProgress, getLocalModelLoadStepKey, ILocalModelLoadProgress, isLocalModelReload, LOCAL_MODEL_SESSION_TYPES, LOCAL_MODEL_SHOW_DETAILS_COMMAND_ID, LocalModelLoadTicker, observeLocalModelUiEnabled } from './localModelSetupFlow.js';
 
 /** Minimum time between updates of a download's text within one phase; the bar still moves. */
 const DOWNLOAD_MESSAGE_INTERVAL_MS = 5_000;
@@ -711,7 +710,7 @@ export class LocalModelSetupProgress extends Disposable {
 			dismissible: true,
 			onDismiss: () => this._dismiss(notice),
 			autoDismissOnMessage: false,
-			sessionTypes: [SessionType.AgentHostCopilot],
+			sessionTypes: LOCAL_MODEL_SESSION_TYPES,
 		};
 		const signature = JSON.stringify([notice.key, notice.severity, notice.message, notice.ariaMessage, notice.progress ? notice.progress.percent ?? 'indeterminate' : undefined, notice.busy, notice.announcementKey, actions.map(action => [action.label, action.primary, action.filled, action.disabled, action.kind === ChatInputNotificationActionKind.Command ? [action.commandId, action.commandArgs] : undefined])]);
 		// Publishing again would undo a dismissal and reorder the notice among others.

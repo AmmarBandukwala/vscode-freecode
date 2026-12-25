@@ -167,6 +167,21 @@ suite('byokResponsesTranslation', () => {
 		});
 	});
 
+	test('drops namespace tools, which the bridge cannot route back', () => {
+		const readFile = { type: 'function', name: 'readFile', description: 'read', parameters: { type: 'object' } };
+		// Codex groups some tools under a namespace; a call to a nested tool comes back
+		// with the namespace, which the language model API cannot carry, so the group is dropped
+		// rather than flattened into names the runtime could not route.
+		const request = responsesRequestToBridge('acme', {
+			model: 'gpt-5.4',
+			input: [{ type: 'message', role: 'user', content: 'hello' }],
+			tools: [readFile, { type: 'namespace', name: 'mcp__server', description: 'Server tools', tools: [{ type: 'function', name: 'nested', parameters: { type: 'object' } }] }],
+		});
+		assert.deepStrictEqual(request.tools, [
+			{ type: 'function', name: 'readFile', description: 'read', parametersSchema: { type: 'object' } },
+		]);
+	});
+
 	suite('capBridgeTools', () => {
 		const toolNames = (request: IByokLmChatRequest) => request.tools?.map(tool => tool.name);
 		const requestWithTools = (count: number, input: IByokLmChatRequest['input'] = []): IByokLmChatRequest => ({

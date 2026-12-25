@@ -10137,6 +10137,18 @@ suite('AgentService (node dispatcher)', () => {
 			}, { lookupsAfterCopilot: 0, deniedHarnesses: [], creates: [] });
 		});
 
+		test('new third-party sessions are allowed when no managed policy source is registered', async () => {
+			const claude = disposables.add(new MockAgent('claude'));
+			registerTestAgentProvider(service, claude);
+			const policy = getTestAgentHostManagedSettingsService(service);
+			// Replace the fixture's permissive source, then remove it: with no enterprise policy channel the
+			// effective policy is unrestricted, so harness creation must not fail closed.
+			policy.setSource(async () => ({ deniedHarnesses: new Set<string>() })).dispose();
+			const session = await service.createSession({ legacyChatUris: true, provider: 'claude' });
+			assert.ok(session);
+			assert.deepStrictEqual(claude.chatContexts.filter(context => context.boundary === 'createChat').length, 1);
+		});
+
 		for (const { name, defaultBranch, branch, repository, expected } of [
 			{ name: 'default branch upstream', defaultBranch: { kind: GitRefType.Head, name: 'main', ref: 'refs/heads/main', upstream: { name: 'origin/main', ref: 'refs/remotes/origin/main', remote: 'origin' } }, repository: true, expected: 'refs/remotes/origin/main' },
 			{ name: 'remote default branch', defaultBranch: { kind: GitRefType.RemoteHead, name: 'upstream/main', ref: 'refs/remotes/upstream/main', remote: 'upstream' }, repository: true, expected: 'refs/remotes/upstream/main' },

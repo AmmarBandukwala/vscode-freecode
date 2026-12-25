@@ -1778,7 +1778,13 @@ export class ChatService extends Disposable implements IChatService {
 
 		const location = options?.location ?? model.initialLocation;
 		const attempt = options?.attempt ?? 0;
-		const defaultAgent = this.chatAgentService.getDefaultAgent(location, options?.modeInfo?.kind);
+		// With no default agent registered (the product ships without a Copilot default chat agent), a
+		// server-managed agent-host session still sends: the session-type agent named by `agentIdSilent`
+		// runs the turn, so it stands in as the default for that request.
+		const defaultAgent = this.chatAgentService.getDefaultAgent(location, options?.modeInfo?.kind)
+			?? (options?.agentIdSilent && this._hasAgentHostContribution(sessionResource)
+				? this.chatAgentService.getActivatedAgents().find(a => a.id === options.agentIdSilent)
+				: undefined);
 		if (!defaultAgent) {
 			this.logService.warn('sendRequest', `No default agent for location ${location}`);
 			return { kind: 'rejected', reason: 'No default agent available' };

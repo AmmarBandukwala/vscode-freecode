@@ -22,13 +22,12 @@ import { observableConfigValue } from '../../../../../../platform/observable/com
 import { IQuickInputService, IQuickPickItem } from '../../../../../../platform/quickinput/common/quickInput.js';
 import { ILocalModelService } from '../../../../../services/agentHost/common/localModelService.js';
 import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
-import { SessionType } from '../../../common/chatSessionsService.js';
 import { getChatSessionType } from '../../../common/model/chatUri.js';
 import { CHAT_CATEGORY } from '../../actions/chatActions.js';
 import { IChatWidget, IChatWidgetService } from '../../chat.js';
-import { LOCAL_MODEL_SHOW_DETAILS_COMMAND_ID } from './localModelSetupFlow.js';
+import { LOCAL_MODEL_SHOW_DETAILS_COMMAND_ID, LOCAL_MODEL_SESSION_TYPES, isLocalModelSessionType } from './localModelSetupFlow.js';
 
-/** Context keys of the on-device model flow, from the status the current chat's local Agent Host publishes; all `false` unless the setting is on and the focused chat is a local Copilot agent-host chat. */
+/** Context keys of the on-device model flow, from the status the current chat's local Agent Host publishes; all `false` unless the setting is on and the focused chat is a local agent-host chat. */
 export namespace LocalModelContextKeys {
 	export const visible = new RawContextKey<boolean>('chatLocalModelVisible', false, { type: 'boolean', description: localize('chatLocalModelVisible', "True when the current chat runs on the local agent host and it lists on-device models.") });
 	export const canSetUp = new RawContextKey<boolean>('chatLocalModelCanSetUp', false, { type: 'boolean', description: localize('chatLocalModelCanSetUp', "True when an on-device model can be set up.") });
@@ -86,7 +85,7 @@ export class LocalModelContextKeysContribution extends Disposable {
 		const setting = observableConfigValue<boolean>(LocalModelEnabledSettingId, false, configurationService);
 		const localChat = observableFromEvent(this, Event.any<unknown>(chatWidgetService.onDidChangeFocusedWidget, chatWidgetService.onDidChangeFocusedSession), () => {
 			const sessionResource = chatWidgetService.lastFocusedWidget?.viewModel?.sessionResource;
-			return !!sessionResource && getChatSessionType(sessionResource) === SessionType.AgentHostCopilot;
+			return !!sessionResource && isLocalModelSessionType(getChatSessionType(sessionResource));
 		});
 		const status = localModelService.getStatus(connection);
 		const values = derived(this, reader => computeLocalModelContextKeyValues(setting.read(reader) === true && localChat.read(reader) ? status.read(reader) : undefined));
@@ -345,15 +344,15 @@ export function registerLocalModelActions(): void {
 	});
 }
 
-/** Whether the chat of `widget` runs on the local Copilot Agent Host, whose model picker lists on-device models. */
+/** Whether the chat of `widget` runs on the local agent host, whose model picker lists on-device models. */
 function showsOnDeviceModels(widget: IChatWidget | undefined): widget is IChatWidget {
 	const sessionResource = widget?.viewModel?.sessionResource;
-	return !!sessionResource && getChatSessionType(sessionResource) === SessionType.AgentHostCopilot;
+	return !!sessionResource && isLocalModelSessionType(getChatSessionType(sessionResource));
 }
 
 /**
  * Opens the model picker of the most relevant chat input that lists on-device models (last focused, else any open,
- * else a new local Copilot chat) on its "On This Device" tab at `familyId`'s detail page. Resolves whether it opened.
+ * else a new local agent-host chat) on its "On This Device" tab at `familyId`'s detail page. Resolves whether it opened.
  */
 export async function showLocalModelDetails(chatWidgetService: IChatWidgetService, familyId: string, logService: ILogService): Promise<boolean> {
 	const lastFocused = chatWidgetService.lastFocusedWidget;
@@ -361,11 +360,17 @@ export async function showLocalModelDetails(chatWidgetService: IChatWidgetServic
 	if (widget) {
 		await chatWidgetService.reveal(widget);
 	} else {
-		// Like a new chat of that session type: an untitled session on the local Copilot Agent Host.
-		try {
-			widget = await chatWidgetService.openSession(URI.from({ scheme: SessionType.AgentHostCopilot, path: `/untitled-${generateUuid()}` }));
-		} catch (error) {
-			logService.error('[LocalModel] Could not start a chat on the local agent host to show on-device model details', error);
+		// Like a new chat of a local host: an untitled session on the first local agent host whose agent is available.
+		for (const sessionType of LOCAL_MODEL_SESSION_TYPES) {
+			try {
+				widget = await chatWidgetService.openSession(URI.from({ scheme: sessionType, path: `/untitled-${generateUuid()}` }));
+				break;
+			} catch (error) {
+				logService.info(`[LocalModel] Could not start a '${sessionType}' chat to show on-device model details`, error);
+			}
+		}
+		if (!widget) {
+			logService.error('[LocalModel] Could not start a chat on the local agent host to show on-device model details');
 			return false;
 		}
 	}

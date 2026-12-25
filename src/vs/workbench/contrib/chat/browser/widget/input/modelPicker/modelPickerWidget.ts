@@ -36,6 +36,7 @@ import { COPILOT_VENDOR_ID, getLanguageModelProviderDisplayName, IModelControlEn
 import { getAddModelsUnavailableReason, getRemoteCopilotAgentHostAuthority, SessionType } from '../../../../common/chatSessionsService.js';
 import { IAgentHostModelRouterStatusService } from '../../../agentSessions/agentHost/agentHostModelRouterStatusService.js';
 import { IAgentHostModelSourceStatusService } from '../../../agentSessions/agentHost/agentHostModelSourceStatusService.js';
+import { isLocalModelSessionType } from '../../../agentSessions/agentHost/localModelSetupFlow.js';
 import { ChatConfiguration, MANAGE_CHAT_COMMAND_ID, MODEL_ROUTERS_EDITOR_ID } from '../../../../common/constants.js';
 import { getLanguageModelDisplayNameWithSubscriptionSource } from '../../../../common/languageModelSourcePresentation.js';
 import { ChatEntitlement, IChatEntitlementService } from '../../../../../../services/chat/common/chatEntitlementService.js';
@@ -674,11 +675,11 @@ export class ModelPickerWidget extends Disposable {
 		}];
 	}
 
-	/** The on-device rows for this picker, only while the setting is on for a local Copilot chat; created on demand so pickers of users who haven't opted in never bind to the service. */
+	/** The on-device rows for this picker, only while the setting is on for a local agent-host chat; created on demand so pickers of users who haven't opted in never bind to the service. */
 	private _getLocalModels(): ModelPickerLocalModels | undefined {
 		const connection = this._delegate.getLocalModelConnection?.();
 		const applies = this._configurationService.getValue<boolean>(LocalModelEnabledSettingId) === true
-			&& this._delegate.getSessionType?.() === SessionType.AgentHostCopilot
+			&& isLocalModelSessionType(this._delegate.getSessionType?.())
 			&& (!this._delegate.getLocalModelConnection || !!connection);
 		if (!applies) {
 			this._localModels.clear();

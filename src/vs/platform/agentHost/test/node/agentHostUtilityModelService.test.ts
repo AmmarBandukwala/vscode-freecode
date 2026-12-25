@@ -216,6 +216,7 @@ suite('AgentHostUtilityModelService', () => {
 		test(`uses the explicit session credential source without global fallback (${available})`, async () => {
 			const requests: IAgentHostAuthTokenRequest[] = [];
 			const result = await run({
+				byokModelsEnabled: false,
 				credentialSource: {
 					getCredential: request => {
 						requests.push(request);
@@ -234,13 +235,13 @@ suite('AgentHostUtilityModelService', () => {
 		const source: IAgentHostCredentialSource = {
 			getCredential: request => ({ resource: request.resource, token: 'chat-token', revision: 1, expiresAt: undefined }),
 		};
-		assert.deepStrictEqual(await run({ chat: 'ahp-chat:/peer', chatCredentialSource: source }), {
+		assert.deepStrictEqual(await run({ byokModelsEnabled: false, chat: 'ahp-chat:/peer', chatCredentialSource: source }), {
 			result: 'copilot text', copilotCalls: ['chat-token'], byokRequests: [],
 		});
 	});
 
 	test('reports a Copilot account without a utility model as unavailable', async () => {
-		assert.deepStrictEqual(await run({ copilotUtilityModelUnavailable: true }), {
+		assert.deepStrictEqual(await run({ byokModelsEnabled: false, copilotUtilityModelUnavailable: true }), {
 			result: 'unavailable: copilotUtilityModelUnavailable', copilotCalls: ['copilot-token'], byokRequests: [],
 		});
 	});
@@ -287,9 +288,17 @@ suite('AgentHostUtilityModelService', () => {
 
 	test('does not map unexpected credential failures to sign-in required', async () => {
 		assert.deepStrictEqual(await run({
+			byokModelsEnabled: false,
 			credentialSource: { getCredential: () => { throw new Error('Credential invariant failed'); } },
 		}), {
 			result: 'error: Error: Credential invariant failed', copilotCalls: [], byokRequests: [],
+		});
+	});
+
+	test('defaults utility work to a served BYOK model instead of requiring a Copilot sign-in', async () => {
+		// No Copilot account, a BYOK model is served, and the chat's main agent model is not itself BYOK.
+		assert.deepStrictEqual(await run({ mainModel: 'claude-sonnet-4.5', copilotToken: false }), {
+			result: 'byok text', copilotCalls: [], byokRequests: ['ollama|llama3'],
 		});
 	});
 
@@ -304,7 +313,7 @@ suite('AgentHostUtilityModelService', () => {
 			copilotOverrideFallsBack: { utilitySmallModel: 'copilot/gpt-4.1' },
 			malformedOverrideFallsBack: { utilitySmallModel: 'llama3' },
 			overrideWithByokDisabled: { utilitySmallModel: 'ollama/llama3', byokModelsEnabled: false },
-			byokMainDefaultsToCopilot: { mainModel: 'azure/work/gpt-5' },
+			byokMainDefaultsToMainAgent: { mainModel: 'azure/work/gpt-5' },
 			byokMainSignedOut: { mainModel: 'azure/work/gpt-5', copilotToken: false },
 			byokMainMainAgent: { mainModel: 'azure/work/gpt-5', byokUtilityModelDefault: 'mainAgent', copilotToken: false },
 			byokMainNone: { mainModel: 'azure/work/gpt-5', byokUtilityModelDefault: 'none' },
@@ -317,7 +326,7 @@ suite('AgentHostUtilityModelService', () => {
 			nonResidentChatUsesLastTurnModel: { lastTurnModel: 'azure/work/gpt-5', byokUtilityModelDefault: 'none' },
 			chatSelectionPrecedesLastTurnModel: { mainModel: 'claude-sonnet-4.5', lastTurnModel: 'azure/work/gpt-5', byokUtilityModelDefault: 'none' },
 			disconnectedCopilotMainModel: { mainModel: 'claude-sonnet-4.5', rendererConnected: false },
-			disconnectedByokMainCopilotDefault: { mainModel: 'azure/work/gpt-5', rendererConnected: false },
+			disconnectedByokMainDefault: { mainModel: 'azure/work/gpt-5', rendererConnected: false },
 			disconnectedByokMainMainAgent: { mainModel: 'azure/work/gpt-5', byokUtilityModelDefault: 'mainAgent', rendererConnected: false },
 			disconnectedByokMainNone: { mainModel: 'azure/work/gpt-5', byokUtilityModelDefault: 'none', rendererConnected: false },
 			disconnectedRestoredByokTurn: { lastTurnModel: 'azure/work/gpt-5', rendererConnected: false },
@@ -326,7 +335,7 @@ suite('AgentHostUtilityModelService', () => {
 			disconnectedOverrideWithByokDisabled: { utilitySmallModel: 'ollama/llama3', byokModelsEnabled: false, rendererConnected: false },
 			disconnectedOtherProviderSlashId: { mainModel: 'org/model', agentId: 'codex', rendererConnected: false },
 			// A registered model source's model is the user's own, and the agent calls it directly.
-			sourceMainDefaultsToCopilot: { mainModel: SOURCE_MODEL },
+			sourceMainDefaultsToMainAgent: { mainModel: SOURCE_MODEL },
 			sourceMainNone: { mainModel: SOURCE_MODEL, byokUtilityModelDefault: 'none' },
 			sourceMainMainAgent: { mainModel: SOURCE_MODEL, byokUtilityModelDefault: 'mainAgent' },
 			remoteSourceMainMainAgent: { mainModel: SOURCE_MODEL, byokUtilityModelDefault: 'mainAgent', byokUtilityModelsSupported: false },
@@ -337,7 +346,7 @@ suite('AgentHostUtilityModelService', () => {
 			remoteUnservableSourceMainMainAgent: { mainModel: SOURCE_MODEL, byokUtilityModelDefault: 'mainAgent', sourceServable: false, byokUtilityModelsSupported: false },
 			// A chat saved on the bridged copy, which the bridge stopped listing, uses the source's model.
 			bridgedCopyOfSourceMainMainAgent: { mainModel: 'customendpoint/Example/gpt-x', byokUtilityModelDefault: 'mainAgent' },
-			bridgedCopyOfSourceMainCopilotDefault: { mainModel: 'customendpoint/Example/gpt-x' },
+			bridgedCopyOfSourceMainDefault: { mainModel: 'customendpoint/Example/gpt-x' },
 			// The bridge doesn't list a model a source serves, so an override naming it resolves to the source's model.
 			sourceOverride: { mainModel: 'claude-sonnet-4.5', utilitySmallModel: 'customendpoint/gpt-x' },
 			disconnectedSourceOverride: { utilitySmallModel: 'customendpoint/gpt-x', rendererConnected: false },
@@ -347,11 +356,11 @@ suite('AgentHostUtilityModelService', () => {
 			sourceMainNoneWithOverride: { mainModel: SOURCE_MODEL, byokUtilityModelDefault: 'none', utilitySmallModel: 'ollama/llama3' },
 			remoteSourceMainNone: { mainModel: SOURCE_MODEL, byokUtilityModelDefault: 'none', byokUtilityModelsSupported: false },
 			// The agent calls a source's model without a renderer.
-			disconnectedSourceMainCopilotDefault: { mainModel: SOURCE_MODEL, rendererConnected: false },
+			disconnectedSourceMainDefault: { mainModel: SOURCE_MODEL, rendererConnected: false },
 			withdrawnSourceMainNone: { mainModel: WITHDRAWN_SOURCE_MODEL, byokUtilityModelDefault: 'none' },
 			remoteWithdrawnSourceMainNone: { mainModel: WITHDRAWN_SOURCE_MODEL, byokUtilityModelDefault: 'none', byokUtilityModelsSupported: false },
 			remoteWithdrawnSourceMainMainAgent: { mainModel: WITHDRAWN_SOURCE_MODEL, byokUtilityModelDefault: 'mainAgent', byokUtilityModelsSupported: false },
-			remoteWithdrawnSourceMainCopilotDefault: { mainModel: WITHDRAWN_SOURCE_MODEL, byokUtilityModelsSupported: false },
+			remoteWithdrawnSourceMainDefault: { mainModel: WITHDRAWN_SOURCE_MODEL, byokUtilityModelsSupported: false },
 		};
 		const results: Record<string, unknown> = {};
 		for (const [name, scenario] of Object.entries(scenarios)) {
@@ -361,21 +370,23 @@ suite('AgentHostUtilityModelService', () => {
 		const copilot = { result: 'copilot text', copilotCalls: ['copilot-token'], byokRequests: [] };
 		const direct = { result: 'source text', copilotCalls: [], byokRequests: [`source|${SOURCE_MODEL}`] };
 		const bridgedCopy = { result: 'byok text', copilotCalls: [], byokRequests: ['customendpoint|Example/gpt-x'] };
-		const signedOut = { result: 'unavailable: copilotSignInRequired', copilotCalls: [], byokRequests: [] };
 		const byokUnavailable = { result: 'unavailable: byokModelUnavailable', copilotCalls: [], byokRequests: [] };
+		// The `mainAgent` default routes utility work to the first served BYOK model, never to Copilot.
+		const byokDefault = { result: 'byok text', copilotCalls: [], byokRequests: ['ollama|llama3'] };
+		const byokMain = { result: 'byok text', copilotCalls: [], byokRequests: ['azure|work/gpt-5'] };
 		assert.deepStrictEqual(results, {
-			copilotMainModel: copilot,
-			noSelectedModel: copilot,
-			copilotSignedOut: signedOut,
+			copilotMainModel: byokDefault,
+			noSelectedModel: byokDefault,
+			copilotSignedOut: byokDefault,
 			byokOverride: { result: 'byok text', copilotCalls: [], byokRequests: ['ollama|llama3'] },
 			byokOverrideInGroup: { result: 'byok text', copilotCalls: [], byokRequests: ['azure|work/gpt-5'] },
-			unknownOverrideFallsBack: copilot,
-			copilotOverrideFallsBack: copilot,
-			malformedOverrideFallsBack: copilot,
+			unknownOverrideFallsBack: byokDefault,
+			copilotOverrideFallsBack: byokDefault,
+			malformedOverrideFallsBack: byokDefault,
 			overrideWithByokDisabled: copilot,
-			byokMainDefaultsToCopilot: copilot,
-			byokMainSignedOut: signedOut,
-			byokMainMainAgent: { result: 'byok text', copilotCalls: [], byokRequests: ['azure|work/gpt-5'] },
+			byokMainDefaultsToMainAgent: byokMain,
+			byokMainSignedOut: byokMain,
+			byokMainMainAgent: byokMain,
 			byokMainNone: { result: 'unavailable: notConfigured', copilotCalls: [], byokRequests: [] },
 			byokMainNoneWithOverride: { result: 'byok text', copilotCalls: [], byokRequests: ['ollama|llama3'] },
 			byokMainMainAgentWithByokDisabled: { result: 'unavailable: byokModelUnavailable', copilotCalls: [], byokRequests: [] },
@@ -386,7 +397,7 @@ suite('AgentHostUtilityModelService', () => {
 			nonResidentChatUsesLastTurnModel: { result: 'unavailable: notConfigured', copilotCalls: [], byokRequests: [] },
 			chatSelectionPrecedesLastTurnModel: copilot,
 			disconnectedCopilotMainModel: copilot,
-			disconnectedByokMainCopilotDefault: byokUnavailable,
+			disconnectedByokMainDefault: byokUnavailable,
 			disconnectedByokMainMainAgent: byokUnavailable,
 			disconnectedByokMainNone: { result: 'unavailable: notConfigured', copilotCalls: [], byokRequests: [] },
 			disconnectedRestoredByokTurn: byokUnavailable,
@@ -394,7 +405,7 @@ suite('AgentHostUtilityModelService', () => {
 			disconnectedCopilotOverrideFallsBack: copilot,
 			disconnectedOverrideWithByokDisabled: copilot,
 			disconnectedOtherProviderSlashId: copilot,
-			sourceMainDefaultsToCopilot: copilot,
+			sourceMainDefaultsToMainAgent: direct,
 			sourceMainNone: { result: 'unavailable: notConfigured', copilotCalls: [], byokRequests: [] },
 			sourceMainMainAgent: direct,
 			remoteSourceMainMainAgent: direct,
@@ -403,7 +414,7 @@ suite('AgentHostUtilityModelService', () => {
 			disconnectedUnservableSourceMainMainAgent: byokUnavailable,
 			remoteUnservableSourceMainMainAgent: byokUnavailable,
 			bridgedCopyOfSourceMainMainAgent: direct,
-			bridgedCopyOfSourceMainCopilotDefault: copilot,
+			bridgedCopyOfSourceMainDefault: direct,
 			sourceOverride: direct,
 			disconnectedSourceOverride: direct,
 			unservableSourceOverride: bridgedCopy,
@@ -411,11 +422,11 @@ suite('AgentHostUtilityModelService', () => {
 			remoteIgnoresSourceOverride: copilot,
 			sourceMainNoneWithOverride: { result: 'byok text', copilotCalls: [], byokRequests: ['ollama|llama3'] },
 			remoteSourceMainNone: { result: 'unavailable: notConfigured', copilotCalls: [], byokRequests: [] },
-			disconnectedSourceMainCopilotDefault: copilot,
+			disconnectedSourceMainDefault: direct,
 			withdrawnSourceMainNone: { result: 'unavailable: notConfigured', copilotCalls: [], byokRequests: [] },
 			remoteWithdrawnSourceMainNone: { result: 'unavailable: notConfigured', copilotCalls: [], byokRequests: [] },
 			remoteWithdrawnSourceMainMainAgent: byokUnavailable,
-			remoteWithdrawnSourceMainCopilotDefault: copilot,
+			remoteWithdrawnSourceMainDefault: byokUnavailable,
 		});
 	});
 
@@ -450,10 +461,10 @@ suite('AgentHostUtilityModelService', () => {
 		try {
 			const telemetryService = new RecordingTelemetryService();
 			const copilotRequests: ICopilotUtilityChatCompletionRequest['telemetry'][] = [];
-			await run({ mainModel: 'claude-sonnet-4.5', telemetryService, onCopilotRequest: request => copilotRequests.push(request.telemetry) });
+			await run({ mainModel: 'claude-sonnet-4.5', byokModelsEnabled: false, telemetryService, onCopilotRequest: request => copilotRequests.push(request.telemetry) });
 			await run({ utilitySmallModel: 'ollama/llama3', telemetryService, byokUsage: { inputTokens: 20, outputTokens: 5, reasoningTokens: 2 } });
 			await run({ utilitySmallModel: 'ollama/llama3', rendererConnected: false, telemetryService });
-			await run({ mainModel: 'claude-sonnet-4.5', copilotToken: false, telemetryService });
+			await run({ mainModel: 'claude-sonnet-4.5', byokModelsEnabled: false, copilotToken: false, telemetryService });
 			await run({ utilitySmallModel: 'ollama/llama3', copilotToken: false, telemetryService });
 			await run({ utilitySmallModel: 'ollama/llama3', copilotAccountUnavailable: true, telemetryService });
 			await run({ mainModel: SOURCE_MODEL, byokUtilityModelDefault: 'mainAgent', copilotAccountUnavailable: true, sourceUsage: { inputTokens: 20, outputTokens: 5, reasoningTokens: 2 }, telemetryService });

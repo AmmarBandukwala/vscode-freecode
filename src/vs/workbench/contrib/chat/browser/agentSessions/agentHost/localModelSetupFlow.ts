@@ -18,11 +18,20 @@ import { observableConfigValue, observableContextKey } from '../../../../../../p
 import { ITelemetryService } from '../../../../../../platform/telemetry/common/telemetry.js';
 import { ILocalModelInteractionHandler } from '../../../../../services/agentHost/common/localModelService.js';
 import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
+import { SessionType } from '../../../common/chatSessionsService.js';
 
 /** Opens the most relevant chat input's model picker on the On This Device tab, at the detail page of the family given as the only argument. */
 export const LOCAL_MODEL_SHOW_DETAILS_COMMAND_ID = 'workbench.action.chat.localModel.showDetails';
 
 // #region Gate
+
+/** The local agent-host chats that can run on-device models: Copilot CLI, Claude and Codex, each served by this machine's bridge. */
+export const LOCAL_MODEL_SESSION_TYPES: readonly string[] = [SessionType.AgentHostCopilot, SessionType.AgentHostClaude, SessionType.AgentHostCodex];
+
+/** Whether a chat of `sessionType` can run on-device models on this machine's agent host. */
+export function isLocalModelSessionType(sessionType: string | undefined): boolean {
+	return sessionType !== undefined && LOCAL_MODEL_SESSION_TYPES.some(candidate => candidate === sessionType);
+}
 
 /** Whether any on-device model UI may show: the opt-in setting is on and AI features are enabled; each surface adds its own conditions. */
 export function observeLocalModelUiEnabled(configurationService: IConfigurationService, contextKeyService: IContextKeyService): IObservable<boolean> {
@@ -247,7 +256,7 @@ export function getLocalModelLicenseLink(offer: ILocalModelOfferV1 | undefined):
 }
 
 function keepWorkingLine(): string {
-	return localize('localModel.consent.keepWorking', "You can keep using Copilot while it downloads.");
+	return localize('localModel.consent.keepWorking', "You can keep working while it downloads.");
 }
 
 /**
@@ -280,7 +289,7 @@ export function buildLocalModelSetUpConsent(status: ILocalModelStatusV1, family:
 			? localize('localModel.consent.downloadSizeOnVolume', "Download size: {0}. Free space needed during setup: {1} on {2}.", formatLocalModelBytes(offer.downloadBytes), formatLocalModelBytes(disk.requiredBytes), disk.volume)
 			: localize('localModel.consent.downloadSize', "Download size: {0}. Free space needed during setup: {1}.", formatLocalModelBytes(offer.downloadBytes), formatLocalModelBytes(offer.peakDiskBytes)));
 		details.push(sourceLine(offer));
-		details.push(localize('localModel.consent.storage', "Stored in ~/.copilot/azureml-models and shared with other Copilot apps."));
+		details.push(localize('localModel.consent.storage', "Stored in ~/.copilot/azureml-models and shared with other on-device model apps."));
 	} else {
 		details.push(localize('localModel.consent.alreadyPresent', "Uses {0}, which is already on this device.", name));
 	}

@@ -23,8 +23,9 @@ import { getChatSessionType } from '../../../common/model/chatUri.js';
 import { ACTION_ID_NEW_CHAT } from '../../actions/chatActions.js';
 import { IChatWidget, IChatWidgetService } from '../../chat.js';
 import { addDismissedNotificationId, ChatInputNotificationActionKind, ChatInputNotificationSeverity, IChatInputNotification, IChatInputNotificationAction, IChatInputNotificationBody, IChatInputNotificationService, readDismissedNotificationIds } from '../../widget/input/chatInputNotificationService.js';
-import { logLocalModelFlow, observeLocalModelUiEnabled, type LocalModelCurrentModelKind } from './localModelSetupFlow.js';
+import { logLocalModelFlow, observeLocalModelUiEnabled, isLocalModelSessionType, LOCAL_MODEL_SESSION_TYPES, type LocalModelCurrentModelKind } from './localModelSetupFlow.js';
 import { getLocalModelNoticeGroup, LocalModelNoticePriority } from './localModelSetupProgress.js';
+import { matchesLocalModelRowId } from '../../widget/input/modelPicker/modelPickerLocalModelItems.js';
 
 /** Notification id prefix: `localModel.ready.<readyOfferId>`. */
 export const LOCAL_MODEL_READY_OFFER_NOTIFICATION_PREFIX = 'localModel.ready.';
@@ -70,9 +71,9 @@ export function getLocalModelCurrentModelKind(model: ILanguageModelChatMetadataA
 	return model.metadata.vendor === LOCAL_COPILOT_VENDOR && !isLocalRow ? 'server' : 'other';
 }
 
-/** Matches the family's direct-selection row of the local Copilot host. */
+/** Matches the family's direct-selection row on any local agent host: a chat's own model list holds one row per family. */
 function matchesLocalModelRow(modelId: string | undefined): (model: ILanguageModelChatMetadataAndIdentifier) => boolean {
-	return model => !!modelId && model.metadata.vendor === LOCAL_COPILOT_VENDOR && model.metadata.id === modelId;
+	return model => isLocalModelSessionType(model.metadata.vendor) && matchesLocalModelRowId(modelId, model.metadata.id);
 }
 
 function matchesLocalCopilotAuto(model: ILanguageModelChatMetadataAndIdentifier): boolean {
@@ -97,6 +98,8 @@ export interface ILocalModelReadyOfferInput {
 	readonly currentModel: ILanguageModelChatMetadataAndIdentifier | undefined;
 	/** Whether the local Copilot host's Auto is presented as Copilot Fusion. */
 	readonly autoModelFusion?: boolean;
+	/** Whether the chat's harness offers an Auto model (only the Copilot CLI does); omitted means it does. */
+	readonly supportsAuto?: boolean;
 }
 
 /** The ready offer's description and actions for one chat input; the primary action is always last. */
@@ -139,8 +142,9 @@ export function resolveLocalModelReadyOfferBody(input: ILocalModelReadyOfferInpu
 		};
 	}
 
-	if (!isUsableByAuto(status, family)) {
-		const tooSlow = family.autoCapable && status.active?.familyId === family.familyId && status.active.autoEligible === false;
+	// A harness without an Auto model (Claude, Codex), or a family Auto may not use: the offer only switches to it directly.
+	if (input.supportsAuto === false || !isUsableByAuto(status, family)) {
+		const tooSlow = input.supportsAuto !== false && family.autoCapable && status.active?.familyId === family.familyId && status.active.autoEligible === false;
 		return {
 			description: tooSlow
 				? autoModelFusion
@@ -187,9 +191,9 @@ export function resolveLocalModelReadyOfferBody(input: ILocalModelReadyOfferInpu
 	};
 }
 
-function isLocalCopilotChat(widget: IChatWidget | undefined): boolean {
+function isLocalAgentHostChat(widget: IChatWidget | undefined): widget is IChatWidget {
 	const sessionResource = widget?.viewModel?.sessionResource;
-	return !!sessionResource && getChatSessionType(sessionResource) === SessionType.AgentHostCopilot;
+	return !!sessionResource && isLocalModelSessionType(getChatSessionType(sessionResource));
 }
 
 interface IRegisteredOffer {
@@ -200,9 +204,9 @@ interface IRegisteredOffer {
 }
 
 /**
- * Offers to switch to a family once it is ready on this device, as a chat input notification for local Copilot
- * agent-host chats. It defers to the on-device status notice, and each `readyOfferId` is offered until acknowledged
- * (kept in application storage so every window honors it).
+ * Offers to switch to a family once it is ready on this device, as a chat input notification for local
+ * agent-host chats (Copilot CLI, Claude and Codex). It defers to the on-device status notice, and each
+ * `readyOfferId` is offered until acknowledged (kept in application storage so every window honors it).
  */
 export class LocalModelReadyNotificationContribution extends Disposable {
 
@@ -311,7 +315,7 @@ export class LocalModelReadyNotificationContribution extends Disposable {
 				return { description: undefined, actions: [] };
 			}
 			const autoModelFusion = models.some(model => matchesLocalCopilotAuto(model) && !!model.metadata.autoModelFusion);
-			return resolveLocalModelReadyOfferBody({ status, family: current, flavor: getLocalModelReadyOfferFlavor(status, current, true) ?? flavor, currentModel, autoModelFusion });
+			return resolveLocalModelReadyOfferBody({ status, family: current, flavor: getLocalModelReadyOfferFlavor(status, current, true) ?? flavor, currentModel, autoModelFusion, supportsAuto: models.some(matchesLocalCopilotAuto) });
 		};
 		const initial = resolve(undefined, []);
 		return {
@@ -334,15 +338,15 @@ export class LocalModelReadyNotificationContribution extends Disposable {
 			dismissible: true,
 			onDismiss: () => this._acknowledge(readyOfferId),
 			autoDismissOnMessage: false,
-			sessionTypes: [SessionType.AgentHostCopilot],
+			sessionTypes: LOCAL_MODEL_SESSION_TYPES,
 			group: getLocalModelNoticeGroup(LocalModelNoticePriority.Other),
 		};
 	}
 
-	/** Targets the focused local Copilot chat input, if any; otherwise the next matching input shows it. */
+	/** Targets the focused local agent-host chat input, if any; otherwise the next matching input shows it. */
 	private _focusedLocalInputUri(): URI | undefined {
 		const widget = this._chatWidgetService.lastFocusedWidget;
-		return isLocalCopilotChat(widget) ? widget?.input.inputUri : undefined;
+		return isLocalAgentHostChat(widget) ? widget?.input.inputUri : undefined;
 	}
 
 	/** The targeted input went away: let any matching input show the offer instead. */
@@ -394,14 +398,16 @@ export function registerLocalModelReadyOfferCommands(): void {
 		logLocalModelFlow(accessor.get(ITelemetryService), { step: 'readyOfferAction', action: 'switchDirect', currentModelKind: readCurrentModelKind(currentModelKind) });
 		const widget = chatWidgetService.lastFocusedWidget;
 		// Loads at once: the notice above the chat input shows it waiting for running responses, then loading, with Cancel.
-		if (!localModelService.makeActive(connection, familyId) || !isLocalCopilotChat(widget)) {
+		if (!localModelService.makeActive(connection, familyId) || !isLocalAgentHostChat(widget)) {
 			return;
 		}
 		const modelId = localModelService.getStatus(connection).get()?.families.find(family => family.familyId === familyId)?.install?.modelId;
-		const identifier = languageModelsService.getLanguageModelIds().find(id => {
+		// The row of the chat's own host: every local host publishes one row per family, and only the chat's vendor is switchable here.
+		const sessionType = widget.viewModel?.sessionResource ? getChatSessionType(widget.viewModel.sessionResource) : undefined;
+		const identifier = sessionType ? languageModelsService.getLanguageModelIds().find(id => {
 			const metadata = languageModelsService.lookupLanguageModel(id);
-			return !!metadata && metadata.vendor === LOCAL_COPILOT_VENDOR && metadata.id === modelId;
-		});
+			return !!metadata && metadata.vendor === sessionType && matchesLocalModelRowId(modelId, metadata.id);
+		}) : undefined;
 		if (identifier) {
 			widget?.input.switchModelByIdentifier(identifier, false, true);
 		}
@@ -414,7 +420,7 @@ export function registerLocalModelReadyOfferCommands(): void {
 		logLocalModelFlow(accessor.get(ITelemetryService), { step: 'readyOfferAction', action: 'newAutoChat', currentModelKind: readCurrentModelKind(currentModelKind) });
 		await commandService.executeCommand(ACTION_ID_NEW_CHAT);
 		const widget = chatWidgetService.lastFocusedWidget;
-		if (!isLocalCopilotChat(widget)) {
+		if (!isLocalAgentHostChat(widget)) {
 			return;
 		}
 		const identifier = languageModelsService.getLanguageModelIds().find(id => {

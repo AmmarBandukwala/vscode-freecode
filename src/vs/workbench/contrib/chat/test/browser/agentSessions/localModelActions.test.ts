@@ -87,7 +87,8 @@ suite('showLocalModelDetails', () => {
 		const newChat = `newChat:${SessionType.AgentHostCopilot}:true`;
 		assert.deepStrictEqual({ results, calls, opened }, {
 			results: [true, true, true, false, false],
-			calls: ['reveal:/local', 'reveal:/local', newChat, newChat, newChat],
+			// The unavailable case tries every local host before giving up.
+			calls: ['reveal:/local', 'reveal:/local', newChat, newChat, newChat, `newChat:${SessionType.AgentHostClaude}:true`, `newChat:${SessionType.AgentHostCodex}:true`],
 			opened: ['local:example-flash', 'local:mini', 'started:qwen'],
 		});
 	});

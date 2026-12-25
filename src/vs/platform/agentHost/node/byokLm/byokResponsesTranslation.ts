@@ -72,6 +72,8 @@ interface IResponsesTool {
 	readonly parameters?: object;
 	/** On a `tool_search` tool: `client` when the client runs the search. */
 	readonly execution?: string;
+	/** On a `namespace` tool: the grouped tools, which the bridge cannot route back. */
+	readonly tools?: readonly IResponsesTool[];
 }
 
 export interface IResponsesRequest {
@@ -273,6 +275,12 @@ function toBridgeTool(tool: IResponsesTool, path: string): IByokLmTool | undefin
 			return tool.execution === 'client'
 				? { type: 'function', name: RUNTIME_TOOL_SEARCH_TOOL_NAME, description: tool.description, parametersSchema: tool.parameters }
 				: undefined;
+		case 'namespace':
+			// Codex groups some tools (its app tools, MCP servers) under a namespace, and a call to a
+			// nested tool comes back carrying the namespace. The language model API carries no namespace,
+			// so a flattened name could not be routed back; the group is dropped, as the local
+			// chat-completions translation drops it too.
+			return undefined;
 		default:
 			throw new ResponsesTranslationError(`Unsupported ${path} type '${tool.type ?? ''}'`);
 	}

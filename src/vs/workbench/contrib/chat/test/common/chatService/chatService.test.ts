@@ -703,6 +703,40 @@ suite('ChatService', () => {
 		assert.deepStrictEqual(accepted, [undefined, { kind: MessageKind.Agent }, { kind: MessageKind.Tool }]);
 	});
 
+	test('agent-host sessions send without a default agent via the silent session-type agent', async () => {
+		// The product ships without a Copilot default chat agent: with no default registered, a
+		// server-managed agent-host session still sends through the session-type agent it names.
+		const agentService = testDisposables.add(instantiationService.createInstance(ChatAgentService));
+		instantiationService.stub(IChatAgentService, agentService);
+		let invokedAgentId: string | undefined;
+		testDisposables.add(agentService.registerDynamicAgent(
+			{ ...getAgentData('agent-host-codex'), isDefault: false, modes: [ChatModeKind.Agent, ChatModeKind.Ask] },
+			{ invoke: async request => { invokedAgentId = request.agentId; return {}; } }
+		));
+		const sessions = new MockChatSessionsService();
+		sessions.setContributions([{ type: 'agent-host-codex', name: 'Codex', displayName: 'Codex', description: '', agentHostProviderId: 'codex' }]);
+		testDisposables.add(sessions.registerChatSessionContentProvider('agent-host-codex', {
+			provideChatSessionContent: async resource => ({ sessionResource: resource, history: [], onWillDispose: Event.None, dispose() { } }),
+		}));
+		instantiationService.stub(IChatSessionsService, sessions);
+		const service = createChatService();
+		const model = await getOrRestoreModel(service, URI.from({ scheme: 'agent-host-codex', path: '/session' }));
+		assert.ok(model);
+		const sent = await service.sendRequest(model.sessionResource, 'hello', {
+			agentIdSilent: 'agent-host-codex',
+			modeInfo: { kind: ChatModeKind.Agent, isBuiltin: true, modeInstructions: undefined, telemetryModeId: 'agent', applyCodeBlockSuggestionId: undefined, permissionLevel: undefined },
+		});
+		ChatSendResult.assertSent(sent);
+		await sent.data.responseCompletePromise;
+		assert.strictEqual(invokedAgentId, 'agent-host-codex');
+
+		// A plain local session with no default agent remains rejected.
+		const local = startSessionModel(service);
+		const rejected = await service.sendRequest(local.object.sessionResource, 'hello');
+		assert.strictEqual(rejected.kind, 'rejected');
+		local.dispose();
+	});
+
 	async function createSurveySession(sessionType: string, provider?: string) {
 		const sessions = new MockChatSessionsService();
 		sessions.setContributions([{ type: sessionType, name: 'Test', displayName: 'Test', description: '', agentHostProviderId: provider }]);
@@ -3021,7 +3055,10 @@ suite('ChatService', () => {
 				const pendingPresentation = { isSystemInitiated: pending.request.isSystemInitiated, label: pending.request.systemInitiatedLabel };
 
 				if (reject) {
+					// No default agent and no registered session-type agent: the send must reject and the
+					// pending request must survive for requeue.
 					instantiationService.stub(IChatAgentService, 'getDefaultAgent', () => undefined);
+					instantiationService.stub(IChatAgentService, 'getActivatedAgents', () => []);
 				}
 				await service.sendPendingRequestImmediately(sessionResource, pending.request.id);
 				if (reject) {

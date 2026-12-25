@@ -53,6 +53,21 @@ suite('AgentHostManagedSettingsService', () => {
 		assert.strictEqual(changes, 2);
 	});
 
+	test('resolves the default permissive policy when no source is registered and still fails closed when the source rejects', async () => {
+		const service = store.add(new AgentHostManagedSettingsService());
+
+		// Without a policy source there is no enterprise channel to consult: the host is unmanaged, not blocked.
+		const unmanaged = await service.resolve();
+		assert.deepStrictEqual([...unmanaged.deniedHarnesses], []);
+
+		// A registered source that cannot determine policy still fails closed.
+		const registration = service.setSource(async () => { throw new Error('Managed policy lookup failed'); });
+		await assert.rejects(service.resolve(), /Managed policy lookup failed/);
+		registration.dispose();
+
+		assert.deepStrictEqual([...(await service.resolve()).deniedHarnesses], []);
+	});
+
 	test('intersects domain boundaries without enabling sandboxing and removes each owner independently', () => {
 		const service = store.add(new AgentHostManagedSettingsService());
 		service.setClientPermissions('a', { limitTo: ['Domain(*.example.com)'] });

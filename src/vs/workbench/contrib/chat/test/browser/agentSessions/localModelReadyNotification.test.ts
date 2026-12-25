@@ -78,7 +78,7 @@ suite('LocalModelReadyNotification', () => {
 				flavor: 'ready',
 				description: 'Auto can now run some requests on this device, with cloud fallback. New Auto chats will use it.',
 				actions: [
-					`Switch to Example Flash 1.0 -> ${VENDOR}:MAI-Code-1.1-Flash (unique)`,
+					`Switch to Example Flash 1.0 -> ${VENDOR}:MAI-Code-1.1-Flash|agent-host-claude:MAI-Code-1.1-Flash (unique)`,
 					'Not Now -> _workbench.action.chat.localModel.readyOfferNotNow',
 					'New Auto Chat [primary] -> workbench.action.chat.localModel.newAutoChat',
 				],
@@ -92,7 +92,7 @@ suite('LocalModelReadyNotification', () => {
 				actions: [
 					`Use Auto -> ${VENDOR}:auto (unique)`,
 					'Not Now -> _workbench.action.chat.localModel.readyOfferNotNow',
-					`Switch to Example Flash 1.0 [primary] -> ${VENDOR}:MAI-Code-1.1-Flash (unique)`,
+					`Switch to Example Flash 1.0 [primary] -> ${VENDOR}:MAI-Code-1.1-Flash|agent-host-claude:MAI-Code-1.1-Flash (unique)`,
 				],
 			});
 		});
@@ -104,13 +104,21 @@ suite('LocalModelReadyNotification', () => {
 				tooSlow: {
 					flavor: 'ready',
 					description: 'It\'s too slow on this device for Auto, but you can select it directly.',
-					actions: ['Not Now -> _workbench.action.chat.localModel.readyOfferNotNow', `Switch to Example Flash 1.0 [primary] -> ${VENDOR}:MAI-Code-1.1-Flash (unique)`],
+					actions: ['Not Now -> _workbench.action.chat.localModel.readyOfferNotNow', `Switch to Example Flash 1.0 [primary] -> ${VENDOR}:MAI-Code-1.1-Flash|agent-host-claude:MAI-Code-1.1-Flash (unique)`],
 				},
 				directOnly: {
 					flavor: 'ready',
 					description: 'Select it directly to run on your device.',
-					actions: ['Not Now -> _workbench.action.chat.localModel.readyOfferNotNow', `Switch to Example Flash 1.0 [primary] -> ${VENDOR}:MAI-Code-1.1-Flash (unique)`],
+					actions: ['Not Now -> _workbench.action.chat.localModel.readyOfferNotNow', `Switch to Example Flash 1.0 [primary] -> ${VENDOR}:MAI-Code-1.1-Flash|agent-host-claude:MAI-Code-1.1-Flash (unique)`],
 				},
+			});
+		});
+
+		test('a harness without an Auto model (Claude, Codex): the offer only switches to it directly', () => {
+			const resolved = resolveLocalModelReadyOfferBody({ status: createStatus([installedFamily], { active: readyActive }), family: installedFamily, flavor: 'ready', currentModel: serverModel, supportsAuto: false });
+			assert.deepStrictEqual({ description: resolved.description, actions: describeActions(resolved.actions) }, {
+				description: 'Select it directly to run on your device.',
+				actions: ['Not Now -> _workbench.action.chat.localModel.readyOfferNotNow', `Switch to Example Flash 1.0 [primary] -> ${VENDOR}:MAI-Code-1.1-Flash|agent-host-claude:MAI-Code-1.1-Flash (unique)`],
 			});
 		});
 
@@ -125,7 +133,7 @@ suite('LocalModelReadyNotification', () => {
 					flavor: 'ready',
 					description: 'Copilot Fusion can now run some requests on this device, with cloud fallback. New Copilot Fusion chats will use it.',
 					actions: [
-						`Switch to Example Flash 1.0 -> ${VENDOR}:MAI-Code-1.1-Flash (unique)`,
+						`Switch to Example Flash 1.0 -> ${VENDOR}:MAI-Code-1.1-Flash|agent-host-claude:MAI-Code-1.1-Flash (unique)`,
 						'Not Now -> _workbench.action.chat.localModel.readyOfferNotNow',
 						'New Copilot Fusion Chat [primary] -> workbench.action.chat.localModel.newAutoChat',
 					],
@@ -221,7 +229,7 @@ suite('LocalModelReadyNotification', () => {
 				reloaded: [...reloaded.chatInputNotifications.notifications.keys()],
 			}, {
 				message: 'Example Flash 1.0 is ready on this device.',
-				sessionTypes: [VENDOR],
+				sessionTypes: [VENDOR, 'agent-host-claude', 'agent-host-codex'],
 				group: { id: 'localModel', priority: 0 },
 				dismissible: true,
 				shown: [{ step: 'readyOfferShown', entryPath: undefined, action: undefined, currentModelKind: 'auto' }],

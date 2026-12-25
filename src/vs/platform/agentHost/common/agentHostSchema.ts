@@ -1004,14 +1004,14 @@ export const platformRootSchema = createSchema({
 	[AgentHostByokUtilityModelDefaultConfigKey]: schemaProperty<AgentHostByokUtilityModelDefault>({
 		type: 'string',
 		title: localize('agentHost.config.byokUtilityModelDefault.title', "BYOK Utility Model Default"),
-		description: localize('agentHost.config.byokUtilityModelDefault.description', "The default model for utility flows when the chat's selected main agent model is a BYOK model. A configured utility model takes precedence."),
+		description: localize('agentHost.config.byokUtilityModelDefault.description', "The default model for utility flows. `mainAgent` uses the chat's selected BYOK main agent model or, when it is not a BYOK model, the first BYOK model a window serves. A configured utility model takes precedence."),
 		enum: [...AgentHostByokUtilityModelDefaults],
 		enumDescriptions: [
 			localize('agentHost.config.byokUtilityModelDefault.none', "Do not use a default utility model."),
-			localize('agentHost.config.byokUtilityModelDefault.mainAgent', "Use the selected BYOK main agent model."),
+			localize('agentHost.config.byokUtilityModelDefault.mainAgent', "Use the selected BYOK main agent model, or the first BYOK model when the chat is not on a BYOK model."),
 			localize('agentHost.config.byokUtilityModelDefault.copilot', "Use the default GitHub Copilot utility model."),
 		],
-		default: 'copilot',
+		default: 'mainAgent',
 	}),
 	[AgentHostCodexEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',

@@ -18,7 +18,7 @@ import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
 import { ICodexAccountService } from './codexAccountService.js';
 
-/** The Copilot sign-in flow, shared with `AgentHostSignedOutModelsNotification`. */
+/** The Copilot sign-in flow. */
 const CHAT_SETUP_COMMAND_ID = 'workbench.action.chat.triggerSetup';
 
 export const IAgentSdkSetupService = createDecorator<IAgentSdkSetupService>('agentSdkSetupService');

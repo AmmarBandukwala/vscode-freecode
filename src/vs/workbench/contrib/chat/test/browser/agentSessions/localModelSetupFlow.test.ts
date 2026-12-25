@@ -12,7 +12,7 @@ import { LocalModelService } from '../../../../../services/agentHost/browser/loc
 import { buildLocalModelSetUpConsent, getLocalModelSetUpAgreement, LocalModelSetupFlow } from '../../../browser/agentSessions/agentHost/localModelSetupFlow.js';
 import { createStatus, installedFamily, offeredFamily, otherFamily, ScriptedDialogService, TestLocalModelConnection } from './localModelTestUtils.js';
 
-const KEEP_WORKING = 'You can keep using Copilot while it downloads.';
+const KEEP_WORKING = 'You can keep working while it downloads.';
 
 suite('LocalModelSetupFlow', () => {
 	const disposables = ensureNoDisposablesAreLeakedInTestSuite();
@@ -51,7 +51,7 @@ suite('LocalModelSetupFlow', () => {
 				details: [
 					'Download size: 56.7 GB. Free space needed during setup: 57.2 GB on C:.',
 					'Source: Azure ML registry. License: MIT.',
-					'Stored in ~/.copilot/azureml-models and shared with other Copilot apps.',
+					'Stored in ~/.copilot/azureml-models and shared with other on-device model apps.',
 					'Loading Example Flash 1.0 needs llama.cpp, which VS Code doesn\'t install. You can get it while the model downloads.',
 					KEEP_WORKING,
 				],
@@ -90,7 +90,7 @@ suite('LocalModelSetupFlow', () => {
 			details: [
 				'Download size: 56.7 GB. Free space needed during setup: 57.2 GB.',
 				'Source: Azure ML registry.',
-				'Stored in ~/.copilot/azureml-models and shared with other Copilot apps.',
+				'Stored in ~/.copilot/azureml-models and shared with other on-device model apps.',
 				'This device has about 67.2 GB of GPU memory; the model needs about 72.0 GB. Part of it will run from system memory, so responses may be slower.',
 				KEEP_WORKING,
 			],
