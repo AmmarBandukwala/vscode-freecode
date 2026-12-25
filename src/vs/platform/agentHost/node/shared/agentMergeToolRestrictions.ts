@@ -4,7 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { isObject, isString } from '../../../../base/common/types.js';
-import { GITHUB_MCP_SERVER_NAME } from './githubMcpServer.js';
+/** Name of the built-in GitHub MCP server; user-configured servers under this name still hit Agent Merge restrictions. */
+const GITHUB_MCP_SERVER_NAME = 'github-mcp-server';
 
 export const AGENT_MERGE_GITHUB_TOOL_RESTRICTION = 'Agent Merge must use its dedicated GitHub tools for CI details, review-thread mutations, and workflow reruns. Stop this turn instead of using another GitHub tool or the GitHub CLI.';
 

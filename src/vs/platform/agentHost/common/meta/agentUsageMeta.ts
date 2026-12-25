@@ -7,7 +7,7 @@ import type { SessionState, UsageInfo } from '../state/protocol/state.js';
 import { LOCAL_MODEL_META_KEY } from '../localModel.js';
 import { hasAgentMetadata } from './metadata.js';
 import { readUsageInfoMeta as readVSCodeUsage, type UsageInfoMeta as VSCodeUsage } from './vscode/agentUsageMeta.js';
-import { readCopilotContextUsage, readCopilotUsageDetail } from './copilotd/copilotdMetadataReader.js';
+import { readCopilotContextUsage, readCopilotUsageDetail } from './host/hostMetadataReader.js';
 
 export { compactAutoModeResolved, compactContextAttribution, createLocalModelTurnExecutionMeta, isAiCreditsStatus, readChatUsage, readLocalModelTurnExecution, withChatUsage, type AiCreditsStatus, type IAgentChatUsage } from './vscode/agentUsageMeta.js';
 

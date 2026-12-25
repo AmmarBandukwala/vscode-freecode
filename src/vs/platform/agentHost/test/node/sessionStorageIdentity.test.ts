@@ -294,7 +294,7 @@ suite('Session storage identity compatibility', () => {
 		const data = new SessionDataService(URI.file(directory), fileService, new NullLogService(), undefined, db.identity);
 		const service = store.add(createTestAgentService(
 			new NullLogService(), fileService, data, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-			undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, db,
+			undefined, undefined, undefined, undefined, undefined, undefined, undefined, db,
 		));
 		registerTestAgentProvider(service, store.add(new MockAgent('copilotcli')));
 		await db.prepareSessionStorage(session.toString(), 'copilotcli');
@@ -1040,7 +1040,7 @@ suite('Session storage identity compatibility', () => {
 				store.add(toDisposable(() => warnings.restore()));
 				const service = store.add(createTestAgentService(
 					log, fileService, data, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, db,
+					undefined, undefined, undefined, undefined, undefined, undefined, undefined, db,
 				));
 				const agent = store.add(new MockAgent(provider));
 				await agent.chats.createChat(URI.parse(buildDefaultChatUri(backing)), backing);
@@ -1083,7 +1083,7 @@ suite('Session storage identity compatibility', () => {
 				}
 				const service = store.add(createTestAgentService(
 					new NullLogService(), fileService, data, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, db,
+					undefined, undefined, undefined, undefined, undefined, undefined, undefined, db,
 				));
 				const agent = store.add(new MockAgent(provider));
 				await agent.chats.createChat(URI.parse(buildDefaultChatUri(backing)), backing);
@@ -1124,7 +1124,7 @@ suite('Session storage identity compatibility', () => {
 				const modern = new SessionDataService(URI.file(directory), fileService, new NullLogService(), undefined, db.identity);
 				const createService = (database: CompatibleAgentHostDatabase, data: SessionDataService) => store.add(createTestAgentService(
 					new NullLogService(), fileService, data, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
+					undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
 				));
 				const creating = createService(db, modern);
 				const agent = store.add(new class extends MockAgent {
@@ -1500,7 +1500,7 @@ suite('Session storage identity compatibility', () => {
 			const modern = new SessionDataService(URI.file(directory), fileService, new NullLogService(), undefined, db.identity);
 			const createService = (target: CompatibleAgentHostDatabase, data: SessionDataService) => store.add(createTestAgentService(
 				new NullLogService(), fileService, data, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, target,
+				undefined, undefined, undefined, undefined, undefined, undefined, undefined, target,
 			));
 			const service = createService(db, modern);
 			const agent = store.add(new class extends MockAgent {
@@ -1538,7 +1538,7 @@ suite('Session storage identity compatibility', () => {
 			}();
 			const createService = (target: CompatibleAgentHostDatabase) => store.add(createTestAgentService(
 				logService, fileService, new SessionDataService(URI.file(directory), fileService, logService, undefined, target.identity), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, target,
+				undefined, undefined, undefined, undefined, undefined, undefined, undefined, target,
 			));
 			const creating = createService(db);
 			registerTestAgentProvider(creating, store.add(new MockAgent('copilotcli')));

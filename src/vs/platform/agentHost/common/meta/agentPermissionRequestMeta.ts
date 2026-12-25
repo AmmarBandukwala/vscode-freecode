@@ -5,11 +5,11 @@
 
 import type { IAgentMetadataSource } from './metadata.js';
 import { hasVSCodeToolCallMeta } from './vscode/agentToolCallMeta.js';
-import { readPermissionRequestMeta, type IAgentPermissionRequestMeta } from './copilotd/agentPermissionRequestMeta.js';
+import { readPermissionRequestMeta, type IAgentPermissionRequestMeta } from './host/agentPermissionRequestMeta.js';
 
-export { AgentPermissionRequestKind } from './copilotd/agentPermissionRequestMeta.js';
-export { withPermissionDiff } from './copilotd/agentPermissionRequestMeta.js';
-export type { IAgentPermissionRequestMeta } from './copilotd/agentPermissionRequestMeta.js';
+export { AgentPermissionRequestKind } from './host/agentPermissionRequestMeta.js';
+export { withPermissionDiff } from './host/agentPermissionRequestMeta.js';
+export type { IAgentPermissionRequestMeta } from './host/agentPermissionRequestMeta.js';
 
 export function readAgentPermissionRequestMeta(source: IAgentMetadataSource): IAgentPermissionRequestMeta {
 	return hasVSCodeToolCallMeta(source) ? {} : readPermissionRequestMeta(source);

@@ -4,149 +4,74 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
-import type Anthropic from '@anthropic-ai/sdk';
-import type { CCAModel } from '@vscode/copilot-api';
 import type * as http from 'http';
-import * as net from 'net';
 import { DeferredPromise } from '../../../../base/common/async.js';
-import { toDisposable } from '../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { NullLogService } from '../../../log/common/log.js';
-import {
-	COPILOT_API_ERROR_STATUS_STREAMING,
-	CopilotApiError,
-	type ICopilotApiService,
-	type ICopilotApiServiceRequestOptions,
-} from '../../node/shared/copilotApiService.js';
-import { PROXY_ERROR_PREFIX, tryParseForwardedChatError } from '../../node/shared/proxyChatError.js';
 import { ClaudeProxyService } from '../../node/claude/claudeProxyService.js';
 import type { IByokMessagesUpstream } from '../../node/byokLm/upstreams/byokUpstreams.js';
 import type { ILocalMessagesUpstream } from '../../node/localModels/upstreams/localMessagesUpstream.js';
 import type { ILocalUpstreamResponse } from '../../node/localModels/upstreams/localResponsesUpstream.js';
 
-/**
- * Asserts a `/v1/messages` error envelope was re-emitted with all fields
- * unchanged except `error.message`, which carries the original message plus an
- * appended `VSCODE_PROXY_ERROR` marker that decodes to a forwarded chat error
- * of the expected fetch type. (The `/v1/models` path stays verbatim.)
- */
-function assertEnvelopeWithChatErrorMarker(actual: Anthropic.ErrorResponse, original: Anthropic.ErrorResponse, expectedFetchType: string): void {
-	assert.strictEqual(actual.type, 'error');
-	assert.strictEqual(actual.request_id, original.request_id);
-	assert.strictEqual(actual.error.type, original.error.type);
-	assert.ok(actual.error.message.startsWith(`${original.error.message} ${PROXY_ERROR_PREFIX}`), `expected marker-appended message, got: ${actual.error.message}`);
-	const forwarded = tryParseForwardedChatError(actual.error.message);
-	assert.ok(forwarded, 'embedded marker should decode to a forwarded chat error');
-	assert.strictEqual(forwarded.fetchError.type, expectedFetchType);
-}
-
 // #region Test fakes
 
-interface IFakeCall {
-	githubToken: string;
-	body: Anthropic.MessageCreateParams;
-	options: ICopilotApiServiceRequestOptions | undefined;
-}
-
-interface IModelsCall {
-	githubToken: string;
-	options: ICopilotApiServiceRequestOptions | undefined;
-}
-
-type MessagesResult =
-	| { kind: 'message'; message: Anthropic.Message }
-	| { kind: 'stream'; events: Anthropic.MessageStreamEvent[]; midStreamError?: CopilotApiError | Error }
-	| { kind: 'error'; error: Error };
-
-class FakeCopilotApiService implements ICopilotApiService {
+/** Local upstream double: claims models per `serves`, records bodies, replays a canned response. */
+class FakeLocalMessagesUpstream implements ILocalMessagesUpstream {
 	declare readonly _serviceBrand: undefined;
 
-	async resolveRestrictedTelemetryContext() { return { restrictedTelemetryEnabled: false, trackingId: undefined, telemetryEndpoint: undefined }; }
-	async resolveApiEndpoint() { return undefined; }
+	readonly servedBodies: string[] = [];
+	serves: (modelId: string | undefined) => boolean = () => false;
+	respondError: Error | undefined;
+	status = 200;
+	contentType = 'text/event-stream';
+	sse = 'event: message_stop\ndata: {"type":"message_stop"}\n\n';
 
-	messagesResult: MessagesResult = { kind: 'error', error: new Error('not configured') };
-	modelsResult: { kind: 'value'; value: CCAModel[] } | { kind: 'error'; error: Error } = { kind: 'value', value: [] };
-
-	readonly messagesCalls: IFakeCall[] = [];
-	readonly modelsCalls: IModelsCall[] = [];
-
-	/**
-	 * Resolved when the next streaming consumer reads its first event,
-	 * useful for tests that need to assert on mid-stream behavior.
-	 */
-	onStreamFirstRead?: () => void;
-
-	messages(
-		githubToken: string,
-		request: Anthropic.MessageCreateParamsStreaming,
-		options?: ICopilotApiServiceRequestOptions,
-	): AsyncGenerator<Anthropic.MessageStreamEvent>;
-	messages(
-		githubToken: string,
-		request: Anthropic.MessageCreateParamsNonStreaming,
-		options?: ICopilotApiServiceRequestOptions,
-	): Promise<Anthropic.Message>;
-	messages(
-		githubToken: string,
-		request: Anthropic.MessageCreateParams,
-		options?: ICopilotApiServiceRequestOptions,
-	): AsyncGenerator<Anthropic.MessageStreamEvent> | Promise<Anthropic.Message> {
-		this.messagesCalls.push({ githubToken, body: request, options });
-		const result = this.messagesResult;
-		if (request.stream) {
-			return this._streamGen(result, options);
-		}
-		if (result.kind === 'message') {
-			return Promise.resolve(result.message);
-		}
-		if (result.kind === 'error') {
-			return Promise.reject(result.error);
-		}
-		return Promise.reject(new Error(`stream result configured but non-streaming request received`));
+	servesModel(modelId: string | undefined): boolean {
+		return this.serves(modelId);
 	}
 
-	private async *_streamGen(
-		result: MessagesResult,
-		options: ICopilotApiServiceRequestOptions | undefined,
-	): AsyncGenerator<Anthropic.MessageStreamEvent> {
-		if (result.kind === 'error') {
-			throw result.error;
+	async respondToMessages(body: string): Promise<ILocalUpstreamResponse> {
+		this.servedBodies.push(body);
+		if (this.respondError) {
+			throw this.respondError;
 		}
-		if (result.kind !== 'stream') {
-			throw new Error(`non-stream result configured but streaming request received`);
-		}
-		let firstReadFired = false;
-		for (const ev of result.events) {
-			if (options?.signal?.aborted) {
-				const e = new Error('Aborted');
-				(e as { name: string }).name = 'AbortError';
-				throw e;
-			}
-			if (!firstReadFired) {
-				firstReadFired = true;
-				this.onStreamFirstRead?.();
-			}
-			yield ev;
-		}
-		if (result.midStreamError) {
-			throw result.midStreamError;
-		}
+		const encoded = new TextEncoder().encode(this.sse);
+		return {
+			status: this.status,
+			headers: { 'content-type': this.contentType },
+			body: new ReadableStream<Uint8Array>({ start: controller => { controller.enqueue(encoded); controller.close(); } }),
+		};
+	}
+}
+
+/** BYOK upstream double: same shape as the local one, so branch precedence is observable. */
+class FakeByokMessagesUpstream implements IByokMessagesUpstream {
+	declare readonly _serviceBrand: undefined;
+
+	readonly servedBodies: string[] = [];
+	readonly conversationIds: (string | undefined)[] = [];
+	serves: (modelId: string | undefined) => boolean = () => false;
+	respondError: Error | undefined;
+	status = 200;
+	contentType = 'text/event-stream';
+	sse = 'event: message_stop\ndata: {"type":"message_stop"}\n\n';
+
+	servesModel(modelId: string | undefined): boolean {
+		return this.serves(modelId);
 	}
 
-	async countTokens(): Promise<Anthropic.MessageTokensCount> {
-		throw new Error('countTokens not supported');
-	}
-
-	async models(githubToken: string, options?: ICopilotApiServiceRequestOptions): Promise<CCAModel[]> {
-		this.modelsCalls.push({ githubToken, options });
-		if (this.modelsResult.kind === 'error') {
-			throw this.modelsResult.error;
+	async respondToMessages(body: string, _signal: AbortSignal, conversationId?: string): Promise<ILocalUpstreamResponse> {
+		this.servedBodies.push(body);
+		this.conversationIds.push(conversationId);
+		if (this.respondError) {
+			throw this.respondError;
 		}
-		return this.modelsResult.value;
-	}
-
-	async responses(): Promise<Response> {
-		throw new Error('responses not used by Claude proxy tests');
+		const encoded = new TextEncoder().encode(this.sse);
+		return {
+			status: this.status,
+			headers: { 'content-type': this.contentType },
+			body: new ReadableStream<Uint8Array>({ start: controller => { controller.enqueue(encoded); controller.close(); } }),
+		};
 	}
 }
 
@@ -271,130 +196,10 @@ function parseSseFrames(raw: string): { type: string; data: unknown }[] {
 
 // #endregion
 
-// #region Fixtures
-
-const ANTHROPIC_MODEL: CCAModel = {
-	id: 'claude-opus-4.6',
-	name: 'Claude Opus 4.6',
-	vendor: 'Anthropic',
-	supported_endpoints: ['/v1/messages'],
-	object: 'model',
-	version: '4.6',
-	is_chat_default: false,
-	is_chat_fallback: false,
-	model_picker_category: '',
-	model_picker_enabled: true,
-	preview: false,
-	billing: { is_premium: false } as unknown as CCAModel['billing'],
-	capabilities: {} as CCAModel['capabilities'],
-	policy: {} as CCAModel['policy'],
-};
-
-const NON_ANTHROPIC_MODEL: CCAModel = {
-	...ANTHROPIC_MODEL,
-	id: 'gpt-5',
-	name: 'GPT-5',
-	vendor: 'OpenAI',
-	supported_endpoints: ['/v1/chat/completions'],
-};
-
-const NON_MESSAGES_ANTHROPIC: CCAModel = {
-	...ANTHROPIC_MODEL,
-	id: 'claude-instant-tokenizer',
-	name: 'Anthropic Tokenizer',
-	supported_endpoints: ['/v1/tokenize'],
-};
-
-function makeMessage(model: string, text: string): Anthropic.Message {
-	return {
-		id: 'msg_test',
-		type: 'message',
-		role: 'assistant',
-		model,
-		content: [{ type: 'text', text, citations: null }],
-		stop_reason: 'end_turn',
-		stop_sequence: null,
-		usage: {
-			input_tokens: 1,
-			output_tokens: 1,
-			cache_creation_input_tokens: null,
-			cache_read_input_tokens: null,
-			server_tool_use: null,
-			service_tier: null,
-		},
-	} as Anthropic.Message;
-}
-
-function makeStreamEvents(model: string): Anthropic.MessageStreamEvent[] {
-	const message = makeMessage(model, '');
-	return [
-		{ type: 'message_start', message },
-		{ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '', citations: [] } } as Anthropic.MessageStreamEvent,
-		{ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'hello' } } as Anthropic.MessageStreamEvent,
-		{ type: 'content_block_stop', index: 0 },
-		{ type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: null, cache_read_input_tokens: null, server_tool_use: null } as Anthropic.MessageDeltaUsage } as Anthropic.MessageStreamEvent,
-		{ type: 'message_stop' },
-	];
-}
-
-// #endregion
-
 // #region Service builder
 
-/** Local upstream double: claims models per `serves`, records bodies, replays a canned response. */
-class FakeLocalMessagesUpstream implements ILocalMessagesUpstream {
-	declare readonly _serviceBrand: undefined;
-
-	readonly servedBodies: string[] = [];
-	serves: (modelId: string | undefined) => boolean = () => false;
-	status = 200;
-	contentType = 'text/event-stream';
-	sse = 'event: message_stop\ndata: {"type":"message_stop"}\n\n';
-
-	servesModel(modelId: string | undefined): boolean {
-		return this.serves(modelId);
-	}
-
-	async respondToMessages(body: string): Promise<ILocalUpstreamResponse> {
-		this.servedBodies.push(body);
-		const encoded = new TextEncoder().encode(this.sse);
-		return {
-			status: this.status,
-			headers: { 'content-type': this.contentType },
-			body: new ReadableStream<Uint8Array>({ start: controller => { controller.enqueue(encoded); controller.close(); } }),
-		};
-	}
-}
-
-/** BYOK upstream double: same shape as the local one, so branch precedence is observable. */
-class FakeByokMessagesUpstream implements IByokMessagesUpstream {
-	declare readonly _serviceBrand: undefined;
-
-	readonly servedBodies: string[] = [];
-	readonly conversationIds: (string | undefined)[] = [];
-	serves: (modelId: string | undefined) => boolean = () => false;
-	status = 200;
-	contentType = 'text/event-stream';
-	sse = 'event: message_stop\ndata: {"type":"message_stop"}\n\n';
-
-	servesModel(modelId: string | undefined): boolean {
-		return this.serves(modelId);
-	}
-
-	async respondToMessages(body: string, _signal: AbortSignal, conversationId?: string): Promise<ILocalUpstreamResponse> {
-		this.servedBodies.push(body);
-		this.conversationIds.push(conversationId);
-		const encoded = new TextEncoder().encode(this.sse);
-		return {
-			status: this.status,
-			headers: { 'content-type': this.contentType },
-			body: new ReadableStream<Uint8Array>({ start: controller => { controller.enqueue(encoded); controller.close(); } }),
-		};
-	}
-}
-
-function createProxyService(fakeApi: FakeCopilotApiService, local?: FakeLocalMessagesUpstream, byok?: FakeByokMessagesUpstream): ClaudeProxyService {
-	return new ClaudeProxyService(new NullLogService(), fakeApi, local ?? new FakeLocalMessagesUpstream(), byok ?? new FakeByokMessagesUpstream());
+function createProxyService(local?: FakeLocalMessagesUpstream, byok?: FakeByokMessagesUpstream): ClaudeProxyService {
+	return new ClaudeProxyService(new NullLogService(), local ?? new FakeLocalMessagesUpstream(), byok ?? new FakeByokMessagesUpstream());
 }
 
 const TOKEN = 'gh-test-token';
@@ -405,43 +210,17 @@ suite('ClaudeProxyService', () => {
 
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
 
-	// #region Token slot
-
-	suite('Token slot', () => {
-
-		// Base lifecycle/bind behavior (nonce + loopback bind, refcounted
-		// handles, dispose/rebind, dispose-during-bind) is covered by
-		// loopbackProxyServer.test.ts. This suite only covers Claude's
-		// `start()` override that wires the GitHub token into outbound calls.
-		test('start() updates token slot last-writer-wins', async () => {
-			const fake = new FakeCopilotApiService();
-			fake.modelsResult = { kind: 'value', value: [] };
-			const service = store.add(createProxyService(fake));
-			store.add(await service.start('token-A'));
-			const h2 = store.add(await service.start('token-B'));
-			await fetchJson(`${h2.baseUrl}/v1/models`, {
-				headers: { 'Authorization': `Bearer ${h2.nonce}.s1` },
-			});
-			assert.strictEqual(fake.modelsCalls.at(-1)?.githubToken, 'token-B');
-		});
-	});
-
-	// #endregion
-
-	// #endregion
-
 	// #region Auth
 
 	suite('Auth', () => {
 
-		async function withProxy<T>(fn: (handle: { baseUrl: string; nonce: string }, fake: FakeCopilotApiService) => Promise<T>): Promise<T> {
-			const fake = new FakeCopilotApiService();
-			fake.modelsResult = { kind: 'value', value: [ANTHROPIC_MODEL] };
-			fake.messagesResult = { kind: 'message', message: makeMessage('claude-opus-4.6', 'hi') };
-			const service = createProxyService(fake);
+		async function withProxy<T>(fn: (handle: { baseUrl: string; nonce: string }, local: FakeLocalMessagesUpstream, byok: FakeByokMessagesUpstream) => Promise<T>): Promise<T> {
+			const local = new FakeLocalMessagesUpstream();
+			const byok = new FakeByokMessagesUpstream();
+			const service = createProxyService(local, byok);
 			const handle = await service.start(TOKEN);
 			try {
-				return await fn(handle, fake);
+				return await fn(handle, local, byok);
 			} finally {
 				handle.dispose();
 				service.dispose();
@@ -497,27 +276,27 @@ suite('ClaudeProxyService', () => {
 		});
 
 		test('Bearer <nonce>.<sessionId> → request proceeds', async () => {
-			await withProxy(async (handle, fake) => {
+			await withProxy(async handle => {
 				const res = await fetchJson(`${handle.baseUrl}/v1/models`, {
 					headers: { 'Authorization': `Bearer ${handle.nonce}.session-abc` },
 				});
 				assert.strictEqual(res.status, 200);
-				assert.strictEqual(fake.modelsCalls.length, 1);
 			});
 		});
 
-		test('auth-first precedence: GET /v1/models with bad auth does not reach upstream', async () => {
-			await withProxy(async (handle, fake) => {
+		test('auth-first precedence: GET /v1/models with bad auth does not reach any upstream', async () => {
+			await withProxy(async (handle, local, byok) => {
 				const res = await fetchJson(`${handle.baseUrl}/v1/models`, {
 					headers: { 'Authorization': 'Bearer wrong.s' },
 				});
 				assert.strictEqual(res.status, 401);
-				assert.strictEqual(fake.modelsCalls.length, 0);
+				assert.strictEqual(local.servedBodies.length, 0);
+				assert.strictEqual(byok.servedBodies.length, 0);
 			});
 		});
 
-		test('auth-first precedence: POST /v1/messages with bad auth does not reach upstream', async () => {
-			await withProxy(async (handle, fake) => {
+		test('auth-first precedence: POST /v1/messages with bad auth does not reach any upstream', async () => {
+			await withProxy(async (handle, local, byok) => {
 				const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 					method: 'POST',
 					headers: {
@@ -527,7 +306,8 @@ suite('ClaudeProxyService', () => {
 					body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8 }),
 				});
 				assert.strictEqual(res.status, 401);
-				assert.strictEqual(fake.messagesCalls.length, 0);
+				assert.strictEqual(local.servedBodies.length, 0);
+				assert.strictEqual(byok.servedBodies.length, 0);
 			});
 		});
 
@@ -550,8 +330,7 @@ suite('ClaudeProxyService', () => {
 	suite('Routes', () => {
 
 		test('GET / → 200 ok, no auth required', async () => {
-			const fake = new FakeCopilotApiService();
-			const service = store.add(createProxyService(fake));
+			const service = store.add(createProxyService());
 			const handle = store.add(await service.start(TOKEN));
 			const res = await fetchJson(`${handle.baseUrl}/`);
 			assert.strictEqual(res.status, 200);
@@ -559,8 +338,7 @@ suite('ClaudeProxyService', () => {
 		});
 
 		test('POST /v1/messages/count_tokens → 501 api_error', async () => {
-			const fake = new FakeCopilotApiService();
-			const service = store.add(createProxyService(fake));
+			const service = store.add(createProxyService());
 			const handle = store.add(await service.start(TOKEN));
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages/count_tokens`, {
 				method: 'POST',
@@ -570,20 +348,19 @@ suite('ClaudeProxyService', () => {
 			assert.strictEqual(res.status, 501);
 			assert.deepStrictEqual(res.parsed, {
 				type: 'error',
-				error: { type: 'api_error', message: 'count_tokens not supported by CAPI' },
+				error: { type: 'api_error', message: 'count_tokens not supported by the proxy' },
 				request_id: null,
 			});
 		});
 
 		test('GET /something-else → 404 not_found_error', async () => {
-			const fake = new FakeCopilotApiService();
-			const service = store.add(createProxyService(fake));
+			const service = store.add(createProxyService());
 			const handle = store.add(await service.start(TOKEN));
 			const res = await fetchJson(`${handle.baseUrl}/v2/whatever`, {
 				headers: { 'Authorization': `Bearer ${handle.nonce}.s` },
 			});
 			assert.strictEqual(res.status, 404);
-			const env = res.parsed as Anthropic.ErrorResponse;
+			const env = res.parsed as { type: string; error: { type: string } };
 			assert.strictEqual(env.type, 'error');
 			assert.strictEqual(env.error.type, 'not_found_error');
 		});
@@ -595,125 +372,32 @@ suite('ClaudeProxyService', () => {
 
 	suite('GET /v1/models', () => {
 
-		test('returns Page envelope with SDK-format IDs and filters by vendor + endpoint', async () => {
-			const fake = new FakeCopilotApiService();
-			fake.modelsResult = { kind: 'value', value: [ANTHROPIC_MODEL, NON_ANTHROPIC_MODEL, NON_MESSAGES_ANTHROPIC] };
-			const service = store.add(createProxyService(fake));
+		test('serves the intentionally empty Anthropic catalog', async () => {
+			const service = store.add(createProxyService());
 			const handle = store.add(await service.start(TOKEN));
 			const res = await fetchJson(`${handle.baseUrl}/v1/models`, {
 				headers: { 'Authorization': `Bearer ${handle.nonce}.s` },
 			});
 			assert.strictEqual(res.status, 200);
-			const body = res.parsed as { data: Anthropic.ModelInfo[]; has_more: boolean; first_id: string | null; last_id: string | null };
-			assert.deepStrictEqual(body, {
-				data: [{
-					id: 'claude-opus-4-6',
-					type: 'model',
-					display_name: 'Claude Opus 4.6',
-					created_at: '1970-01-01T00:00:00Z',
-					capabilities: null,
-					max_input_tokens: null,
-					max_tokens: null,
-				}],
+			assert.deepStrictEqual(res.parsed, {
+				data: [],
 				has_more: false,
-				first_id: 'claude-opus-4-6',
-				last_id: 'claude-opus-4-6',
+				first_id: null,
+				last_id: null,
 			});
-		});
-
-		test('upstream CopilotApiError is re-emitted verbatim with original status', async () => {
-			const fake = new FakeCopilotApiService();
-			const envelope: Anthropic.ErrorResponse = {
-				type: 'error',
-				error: { type: 'rate_limit_error', message: 'slow down' },
-				request_id: 'req_123',
-			};
-			fake.modelsResult = { kind: 'error', error: new CopilotApiError(429, envelope) };
-			const service = store.add(createProxyService(fake));
-			const handle = store.add(await service.start(TOKEN));
-			const res = await fetchJson(`${handle.baseUrl}/v1/models`, {
-				headers: { 'Authorization': `Bearer ${handle.nonce}.s` },
-			});
-			assert.strictEqual(res.status, 429);
-			assert.deepStrictEqual(res.parsed, envelope);
-		});
-
-		test('non-CopilotApiError → 502 api_error', async () => {
-			const fake = new FakeCopilotApiService();
-			fake.modelsResult = { kind: 'error', error: new Error('ECONNRESET') };
-			const service = store.add(createProxyService(fake));
-			const handle = store.add(await service.start(TOKEN));
-			const res = await fetchJson(`${handle.baseUrl}/v1/models`, {
-				headers: { 'Authorization': `Bearer ${handle.nonce}.s` },
-			});
-			assert.strictEqual(res.status, 502);
-			const env = res.parsed as Anthropic.ErrorResponse;
-			assert.strictEqual(env.error.type, 'api_error');
-			assert.strictEqual(env.error.message, 'ECONNRESET');
 		});
 	});
 
 	// #endregion
 
-	// #region Messages — model translation
+	// #region Messages — model routing
 
-	suite('POST /v1/messages model translation', () => {
+	suite('POST /v1/messages model routing', () => {
 
-		test('SDK ID inbound is translated to endpoint ID upstream', async () => {
-			const fake = new FakeCopilotApiService();
-			fake.messagesResult = { kind: 'message', message: makeMessage('claude-opus-4.6', 'hi') };
-			const service = store.add(createProxyService(fake));
-			const handle = store.add(await service.start(TOKEN));
-			await fetchJson(`${handle.baseUrl}/v1/messages`, {
-				method: 'POST',
-				headers: {
-					'Authorization': `Bearer ${handle.nonce}.s`,
-					'Content-Type': 'application/json',
-				},
-				body: JSON.stringify({ model: 'claude-opus-4-6-20251101', messages: [], max_tokens: 8 }),
-			});
-			assert.strictEqual(fake.messagesCalls.length, 1);
-			assert.strictEqual(fake.messagesCalls[0].body.model, 'claude-opus-4.6');
-		});
-
-		test('endpoint ID inbound is also accepted', async () => {
-			const fake = new FakeCopilotApiService();
-			fake.messagesResult = { kind: 'message', message: makeMessage('claude-opus-4.6', 'hi') };
-			const service = store.add(createProxyService(fake));
-			const handle = store.add(await service.start(TOKEN));
-			await fetchJson(`${handle.baseUrl}/v1/messages`, {
-				method: 'POST',
-				headers: {
-					'Authorization': `Bearer ${handle.nonce}.s`,
-					'Content-Type': 'application/json',
-				},
-				body: JSON.stringify({ model: 'claude-opus-4.6', messages: [], max_tokens: 8 }),
-			});
-			assert.strictEqual(fake.messagesCalls[0].body.model, 'claude-opus-4.6');
-		});
-
-		test('unparseable model → 404 with no upstream call', async () => {
-			const fake = new FakeCopilotApiService();
-			const service = store.add(createProxyService(fake));
-			const handle = store.add(await service.start(TOKEN));
-			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
-				method: 'POST',
-				headers: {
-					'Authorization': `Bearer ${handle.nonce}.s`,
-					'Content-Type': 'application/json',
-				},
-				body: JSON.stringify({ model: 'gpt-4o', messages: [], max_tokens: 8 }),
-			});
-			assert.strictEqual(res.status, 404);
-			const env = res.parsed as Anthropic.ErrorResponse;
-			assert.strictEqual(env.error.type, 'not_found_error');
-			assert.strictEqual(fake.messagesCalls.length, 0);
-		});
-
-		test('non-streaming response model is rewritten to SDK format', async () => {
-			const fake = new FakeCopilotApiService();
-			fake.messagesResult = { kind: 'message', message: makeMessage('claude-opus-4.6', 'hi') };
-			const service = store.add(createProxyService(fake));
+		test('a model no upstream serves → 404 Unknown model with no upstream call', async () => {
+			const local = new FakeLocalMessagesUpstream();
+			const byok = new FakeByokMessagesUpstream();
+			const service = store.add(createProxyService(local, byok));
 			const handle = store.add(await service.start(TOKEN));
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
@@ -723,9 +407,12 @@ suite('ClaudeProxyService', () => {
 				},
 				body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8 }),
 			});
-			assert.strictEqual(res.status, 200);
-			const msg = res.parsed as Anthropic.Message;
-			assert.strictEqual(msg.model, 'claude-opus-4-6');
+			assert.strictEqual(res.status, 404);
+			const env = res.parsed as { type: string; error: { type: string; message: string } };
+			assert.strictEqual(env.error.type, 'not_found_error');
+			assert.strictEqual(env.error.message, 'Unknown model: claude-opus-4-6');
+			assert.strictEqual(local.servedBodies.length, 0);
+			assert.strictEqual(byok.servedBodies.length, 0);
 		});
 	});
 
@@ -736,11 +423,12 @@ suite('ClaudeProxyService', () => {
 	suite('Local upstream', () => {
 		const LOCAL_ID = 'vscode-on-device/mai-code';
 
-		test('routes a bridge selection id to the local upstream and never to CAPI', async () => {
-			const fake = new FakeCopilotApiService();
+		test('routes a bridge selection id to the local upstream and never to BYOK', async () => {
 			const local = new FakeLocalMessagesUpstream();
 			local.serves = id => id === LOCAL_ID;
-			const service = store.add(createProxyService(fake, local));
+			const byok = new FakeByokMessagesUpstream();
+			byok.serves = () => true;
+			const service = store.add(createProxyService(local, byok));
 			const handle = store.add(await service.start(TOKEN));
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
@@ -752,18 +440,17 @@ suite('ClaudeProxyService', () => {
 			});
 			assert.strictEqual(res.status, 200);
 			assert.ok(res.body.includes('message_stop'), res.body);
-			assert.strictEqual(fake.messagesCalls.length, 0, 'CAPI must not see a local-model request');
+			assert.strictEqual(byok.servedBodies.length, 0, 'BYOK must not see a local-model request');
 			assert.strictEqual(local.servedBodies.length, 1);
 			assert.strictEqual(JSON.parse(local.servedBodies[0]).model, LOCAL_ID);
 		});
 
-		test('a local selection id is not rejected by the Claude model-id 404', async () => {
-			// The CAPI path 404s any id `tryParseClaudeModelId` rejects; the local branch must claim
-			// the request before that check or the SDK would see "Unknown model".
-			const fake = new FakeCopilotApiService();
+		test('a local selection id is not rejected by the Unknown-model 404', async () => {
+			// The 404 path rejects any id no upstream claims; the local branch
+			// must claim the request before it or the SDK would see "Unknown model".
 			const local = new FakeLocalMessagesUpstream();
 			local.serves = () => true;
-			const service = store.add(createProxyService(fake, local));
+			const service = store.add(createProxyService(local));
 			const handle = store.add(await service.start(TOKEN));
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
@@ -774,37 +461,15 @@ suite('ClaudeProxyService', () => {
 				body: JSON.stringify({ model: LOCAL_ID, messages: [], max_tokens: 8 }),
 			});
 			assert.strictEqual(res.status, 200);
-			assert.strictEqual(fake.messagesCalls.length, 0);
-		});
-
-		test('cloud model ids still ride CAPI and never reach the local upstream', async () => {
-			const fake = new FakeCopilotApiService();
-			fake.messagesResult = { kind: 'message', message: makeMessage('claude-opus-4.6', 'ok') };
-			const local = new FakeLocalMessagesUpstream();
-			local.serves = id => id === LOCAL_ID;
-			const service = store.add(createProxyService(fake, local));
-			const handle = store.add(await service.start(TOKEN));
-			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
-				method: 'POST',
-				headers: {
-					'Authorization': `Bearer ${handle.nonce}.sess-local`,
-					'Content-Type': 'application/json',
-				},
-				body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8 }),
-			});
-			assert.strictEqual(res.status, 200);
-			assert.strictEqual(fake.messagesCalls.length, 1);
-			assert.strictEqual(local.servedBodies.length, 0);
 		});
 
 		test('a fail-closed local response (409) is written through unchanged', async () => {
-			const fake = new FakeCopilotApiService();
 			const local = new FakeLocalMessagesUpstream();
 			local.serves = () => true;
 			local.status = 409;
 			local.contentType = 'application/json';
 			local.sse = JSON.stringify({ type: 'error', error: { type: 'not_found_error', message: 'MAI Code is not loaded.' } });
-			const service = store.add(createProxyService(fake, local));
+			const service = store.add(createProxyService(local));
 			const handle = store.add(await service.start(TOKEN));
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
@@ -817,6 +482,27 @@ suite('ClaudeProxyService', () => {
 			assert.strictEqual(res.status, 409);
 			assert.strictEqual((res.parsed as { error?: { type?: string } }).error?.type, 'not_found_error');
 		});
+
+		test('a local upstream failure is reported as a 500 api_error', async () => {
+			const local = new FakeLocalMessagesUpstream();
+			local.serves = () => true;
+			local.respondError = new Error('bridge exploded');
+			const service = store.add(createProxyService(local));
+			const handle = store.add(await service.start(TOKEN));
+			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
+				method: 'POST',
+				headers: {
+					'Authorization': `Bearer ${handle.nonce}.sess-local`,
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify({ model: LOCAL_ID, messages: [], max_tokens: 8 }),
+			});
+			assert.deepStrictEqual(res.parsed, {
+				type: 'error',
+				error: { type: 'api_error', message: 'The on-device model failed.' },
+				request_id: null,
+			});
+		});
 	});
 
 	// #endregion
@@ -826,11 +512,12 @@ suite('ClaudeProxyService', () => {
 	suite('BYOK upstream', () => {
 		const BYOK_ID = 'ollama/qwen3-coder';
 
-		test('routes a BYOK selection id to the BYOK upstream and never to CAPI', async () => {
-			const fake = new FakeCopilotApiService();
+		test('routes a BYOK selection id to the BYOK upstream and never to the local bridge', async () => {
 			const byok = new FakeByokMessagesUpstream();
 			byok.serves = id => id === BYOK_ID;
-			const service = store.add(createProxyService(fake, undefined, byok));
+			const local = new FakeLocalMessagesUpstream();
+			local.serves = id => id?.startsWith('vscode-on-device/') ?? false;
+			const service = store.add(createProxyService(local, byok));
 			const handle = store.add(await service.start(TOKEN));
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
@@ -842,19 +529,18 @@ suite('ClaudeProxyService', () => {
 			});
 			assert.strictEqual(res.status, 200);
 			assert.ok(res.body.includes('message_stop'), res.body);
-			assert.strictEqual(fake.messagesCalls.length, 0, 'CAPI must not see a BYOK-model request');
+			assert.strictEqual(local.servedBodies.length, 0, 'the local bridge must not see a BYOK-model request');
 			assert.strictEqual(byok.servedBodies.length, 1);
 			assert.strictEqual(JSON.parse(byok.servedBodies[0]).model, BYOK_ID);
 			assert.deepStrictEqual(byok.conversationIds, ['sess-local'], 'the bearer session id is handed over as the conversation id');
 		});
 
-		test('a BYOK id is not rejected by the Claude model-id 404', async () => {
-			// `ollama/qwen3-coder` is no Claude model id; the BYOK branch must claim the request
-			// before `tryParseClaudeModelId` or the SDK would see "Unknown model".
-			const fake = new FakeCopilotApiService();
+		test('a BYOK id is not rejected by the Unknown-model 404', async () => {
+			// `ollama/qwen3-coder` is no Claude model id; the BYOK branch must
+			// claim the request before the 404 or the SDK would see "Unknown model".
 			const byok = new FakeByokMessagesUpstream();
 			byok.serves = () => true;
-			const service = store.add(createProxyService(fake, undefined, byok));
+			const service = store.add(createProxyService(undefined, byok));
 			const handle = store.add(await service.start(TOKEN));
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
@@ -865,16 +551,14 @@ suite('ClaudeProxyService', () => {
 				body: JSON.stringify({ model: BYOK_ID, messages: [], max_tokens: 8 }),
 			});
 			assert.strictEqual(res.status, 200);
-			assert.strictEqual(fake.messagesCalls.length, 0);
 		});
 
 		test('an on-device id claimed by both upstreams rides the local branch first', async () => {
-			const fake = new FakeCopilotApiService();
 			const local = new FakeLocalMessagesUpstream();
 			local.serves = () => true;
 			const byok = new FakeByokMessagesUpstream();
 			byok.serves = () => true;
-			const service = store.add(createProxyService(fake, local, byok));
+			const service = store.add(createProxyService(local, byok));
 			const handle = store.add(await service.start(TOKEN));
 			await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
@@ -887,6 +571,24 @@ suite('ClaudeProxyService', () => {
 			assert.strictEqual(local.servedBodies.length, 1);
 			assert.strictEqual(byok.servedBodies.length, 0);
 		});
+
+		test('a BYOK upstream failure is reported as a 500 api_error naming the BYOK model', async () => {
+			const byok = new FakeByokMessagesUpstream();
+			byok.serves = () => true;
+			byok.respondError = new Error('renderer went away');
+			const service = store.add(createProxyService(undefined, byok));
+			const handle = store.add(await service.start(TOKEN));
+			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
+				method: 'POST',
+				headers: {
+					'Authorization': `Bearer ${handle.nonce}.sess-local`,
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify({ model: BYOK_ID, messages: [], max_tokens: 8 }),
+			});
+			assert.strictEqual(res.status, 500);
+			assert.strictEqual((res.parsed as { error: { message: string } }).error.message, 'The BYOK model failed.');
+		});
 	});
 
 	// #endregion
@@ -895,64 +597,30 @@ suite('ClaudeProxyService', () => {
 
 	suite('Credits reporting', () => {
 
-		test('streaming: copilot_usage.total_nano_aiu fires onDidReportCredits with the session id', async () => {
-			const fake = new FakeCopilotApiService();
-			const events = makeStreamEvents('claude-opus-4.6');
-			// Attach CAPI billing to the message_delta, mirroring the real
-			// `/v1/messages` SSE shape (the published Anthropic types don't
-			// declare `copilot_usage`).
-			const delta = events.find(e => e.type === 'message_delta')!;
-			(delta as unknown as { copilot_usage: { total_nano_aiu: number } }).copilot_usage = { total_nano_aiu: 750_000_000 };
-			fake.messagesResult = { kind: 'stream', events };
-			const service = store.add(createProxyService(fake));
+		test('onDidReportCredits stays quiet for local and BYOK upstreams', async () => {
+			const local = new FakeLocalMessagesUpstream();
+			local.serves = () => true;
+			const byok = new FakeByokMessagesUpstream();
+			byok.serves = () => true;
+			const service = store.add(createProxyService(local, byok));
 			const reports: { sessionId: string; totalNanoAiu: number }[] = [];
 			store.add(service.onDidReportCredits(e => reports.push(e)));
 			const handle = store.add(await service.start(TOKEN));
-			await fetchSse(`${handle.baseUrl}/v1/messages`, {
+			await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
 				headers: {
 					'Authorization': `Bearer ${handle.nonce}.sess-42`,
 					'Content-Type': 'application/json',
 				},
-				body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8, stream: true }),
+				body: JSON.stringify({ model: 'vscode-on-device/mai-code', messages: [], max_tokens: 8, stream: true }),
 			});
-			assert.deepStrictEqual(reports, [{ sessionId: 'sess-42', totalNanoAiu: 750_000_000 }]);
-		});
-
-		test('non-streaming: copilot_usage.total_nano_aiu fires onDidReportCredits', async () => {
-			const fake = new FakeCopilotApiService();
-			const message = makeMessage('claude-opus-4.6', 'hi');
-			(message as unknown as { copilot_usage: { total_nano_aiu: number } }).copilot_usage = { total_nano_aiu: 250_000_000 };
-			fake.messagesResult = { kind: 'message', message };
-			const service = store.add(createProxyService(fake));
-			const reports: { sessionId: string; totalNanoAiu: number }[] = [];
-			store.add(service.onDidReportCredits(e => reports.push(e)));
-			const handle = store.add(await service.start(TOKEN));
 			await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
 				headers: {
 					'Authorization': `Bearer ${handle.nonce}.sess-7`,
 					'Content-Type': 'application/json',
 				},
-				body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8 }),
-			});
-			assert.deepStrictEqual(reports, [{ sessionId: 'sess-7', totalNanoAiu: 250_000_000 }]);
-		});
-
-		test('no copilot_usage in the response → no credits report', async () => {
-			const fake = new FakeCopilotApiService();
-			fake.messagesResult = { kind: 'message', message: makeMessage('claude-opus-4.6', 'hi') };
-			const service = store.add(createProxyService(fake));
-			const reports: { sessionId: string; totalNanoAiu: number }[] = [];
-			store.add(service.onDidReportCredits(e => reports.push(e)));
-			const handle = store.add(await service.start(TOKEN));
-			await fetchJson(`${handle.baseUrl}/v1/messages`, {
-				method: 'POST',
-				headers: {
-					'Authorization': `Bearer ${handle.nonce}.sess-9`,
-					'Content-Type': 'application/json',
-				},
-				body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8 }),
+				body: JSON.stringify({ model: 'ollama/qwen3-coder', messages: [], max_tokens: 8 }),
 			});
 			assert.deepStrictEqual(reports, []);
 		});
@@ -965,8 +633,7 @@ suite('ClaudeProxyService', () => {
 	suite('Body validation', () => {
 
 		test('non-JSON body → 400', async () => {
-			const fake = new FakeCopilotApiService();
-			const service = store.add(createProxyService(fake));
+			const service = store.add(createProxyService());
 			const handle = store.add(await service.start(TOKEN));
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
@@ -977,13 +644,12 @@ suite('ClaudeProxyService', () => {
 				body: 'not-json',
 			});
 			assert.strictEqual(res.status, 400);
-			const env = res.parsed as Anthropic.ErrorResponse;
+			const env = res.parsed as { error: { type: string } };
 			assert.strictEqual(env.error.type, 'invalid_request_error');
 		});
 
 		test('missing model field → 400', async () => {
-			const fake = new FakeCopilotApiService();
-			const service = store.add(createProxyService(fake));
+			const service = store.add(createProxyService());
 			const handle = store.add(await service.start(TOKEN));
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
@@ -997,8 +663,7 @@ suite('ClaudeProxyService', () => {
 		});
 
 		test('missing messages field → 400', async () => {
-			const fake = new FakeCopilotApiService();
-			const service = store.add(createProxyService(fake));
+			const service = store.add(createProxyService());
 			const handle = store.add(await service.start(TOKEN));
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
@@ -1006,91 +671,9 @@ suite('ClaudeProxyService', () => {
 					'Authorization': `Bearer ${handle.nonce}.s`,
 					'Content-Type': 'application/json',
 				},
-				body: JSON.stringify({ model: 'claude-opus-4-6', max_tokens: 8 }),
+				body: JSON.stringify({ model: 'vscode-on-device/mai-code', max_tokens: 8 }),
 			});
 			assert.strictEqual(res.status, 400);
-		});
-	});
-
-	// #endregion
-
-	// #region Header passthrough
-
-	suite('Header passthrough', () => {
-
-		async function postAndCaptureHeaders(beta: string | undefined, version: string | undefined): Promise<Record<string, string> | undefined> {
-			const fake = new FakeCopilotApiService();
-			fake.messagesResult = { kind: 'message', message: makeMessage('claude-opus-4.6', 'hi') };
-			const service = createProxyService(fake);
-			const handle = await service.start(TOKEN);
-			const headers: Record<string, string> = {
-				'Authorization': `Bearer ${handle.nonce}.s`,
-				'Content-Type': 'application/json',
-				'x-request-id': 'caller-rid-123',
-				'x-custom-thing': 'should-drop',
-			};
-			if (beta !== undefined) {
-				headers['anthropic-beta'] = beta;
-			}
-			if (version !== undefined) {
-				headers['anthropic-version'] = version;
-			}
-			try {
-				await fetchJson(`${handle.baseUrl}/v1/messages`, {
-					method: 'POST',
-					headers,
-					body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8 }),
-				});
-				return fake.messagesCalls[0].options?.headers as Record<string, string> | undefined;
-			} finally {
-				handle.dispose();
-				service.dispose();
-			}
-		}
-
-		test('forwards anthropic-version verbatim', async () => {
-			const headers = await postAndCaptureHeaders(undefined, '2023-06-01');
-			assert.strictEqual(headers?.['anthropic-version'], '2023-06-01');
-		});
-
-		test('forwards supported anthropic-beta', async () => {
-			const headers = await postAndCaptureHeaders('interleaved-thinking-2025-05-14', undefined);
-			assert.strictEqual(headers?.['anthropic-beta'], 'interleaved-thinking-2025-05-14');
-		});
-
-		test('omits anthropic-beta when the inbound header is absent', async () => {
-			const headers = await postAndCaptureHeaders(undefined, undefined);
-			assert.strictEqual(headers?.['anthropic-beta'], undefined);
-		});
-
-		test('omits anthropic-beta when the inbound header is empty', async () => {
-			const headers = await postAndCaptureHeaders('', undefined);
-			assert.strictEqual(headers?.['anthropic-beta'], undefined);
-		});
-
-		test('forwards SDK per-turn control without adding a compatibility beta', async () => {
-			const headers = await postAndCaptureHeaders('interleaved-thinking-2025-05-14, per-turn-control-2026-07-01,foo', undefined);
-			assert.strictEqual(headers?.['anthropic-beta'], 'interleaved-thinking-2025-05-14,per-turn-control-2026-07-01');
-		});
-
-		test('filters out unsupported betas', async () => {
-			const headers = await postAndCaptureHeaders('foo,bar,baz', undefined);
-			assert.strictEqual(headers?.['anthropic-beta'], undefined);
-		});
-
-		test('drops supported family without date suffix', async () => {
-			const headers = await postAndCaptureHeaders('interleaved-thinking', undefined);
-			assert.strictEqual(headers?.['anthropic-beta'], undefined);
-		});
-
-		test('mixed beta list keeps supported entries only', async () => {
-			const headers = await postAndCaptureHeaders('interleaved-thinking-2025-05-14,foo', undefined);
-			assert.strictEqual(headers?.['anthropic-beta'], 'interleaved-thinking-2025-05-14');
-		});
-
-		test('drops x-request-id and arbitrary headers', async () => {
-			const headers = await postAndCaptureHeaders('interleaved-thinking-2025-05-14', '2023-06-01') ?? {};
-			assert.deepStrictEqual(Object.keys(headers).sort(), ['anthropic-beta', 'anthropic-version']);
 		});
 	});
 
@@ -1100,10 +683,16 @@ suite('ClaudeProxyService', () => {
 
 	suite('Streaming', () => {
 
-		test('emits SSE frames in order with hand-rolled framing and rewrites message_start.message.model', async () => {
-			const fake = new FakeCopilotApiService();
-			fake.messagesResult = { kind: 'stream', events: makeStreamEvents('claude-opus-4.6') };
-			const service = store.add(createProxyService(fake));
+		test('SSE frames from the local upstream pass through in order with the upstream content type', async () => {
+			const local = new FakeLocalMessagesUpstream();
+			local.serves = () => true;
+			local.sse = [
+				'event: message_start\ndata: {"type":"message_start","message":{"model":"vscode-on-device/mai-code"}}\n\n',
+				'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}\n\n',
+				'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"a\\":"}}\n\n',
+				'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+			].join('');
+			const service = store.add(createProxyService(local));
 			const handle = store.add(await service.start(TOKEN));
 			const res = await fetchSse(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
@@ -1111,205 +700,21 @@ suite('ClaudeProxyService', () => {
 					'Authorization': `Bearer ${handle.nonce}.s`,
 					'Content-Type': 'application/json',
 				},
-				body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8, stream: true }),
+				body: JSON.stringify({ model: 'vscode-on-device/mai-code', messages: [], max_tokens: 8, stream: true }),
 			});
 			assert.strictEqual(res.status, 200);
 			assert.strictEqual(res.headers['content-type'], 'text/event-stream');
-			const types = res.events.map(e => e.type);
-			assert.deepStrictEqual(types, [
+			assert.deepStrictEqual(res.events.map(e => e.type), [
 				'message_start',
-				'content_block_start',
 				'content_block_delta',
-				'content_block_stop',
-				'message_delta',
+				'content_block_delta',
 				'message_stop',
 			]);
-			const start = res.events[0].data as { type: 'message_start'; message: { model: string } };
-			assert.strictEqual(start.message.model, 'claude-opus-4-6');
+			const start = res.events[0].data as { message: { model: string } };
+			assert.strictEqual(start.message.model, 'vscode-on-device/mai-code');
+			const deltas = res.events.filter(e => e.type === 'content_block_delta').map(e => e.data as { delta: { type: string } });
+			assert.deepStrictEqual(deltas.map(d => d.delta.type), ['text_delta', 'input_json_delta']);
 			assert.ok(!res.rawBody.includes('[DONE]'));
-		});
-
-		test('mid-stream CopilotApiError → SSE error frame, then end, no message_stop after', async () => {
-			const fake = new FakeCopilotApiService();
-			const events: Anthropic.MessageStreamEvent[] = [
-				{ type: 'message_start', message: makeMessage('claude-opus-4.6', '') },
-				{ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '', citations: [] } } as Anthropic.MessageStreamEvent,
-			];
-			const upstreamEnvelope: Anthropic.ErrorResponse = {
-				type: 'error',
-				error: { type: 'rate_limit_error', message: 'slow down' },
-				request_id: 'req_xyz',
-			};
-			fake.messagesResult = {
-				kind: 'stream',
-				events,
-				midStreamError: new CopilotApiError(COPILOT_API_ERROR_STATUS_STREAMING, upstreamEnvelope),
-			};
-			const service = store.add(createProxyService(fake));
-			const handle = store.add(await service.start(TOKEN));
-			const res = await fetchSse(`${handle.baseUrl}/v1/messages`, {
-				method: 'POST',
-				headers: {
-					'Authorization': `Bearer ${handle.nonce}.s`,
-					'Content-Type': 'application/json',
-				},
-				body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8, stream: true }),
-			});
-			assert.strictEqual(res.status, 200);
-			const lastEvent = res.events.at(-1);
-			assert.ok(lastEvent);
-			assert.strictEqual(lastEvent.type, 'error');
-			assertEnvelopeWithChatErrorMarker(lastEvent.data as Anthropic.ErrorResponse, upstreamEnvelope, 'failed');
-			const types = res.events.map(e => e.type);
-			assert.ok(!types.includes('message_stop'), 'no message_stop after error frame');
-		});
-
-		test('pre-stream CopilotApiError → JSON error response with original status', async () => {
-			const fake = new FakeCopilotApiService();
-			const envelope: Anthropic.ErrorResponse = {
-				type: 'error',
-				error: { type: 'authentication_error', message: 'token expired' },
-				request_id: 'req_pre',
-			};
-			fake.messagesResult = { kind: 'error', error: new CopilotApiError(401, envelope) };
-			const service = store.add(createProxyService(fake));
-			const handle = store.add(await service.start(TOKEN));
-			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
-				method: 'POST',
-				headers: {
-					'Authorization': `Bearer ${handle.nonce}.s`,
-					'Content-Type': 'application/json',
-				},
-				body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8, stream: true }),
-			});
-			assert.strictEqual(res.status, 401);
-			assertEnvelopeWithChatErrorMarker(res.parsed as Anthropic.ErrorResponse, envelope, 'agent_unauthorized');
-		});
-
-		test('pre-stream CopilotApiError with streaming sentinel coerces to 502 but preserves envelope', async () => {
-			// The 520 sentinel is meaningless as an HTTP status pre-
-			// header; the proxy must coerce to 502 while keeping the
-			// upstream envelope verbatim. See plan §1.5.
-			const fake = new FakeCopilotApiService();
-			const envelope: Anthropic.ErrorResponse = {
-				type: 'error',
-				error: { type: 'overloaded_error', message: 'capacity full' },
-				request_id: 'req_sentinel',
-			};
-			fake.messagesResult = { kind: 'error', error: new CopilotApiError(COPILOT_API_ERROR_STATUS_STREAMING, envelope) };
-			const service = store.add(createProxyService(fake));
-			const handle = store.add(await service.start(TOKEN));
-			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
-				method: 'POST',
-				headers: {
-					'Authorization': `Bearer ${handle.nonce}.s`,
-					'Content-Type': 'application/json',
-				},
-				body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8, stream: true }),
-			});
-			assert.strictEqual(res.status, 502);
-			assertEnvelopeWithChatErrorMarker(res.parsed as Anthropic.ErrorResponse, envelope, 'failed');
-		});
-
-		test('mid-stream non-CopilotApiError → synthesized SSE error frame', async () => {
-			const fake = new FakeCopilotApiService();
-			const events: Anthropic.MessageStreamEvent[] = [
-				{ type: 'message_start', message: makeMessage('claude-opus-4.6', '') },
-			];
-			fake.messagesResult = { kind: 'stream', events, midStreamError: new Error('socket hang up') };
-			const service = store.add(createProxyService(fake));
-			const handle = store.add(await service.start(TOKEN));
-			const res = await fetchSse(`${handle.baseUrl}/v1/messages`, {
-				method: 'POST',
-				headers: {
-					'Authorization': `Bearer ${handle.nonce}.s`,
-					'Content-Type': 'application/json',
-				},
-				body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8, stream: true }),
-			});
-			const lastEvent = res.events.at(-1);
-			assert.strictEqual(lastEvent?.type, 'error');
-			const env = lastEvent.data as Anthropic.ErrorResponse;
-			assert.strictEqual(env.error.type, 'api_error');
-			assert.strictEqual(env.error.message, 'socket hang up');
-		});
-
-		test('tool-use input_json_delta events pass through', async () => {
-			const fake = new FakeCopilotApiService();
-			const events: Anthropic.MessageStreamEvent[] = [
-				{ type: 'message_start', message: makeMessage('claude-opus-4.6', '') },
-				{ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_1', name: 'do_thing', input: {} } } as Anthropic.MessageStreamEvent,
-				{ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"a":' } } as Anthropic.MessageStreamEvent,
-				{ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '1}' } } as Anthropic.MessageStreamEvent,
-				{ type: 'content_block_stop', index: 0 },
-				{ type: 'message_stop' },
-			];
-			fake.messagesResult = { kind: 'stream', events };
-			const service = store.add(createProxyService(fake));
-			const handle = store.add(await service.start(TOKEN));
-			const res = await fetchSse(`${handle.baseUrl}/v1/messages`, {
-				method: 'POST',
-				headers: {
-					'Authorization': `Bearer ${handle.nonce}.s`,
-					'Content-Type': 'application/json',
-				},
-				body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8, stream: true }),
-			});
-			const deltas = res.events.filter(e => e.type === 'content_block_delta').map(e => e.data as { delta: { type: string; partial_json?: string } });
-			assert.deepStrictEqual(deltas.map(d => d.delta.type), ['input_json_delta', 'input_json_delta']);
-			assert.deepStrictEqual(deltas.map(d => d.delta.partial_json), ['{"a":', '1}']);
-		});
-
-		test('thinking_delta events pass through', async () => {
-			const fake = new FakeCopilotApiService();
-			const events: Anthropic.MessageStreamEvent[] = [
-				{ type: 'message_start', message: makeMessage('claude-opus-4.6', '') },
-				{ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } } as Anthropic.MessageStreamEvent,
-				{ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'hmm' } } as Anthropic.MessageStreamEvent,
-				{ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: ' ok' } } as Anthropic.MessageStreamEvent,
-				{ type: 'content_block_stop', index: 0 },
-				{ type: 'message_stop' },
-			];
-			fake.messagesResult = { kind: 'stream', events };
-			const service = store.add(createProxyService(fake));
-			const handle = store.add(await service.start(TOKEN));
-			const res = await fetchSse(`${handle.baseUrl}/v1/messages`, {
-				method: 'POST',
-				headers: {
-					'Authorization': `Bearer ${handle.nonce}.s`,
-					'Content-Type': 'application/json',
-				},
-				body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8, stream: true }),
-			});
-			const deltas = res.events.filter(e => e.type === 'content_block_delta').map(e => e.data as { delta: { type: string; thinking?: string } });
-			assert.deepStrictEqual(deltas.map(d => d.delta.type), ['thinking_delta', 'thinking_delta']);
-			assert.deepStrictEqual(deltas.map(d => d.delta.thinking), ['hmm', ' ok']);
-		});
-
-		test('socket.setNoDelay(true) is called on streaming responses', async () => {
-			const fake = new FakeCopilotApiService();
-			fake.messagesResult = { kind: 'stream', events: makeStreamEvents('claude-opus-4.6') };
-			const service = store.add(createProxyService(fake));
-			const handle = store.add(await service.start(TOKEN));
-
-			// Patch net.Socket.prototype.setNoDelay to track calls during
-			// this test only.
-			const original = net.Socket.prototype.setNoDelay;
-			const calls: boolean[] = [];
-			net.Socket.prototype.setNoDelay = function (this: net.Socket, enable?: boolean): net.Socket {
-				calls.push(enable !== false);
-				return original.call(this, enable as boolean);
-			};
-			store.add(toDisposable(() => { net.Socket.prototype.setNoDelay = original; }));
-			await fetchSse(`${handle.baseUrl}/v1/messages`, {
-				method: 'POST',
-				headers: {
-					'Authorization': `Bearer ${handle.nonce}.s`,
-					'Content-Type': 'application/json',
-				},
-				body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8, stream: true }),
-			});
-			assert.ok(calls.some(c => c === true), 'expected setNoDelay(true) to have been called at least once');
 		});
 	});
 
@@ -1323,40 +728,38 @@ suite('ClaudeProxyService', () => {
 			let signalSeen: AbortSignal | undefined;
 			let resolveAborted!: () => void;
 			const abortObserved = new Promise<void>(resolve => { resolveAborted = resolve; });
-			const wrapped: ICopilotApiService = {
+			const local: ILocalMessagesUpstream = {
 				_serviceBrand: undefined,
-				// Custom stream: yield message_start, then wait until the
-				// caller's AbortSignal fires (mimics a real long-running
-				// upstream stream waiting for tokens to arrive). The test
-				// client disconnects after receiving the first frame, and
-				// we assert that the abort propagated.
-				messages: ((_token: string, _body: Anthropic.MessageCreateParams, options?: ICopilotApiServiceRequestOptions) => {
-					signalSeen = options?.signal;
-					async function* gen(): AsyncGenerator<Anthropic.MessageStreamEvent> {
-						yield { type: 'message_start', message: makeMessage('claude-opus-4.6', '') };
-						await new Promise<void>((_resolve, reject) => {
-							const onAbort = () => {
-								resolveAborted();
-								const e = new Error('Aborted');
-								(e as { name: string }).name = 'AbortError';
-								reject(e);
-							};
-							if (options?.signal?.aborted) {
-								onAbort();
-								return;
-							}
-							options?.signal?.addEventListener('abort', onAbort);
-						});
-					}
-					return gen();
-				}) as ICopilotApiService['messages'],
-				countTokens: () => Promise.reject(new Error('not used')),
-				models: () => Promise.resolve([]),
-				responses: () => Promise.reject(new Error('not used')),
-				resolveRestrictedTelemetryContext: () => Promise.resolve({ restrictedTelemetryEnabled: false, trackingId: undefined, telemetryEndpoint: undefined }),
-				resolveApiEndpoint: () => Promise.resolve(undefined),
+				servesModel: () => true,
+				// Custom stream: emit one frame, then wait until the caller's
+				// AbortSignal fires (mimics a real long-running bridge stream
+				// waiting for tokens to arrive). The test client disconnects
+				// after receiving the first frame, and we assert that the
+				// abort propagated.
+				respondToMessages: (_body: string, signal: AbortSignal): Promise<ILocalUpstreamResponse> => {
+					signalSeen = signal;
+					const first = new TextEncoder().encode('event: message_start\ndata: {"type":"message_start"}\n\n');
+					return Promise.resolve({
+						status: 200,
+						headers: { 'content-type': 'text/event-stream' },
+						body: new ReadableStream<Uint8Array>({
+							start: controller => {
+								controller.enqueue(first);
+								const onAbort = () => {
+									resolveAborted();
+									controller.error(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+								};
+								if (signal.aborted) {
+									onAbort();
+									return;
+								}
+								signal.addEventListener('abort', onAbort);
+							},
+						}),
+					});
+				},
 			};
-			const service = store.add(new ClaudeProxyService(new NullLogService(), wrapped, new FakeLocalMessagesUpstream(), new FakeByokMessagesUpstream()));
+			const service = store.add(new ClaudeProxyService(new NullLogService(), local, new FakeByokMessagesUpstream()));
 			const handle = store.add(await service.start(TOKEN));
 
 			const u = new URL(`${handle.baseUrl}/v1/messages`);
@@ -1384,11 +787,11 @@ suite('ClaudeProxyService', () => {
 					res.on('close', () => resolve());
 				});
 				req.on('error', () => resolve());
-				req.write(JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8, stream: true }));
+				req.write(JSON.stringify({ model: 'vscode-on-device/mai-code', messages: [], max_tokens: 8, stream: true }));
 				req.end();
 			});
 			await clientFinished;
-			// Wait for the upstream generator to observe the abort.
+			// Wait for the upstream stream to observe the abort.
 			await Promise.race([
 				abortObserved,
 				new Promise<void>((_resolve, reject) => setTimeout(() => reject(new Error('upstream did not observe abort within 2s')), 2000)),
@@ -1398,32 +801,26 @@ suite('ClaudeProxyService', () => {
 			assert.ok(signalSeen.aborted, 'expected abort to fire on client disconnect');
 		});
 
-		test('dispose() with in-flight non-streaming aborts the upstream call', async () => {
-			const fake = new FakeCopilotApiService();
+		test('dispose() with an in-flight request aborts the upstream call', async () => {
 			let signalSeen: AbortSignal | undefined;
 			const upstreamCalled = new DeferredPromise<void>();
-			let releaseUpstream: () => void = () => { };
-			const upstream = new Promise<Anthropic.Message>((_resolve, reject) => {
-				releaseUpstream = () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
-			});
-			const wrapped: ICopilotApiService = {
+			const local: ILocalMessagesUpstream = {
 				_serviceBrand: undefined,
-				messages: ((token, body, options) => {
-					signalSeen = options?.signal;
+				servesModel: () => true,
+				respondToMessages: (_body: string, signal: AbortSignal): Promise<ILocalUpstreamResponse> => {
+					signalSeen = signal;
 					upstreamCalled.complete();
-					if (body.stream) {
-						return fake.messages(token, body as Anthropic.MessageCreateParamsStreaming, options);
-					}
-					options?.signal?.addEventListener('abort', () => releaseUpstream());
-					return upstream;
-				}) as ICopilotApiService['messages'],
-				countTokens: fake.countTokens.bind(fake),
-				models: fake.models.bind(fake),
-				responses: fake.responses.bind(fake),
-				resolveRestrictedTelemetryContext: fake.resolveRestrictedTelemetryContext.bind(fake),
-				resolveApiEndpoint: fake.resolveApiEndpoint.bind(fake),
+					return new Promise<ILocalUpstreamResponse>((_resolve, reject) => {
+						const onAbort = () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+						if (signal.aborted) {
+							onAbort();
+							return;
+						}
+						signal.addEventListener('abort', onAbort);
+					});
+				},
 			};
-			const service = new ClaudeProxyService(new NullLogService(), wrapped, new FakeLocalMessagesUpstream(), new FakeByokMessagesUpstream());
+			const service = new ClaudeProxyService(new NullLogService(), local, new FakeByokMessagesUpstream());
 			const handle = await service.start(TOKEN);
 
 			const inflight = fetchJson(`${handle.baseUrl}/v1/messages`, {
@@ -1432,7 +829,7 @@ suite('ClaudeProxyService', () => {
 					'Authorization': `Bearer ${handle.nonce}.s`,
 					'Content-Type': 'application/json',
 				},
-				body: JSON.stringify({ model: 'claude-opus-4-6', messages: [], max_tokens: 8 }),
+				body: JSON.stringify({ model: 'vscode-on-device/mai-code', messages: [], max_tokens: 8 }),
 			}).catch(err => ({ aborted: true, err: err as Error }));
 
 			// Wait until upstream has been called.

@@ -40,7 +40,6 @@ import { createAgentServiceComposition, type IAgentServiceComposition } from '..
 import { activateAgentHostContributions } from '../../node/agentHostContributions.js';
 import { createAgentServiceFoundation } from '../../node/agentServiceFoundation.js';
 import { registerAgentHostCoreServices } from '../../node/agentHostServices.js';
-import { ICopilotApiService } from '../../node/shared/copilotApiService.js';
 import { AgentHostClientConnectionService, IAgentHostClientConnectionService } from '../../node/agentHostClientConnectionService.js';
 import { AgentHostSystemWakeService, IAgentHostSystemWakeService } from '../../node/agentHostSystemWakeService.js';
 import { AgentHostMacAccessibilityTrustService, IAgentHostMacAccessibilityTrustService } from '../../node/agentHostMacAccessibilityTrustService.js';
@@ -245,7 +244,6 @@ export function createTestAgentService(
 	rootConfigResource?: URI,
 	telemetryService: ITelemetryService = NullTelemetryService,
 	fileMonitorService?: IAgentHostFileMonitorService,
-	copilotApiService?: ICopilotApiService,
 	fetchFn: typeof globalThis.fetch = globalThis.fetch,
 	providerConfigurations: readonly IAgentCustomizationSettingsRegistration[] = [],
 	hostLaunchKind = AgentHostLaunchKind.Unknown,
@@ -277,7 +275,6 @@ export function createTestAgentService(
 	);
 	const options = {
 		rootConfigResource,
-		copilotApiService,
 		providerConfigurations,
 		hostLaunchKind,
 		storageResource,
@@ -303,7 +300,6 @@ export function createTestAgentService(
 		orchestratorDatabase,
 		fetchFn,
 		gitHubServiceOptions: foundation.gitHubServiceOptions,
-		copilotApiService,
 		hostLaunchKind,
 	});
 	services.set(IAgentHostFileMonitorService, effectiveFileMonitorService);

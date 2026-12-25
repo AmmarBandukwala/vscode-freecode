@@ -11,8 +11,8 @@ import { URI } from '../../../base/common/uri.js';
 import { createDecorator } from '../../instantiation/common/instantiation.js';
 import { ILogService } from '../../log/common/log.js';
 import { ITelemetryService } from '../../telemetry/common/telemetry.js';
-import { AgentModelSourceUnavailableError, AgentSession, COPILOT_CLI_AGENT_PROVIDER_ID, type IAgent, type IAgentCompletionRequest, type IAgentModelInfo } from '../common/agent.js';
-import { getByokLmAgentModelId, getByokLmSelectionModelId, IByokLmChatRequest, IByokLmChatResult, IByokLmModelInfo, isByokLmAgentModelId, resolveByokLmEnablement } from '../common/agentHostByokLm.js';
+import { AgentModelSourceUnavailableError, AgentSession, type IAgent, type IAgentCompletionRequest, type IAgentModelInfo } from '../common/agent.js';
+import { getByokLmAgentModelId, getByokLmSelectionModelId, IByokLmChatRequest, IByokLmChatResult, IByokLmModelInfo, resolveByokLmEnablement } from '../common/agentHostByokLm.js';
 import { AgentHostByokModelsEnabledConfigKey, AgentHostByokUtilityModelDefault, AgentHostByokUtilityModelDefaultConfigKey, AgentHostUtilitySmallModelConfigKey, platformRootSchema } from '../common/agentHostSchema.js';
 import { readAgentModelByokIdentifier } from '../common/agentModelByokMeta.js';
 import { parseByokModelSourceId } from '../common/byokModelSource.js';
@@ -26,7 +26,6 @@ import { IAgentHostAuthenticationService } from './agentHostAuthenticationServic
 import { IAgentHostProviderService } from './agentHostProviderService.js';
 import { AgentHostStateManager, IAgentHostStateManager } from './agentHostStateManager.js';
 import { IByokLmBridgeRegistry } from './byokLmBridgeRegistry.js';
-import { isModelSourceModelId } from './copilot/copilotModelSources.js';
 import { getUtilityModelCallFailureOutcome, reportUtilityModelCall, type IAgentHostUtilityModelCallReport, type IAgentHostUtilityModelCallTelemetryContext } from './shared/utilityModelCallTelemetry.js';
 import { IAgentHostChatOwnershipService } from './agentHostChatOwnershipService.js';
 
@@ -249,7 +248,7 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 	 * `byokUtilityModelDefault` applies.
 	 */
 	private _resolveModelSourceRoute(mainAgent: IMainAgentModel | undefined): UtilityModelRoute | undefined {
-		if (!mainAgent || !isModelSourceSelection(mainAgent.agent, mainAgent.selection, mainAgent.model)) {
+		if (!mainAgent || !isModelSourceSelection(mainAgent.model)) {
 			return undefined;
 		}
 		switch (this._byokUtilityModelDefault()) {
@@ -362,17 +361,12 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 		if (!mainAgent) {
 			return undefined;
 		}
-		const { agent, selection, model } = mainAgent;
+		const { model } = mainAgent;
 		// A registered model source's model carries the identifier of its bridged copy, but the agent calls it directly.
-		if (isModelSourceSelection(agent, selection, model)) {
+		if (isModelSourceSelection(model)) {
 			return undefined;
 		}
-		if (model) {
-			return readAgentModelByokIdentifier(model) !== undefined ? model.id : undefined;
-		}
-		// The Copilot agent drops BYOK models from its catalog while no renderer
-		// serves them, but the chat keeps its selection; recognize it by its id.
-		return agent.id === COPILOT_CLI_AGENT_PROVIDER_ID && isByokLmAgentModelId(selection.id) ? selection.id : undefined;
+		return model && readAgentModelByokIdentifier(model) !== undefined ? model.id : undefined;
 	}
 
 	/** The chat's selected main agent model, and its catalog entry when the agent lists it. */
@@ -501,12 +495,9 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 	}
 }
 
-/**
- * Whether a chat's main agent model comes from a registered model source. The Copilot agent withdraws a removed or
- * draining source's models from its catalog, but the chat keeps its selection; recognize it by its id.
- */
-function isModelSourceSelection(agent: IAgent, selection: ModelSelection, model: IAgentModelInfo | undefined): boolean {
-	return model ? model.modelSourceId !== undefined : agent.id === COPILOT_CLI_AGENT_PROVIDER_ID && isModelSourceModelId(selection.id);
+/** Whether a chat's main agent model comes from a registered model source. */
+function isModelSourceSelection(model: IAgentModelInfo | undefined): boolean {
+	return model?.modelSourceId !== undefined;
 }
 
 /** How the bridge addresses the window language model `identifier`, `<vendor>/[<group>/]<id>`. */

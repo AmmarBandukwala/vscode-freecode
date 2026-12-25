@@ -18,15 +18,14 @@ import { readChatSandboxState, readChatSandboxStates, readSessionSandboxState, w
 import { omitTransientSessionConfigValues, SessionConfigKey } from '../../common/sessionConfigKeys.js';
 import { buildChatUri, buildDefaultChatUri, buildSubagentSessionUri, ChatOriginKind, SessionStatus, ToolCallStatus } from '../../common/state/sessionState.js';
 import { ActionType } from '../../common/state/sessionActions.js';
+import { ConfirmationOptionKind } from '../../common/state/protocol/state.js';
 import { chatToolCallStart, chatTurnStarted } from '../common/chatActionBuilders.js';
 import { AgentConfigurationService } from '../../node/agentConfigurationService.js';
 import { AgentHostStateManager, creationTimeChatStorageResource } from '../../node/agentHostStateManager.js';
-import { getCopilotBrowserSandboxNetworkRestrictions, projectCopilotSandboxPolicy } from '../../node/copilot/copilotSandboxPolicy.js';
-import { buildSandboxConfigForSdk } from '../../node/copilot/sandboxConfigForSdk.js';
+import { buildSandboxConfigForSdk, projectManagedSandboxPolicy } from './sandboxConfigForSdkFixture.js';
 import { getSessionSandboxConfig, getSessionSandboxOverrides } from '../../node/sessionSandbox.js';
 import { getEffectiveChatConfig } from '../../common/sessionConfigProperties.js';
 import { SessionPermissionManager } from '../../node/sessionPermissions.js';
-import { getSandboxPathGrantConfirmation } from '../../node/copilot/copilotToolDisplay.js';
 import { createSessionDataService } from '../common/sessionTestHelpers.js';
 import { createTestChatOwnershipService } from './chatOwnershipTestUtils.js';
 
@@ -43,7 +42,7 @@ suite('Session sandbox configuration', () => {
 						...(local !== undefined ? { [AgentHostSandboxKey.AddCurrentWorkingDirectory]: local } : {}),
 					}
 				});
-				configuration.setSessionSandboxPolicy(owner, projectCopilotSandboxPolicy({
+				configuration.setSessionSandboxPolicy(owner, projectManagedSandboxPolicy({
 					source: 'server', serverManaged: true, deviceManaged: false,
 					failClosed: false, bypassPermissionsDisabled: false, managedKeys: ['sandbox'],
 					settings: { sandbox: { enabled: true, ...(managed !== undefined ? { addCurrentWorkingDirectory: managed } : {}) } },
@@ -374,7 +373,7 @@ suite('Session sandbox configuration', () => {
 			source: 'server' as const, serverManaged: true, deviceManaged: false,
 			failClosed: false, bypassPermissionsDisabled: false, managedKeys: ['sandbox'],
 		};
-		configuration.setSessionSandboxPolicy(owner, projectCopilotSandboxPolicy({
+		configuration.setSessionSandboxPolicy(owner, projectManagedSandboxPolicy({
 			...snapshot,
 			settings: {
 				sandbox: {
@@ -392,7 +391,7 @@ suite('Session sandbox configuration', () => {
 			},
 		}, owner, new NullLogService()));
 		const serialized = readSessionSandboxPolicy(JSON.parse(JSON.stringify(manager.getSessionState(owner))));
-		configuration.setSessionSandboxPolicy(owner, projectCopilotSandboxPolicy({
+		configuration.setSessionSandboxPolicy(owner, projectManagedSandboxPolicy({
 			...snapshot, settings: { sandbox: { enabled: true } },
 		}, owner, new NullLogService()));
 		assert.deepStrictEqual({
@@ -409,43 +408,6 @@ suite('Session sandbox configuration', () => {
 			},
 			cleared: { enabled: true },
 		});
-	});
-
-	test('malformed resolved host lists are logged and rejected', () => {
-		const errors: string[] = [];
-		const logService = new class extends NullLogService {
-			override error(message: string): void { errors.push(message); }
-		}();
-		for (const key of ['allowedHosts', 'blockedHosts']) {
-			assert.throws(() => projectCopilotSandboxPolicy({
-				source: 'server', serverManaged: true, deviceManaged: false,
-				failClosed: false, bypassPermissionsDisabled: false, managedKeys: ['sandbox'],
-				settings: { sandbox: { userPolicy: { network: { [key]: ['example.com', 1] } } } },
-			}, 'test-session', logService), /must be a string array/);
-		}
-		assert.deepStrictEqual(errors, [
-			'[Copilot:test-session] Invalid resolved sandbox network policy: allowedHosts must be a string array',
-			'[Copilot:test-session] Invalid resolved sandbox network policy: blockedHosts must be a string array',
-		]);
-	});
-
-	test('malformed resolved filesystem lists are logged and rejected', () => {
-		const errors: string[] = [];
-		const logService = new class extends NullLogService {
-			override error(message: string): void { errors.push(message); }
-		}();
-		for (const key of ['readwritePaths', 'readonlyPaths', 'deniedPaths']) {
-			assert.throws(() => projectCopilotSandboxPolicy({
-				source: 'server', serverManaged: true, deviceManaged: false,
-				failClosed: false, bypassPermissionsDisabled: false, managedKeys: ['sandbox'],
-				settings: { sandbox: { userPolicy: { filesystem: { [key]: ['/valid', 1] } } } },
-			}, 'test-session', logService), /must be a string array/);
-		}
-		assert.deepStrictEqual(errors, [
-			'[Copilot:test-session] Invalid resolved sandbox filesystem policy: readwritePaths must be a string array',
-			'[Copilot:test-session] Invalid resolved sandbox filesystem policy: readonlyPaths must be a string array',
-			'[Copilot:test-session] Invalid resolved sandbox filesystem policy: deniedPaths must be a string array',
-		]);
 	});
 
 	test('resolves managed filesystem paths for SDK updates across owners, peers and subagents', () => {
@@ -495,7 +457,7 @@ suite('Session sandbox configuration', () => {
 		});
 	});
 
-	test('resolves managed host lists for SDK updates and browser tools across owners, peers and subagents', () => {
+	test('resolves managed host lists for SDK updates across owners, peers and subagents', () => {
 		const { manager, configuration, create } = setupSession();
 		const owner = create('host-rules');
 		const peer = buildChatUri(owner, 'peer');
@@ -514,7 +476,6 @@ suite('Session sandbox configuration', () => {
 		});
 		const read = () => sessions.map(session => ({
 			sdk: buildSandboxConfigForSdk('linux', getSessionSandboxConfig(configuration, { session: session, chat: buildDefaultChatUri(session) }))?.userPolicy?.network,
-			browser: getCopilotBrowserSandboxNetworkRestrictions(configuration, { session: session, chat: buildDefaultChatUri(session) }, 'list_browser_pages'),
 		}));
 		const resolved = read();
 		configuration.setSessionSandboxPolicy(owner, { enabled: true });
@@ -529,22 +490,12 @@ suite('Session sandbox configuration', () => {
 					allowedHosts: ['example.com', 'api.example.com'],
 					blockedHosts: ['local.blocked', 'malicious.com', 'phishing.com'],
 				},
-				browser: {
-					sandboxEnabled: true, allowNetwork: true,
-					allowedDomains: ['example.com', 'api.example.com'],
-					deniedDomains: ['local.blocked', 'malicious.com', 'phishing.com'],
-				},
 			})),
 			removed: sessions.map(() => ({
 				sdk: {
 					allowOutbound: true, allowLocalNetwork: true,
 					allowedHosts: ['*.example.com'],
 					blockedHosts: ['local.blocked', 'malicious.com'],
-				},
-				browser: {
-					sandboxEnabled: true, allowNetwork: true,
-					allowedDomains: ['*.example.com'],
-					deniedDomains: ['local.blocked', 'malicious.com'],
 				},
 			})),
 			stored: local,
@@ -758,41 +709,6 @@ suite('Session sandbox configuration', () => {
 		]);
 	});
 
-	test('browser client tool network restrictions use session selection and managed outbound policy', () => {
-		const { configuration, create } = setupSession();
-		const enabled = create('network-enabled', { sandboxEnabled: 'on' });
-		const disabled = create('network-disabled', { sandboxEnabled: 'off' });
-		const managed = create('network-managed');
-		const bypassed = create('network-bypassed', { sandboxEnabled: 'off' });
-		const failClosed = create('network-fail-closed');
-		configuration.updateRootConfig({ sandbox: { enabled: 'off', allowNetwork: true, allowedNetworkDomains: ['example.com'], deniedNetworkDomains: ['private.example.com'] } });
-		configuration.setSessionSandboxPolicy(managed, { enabled: true, allowOutbound: false });
-		configuration.setSessionSandboxPolicy(bypassed, { enabled: true, allowBypass: true });
-		configuration.setChatSandboxEnabled({ session: bypassed, chat: buildDefaultChatUri(bypassed) }, false);
-		configuration.updateSessionConfig(bypassed, { sandboxEnabled: 'off' });
-		configuration.setSessionSandboxPolicy(failClosed, { enabled: true, allowBypass: false, failClosed: true });
-		assert.deepStrictEqual([enabled, disabled, managed, bypassed, failClosed].map(session => getCopilotBrowserSandboxNetworkRestrictions(configuration, { session: session, chat: buildDefaultChatUri(session) }, 'openBrowserPage')), [
-			{ sandboxEnabled: true, allowNetwork: true, allowedDomains: ['example.com'], deniedDomains: ['private.example.com'] },
-			{ sandboxEnabled: false, allowNetwork: true, allowedDomains: ['example.com'], deniedDomains: ['private.example.com'] },
-			{ sandboxEnabled: true, allowNetwork: false, allowedDomains: ['example.com'], deniedDomains: ['private.example.com'] },
-			{ sandboxEnabled: false, allowNetwork: true, allowedDomains: ['example.com'], deniedDomains: ['private.example.com'] },
-			{ sandboxEnabled: true, allowNetwork: true, allowedDomains: ['example.com'], deniedDomains: ['private.example.com'] },
-		]);
-	});
-
-	test('Copilot network metadata is limited to integrated-browser client tools', () => {
-		const { configuration, create } = setupSession();
-		const session = create('browser-only', { sandboxEnabled: 'on' });
-		const names = ['openBrowserPage', 'readPage', 'screenshotPage', 'navigatePage', 'clickElement', 'typeInPage',
-			'hoverElement', 'dragElement', 'handleDialog', 'runPlaywrightCode', 'list_browser_pages', 'fetchWebPage', 'run_in_terminal', 'read_file'];
-		assert.deepStrictEqual(names.map(name => [name, getCopilotBrowserSandboxNetworkRestrictions(configuration, { session: session, chat: buildDefaultChatUri(session) }, name) !== undefined]), [
-			['openBrowserPage', true], ['readPage', true], ['screenshotPage', true], ['navigatePage', true],
-			['clickElement', true], ['typeInPage', true], ['hoverElement', true], ['dragElement', true],
-			['handleDialog', true], ['runPlaywrightCode', true], ['list_browser_pages', true],
-			['fetchWebPage', false], ['run_in_terminal', false], ['read_file', false],
-		]);
-	});
-
 	test('forwarded sandbox defaults remain overridable without a runtime managed requirement', () => {
 		const { manager, configuration, create } = setupSession();
 		const owner = create('legacy-default', { sandboxEnabled: 'off' });
@@ -977,7 +893,7 @@ suite('Session sandbox configuration', () => {
 			failClosed: false, bypassPermissionsDisabled: false, managedKeys: ['sandbox'],
 		};
 		const apply = (allowOutbound: boolean | undefined) => {
-			const policy = projectCopilotSandboxPolicy({
+			const policy = projectManagedSandboxPolicy({
 				...snapshot,
 				settings: { sandbox: { enabled: true, allowBypass: true, userPolicy: { network: allowOutbound === undefined ? {} : { allowOutbound } } } },
 			}, owner, new NullLogService());
@@ -1022,7 +938,7 @@ suite('Session sandbox configuration', () => {
 			const { manager, configuration, create } = setupSession();
 			const owner = create('credentials');
 			const apply = (value: boolean | string | undefined) => {
-				configuration.setSessionSandboxPolicy(owner, projectCopilotSandboxPolicy({
+				configuration.setSessionSandboxPolicy(owner, projectManagedSandboxPolicy({
 					source: 'server', serverManaged: true, deviceManaged: false,
 					failClosed: false, bypassPermissionsDisabled: false, managedKeys: ['sandbox'],
 					settings: { sandbox: { enabled: true, allowBypass: false, auth: value === undefined ? {} : { [field]: value } } },
@@ -1071,7 +987,7 @@ suite('Session sandbox configuration', () => {
 			const { manager, configuration, create } = setupSession();
 			const owner = create('servers');
 			const apply = (value: boolean | string | undefined) => {
-				configuration.setSessionSandboxPolicy(owner, projectCopilotSandboxPolicy({
+				configuration.setSessionSandboxPolicy(owner, projectManagedSandboxPolicy({
 					source: 'server', serverManaged: true, deviceManaged: false,
 					failClosed: false, bypassPermissionsDisabled: false, managedKeys: ['sandbox'],
 					settings: { sandbox: { enabled: true, allowBypass: false, ...(value !== undefined ? key === AgentHostSandboxKey.AllowLocalNetwork ? { userPolicy: { network: { [key]: value } } } : { [key]: value } : {}) } },
@@ -1566,12 +1482,12 @@ suite('Session sandbox configuration', () => {
 			failClosed: false, bypassPermissionsDisabled: false, managedKeys: ['sandbox'],
 		};
 		const policies = [
-			projectCopilotSandboxPolicy({ ...snapshot, settings: { sandbox: { enabled: true, allowBypass: false } } }, 'test-session', logService),
-			projectCopilotSandboxPolicy({ ...snapshot, settings: { sandbox: { enabled: true, allowBypass: true } } }, 'test-session', logService),
-			projectCopilotSandboxPolicy({ ...snapshot, sandboxEnabledByUndeterminedPolicy: true }, 'test-session', logService),
-			projectCopilotSandboxPolicy({ ...snapshot, failClosed: true }, 'test-session', logService),
-			projectCopilotSandboxPolicy({ ...snapshot, failClosed: true, sandboxEnabledByUndeterminedPolicy: true }, 'test-session', logService),
-			projectCopilotSandboxPolicy(snapshot, 'test-session', logService),
+			projectManagedSandboxPolicy({ ...snapshot, settings: { sandbox: { enabled: true, allowBypass: false } } }, 'test-session', logService),
+			projectManagedSandboxPolicy({ ...snapshot, settings: { sandbox: { enabled: true, allowBypass: true } } }, 'test-session', logService),
+			projectManagedSandboxPolicy({ ...snapshot, sandboxEnabledByUndeterminedPolicy: true }, 'test-session', logService),
+			projectManagedSandboxPolicy({ ...snapshot, failClosed: true }, 'test-session', logService),
+			projectManagedSandboxPolicy({ ...snapshot, failClosed: true, sandboxEnabledByUndeterminedPolicy: true }, 'test-session', logService),
+			projectManagedSandboxPolicy(snapshot, 'test-session', logService),
 		];
 		assert.deepStrictEqual({ policies, warnings }, {
 			policies: [
@@ -1580,9 +1496,9 @@ suite('Session sandbox configuration', () => {
 				{ enabled: true, allowBypass: false, failClosed: true }, { enabled: false, allowBypass: undefined },
 			],
 			warnings: [
-				'[Copilot:test-session] Sandbox policy fail-closed: source=server, failClosed=false, sandboxEnabledByUndeterminedPolicy=true; forcing enabled=true, allowBypass=false',
-				'[Copilot:test-session] Sandbox policy fail-closed: source=server, failClosed=true, sandboxEnabledByUndeterminedPolicy=false; forcing enabled=true, allowBypass=false',
-				'[Copilot:test-session] Sandbox policy fail-closed: source=server, failClosed=true, sandboxEnabledByUndeterminedPolicy=true; forcing enabled=true, allowBypass=false',
+				'[Test:test-session] Sandbox policy fail-closed: source=server, failClosed=false, sandboxEnabledByUndeterminedPolicy=true; forcing enabled=true, allowBypass=false',
+				'[Test:test-session] Sandbox policy fail-closed: source=server, failClosed=true, sandboxEnabledByUndeterminedPolicy=false; forcing enabled=true, allowBypass=false',
+				'[Test:test-session] Sandbox policy fail-closed: source=server, failClosed=true, sandboxEnabledByUndeterminedPolicy=true; forcing enabled=true, allowBypass=false',
 			],
 		});
 	});
@@ -1661,7 +1577,14 @@ suite('Session sandbox configuration', () => {
 			state: {
 				status: ToolCallStatus.PendingConfirmation, toolCallId: 'tool', toolName: 'read', displayName: 'Read',
 				_meta: { 'vscode.sandboxPathGrant': grant },
-				...getSandboxPathGrantConfirmation(grant, undefined, true),
+				confirmationTitle: 'Allow sandbox path access and retry?',
+				invocationMessage: 'Allow read access to `/outside` and retry inside the sandbox.',
+				options: [
+					{ id: 'save-session-sandbox-path', label: 'Allow for This Session', kind: ConfirmationOptionKind.Approve, group: 1 },
+					{ id: 'save-workspace-sandbox-path', label: 'Allow for This Workspace', kind: ConfirmationOptionKind.Approve, group: 1 },
+					{ id: 'save-sandbox-path', label: 'Allow for This User', kind: ConfirmationOptionKind.Approve, group: 1 },
+					{ id: 'skip', label: 'Skip', kind: ConfirmationOptionKind.Deny, group: 2 },
+				],
 			},
 		}, owner, 'turn').options?.map(option => option.id));
 		assert.deepStrictEqual(options, [['save-session-sandbox-path', 'save-workspace-sandbox-path', 'save-sandbox-path', 'skip'], ['allow-once', 'skip']]);

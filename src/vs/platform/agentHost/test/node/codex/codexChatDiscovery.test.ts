@@ -45,7 +45,6 @@ import { ICodexAppServerClient, ClientRequestMethod, ClientRequestParams } from 
 import { ICodexProxyHandle, ICodexProxyService } from '../../../node/codex/codexProxyService.js';
 import { Thread } from '../../../node/codex/protocol/generated/v2/Thread.js';
 import type { Turn as CodexTurn } from '../../../node/codex/protocol/generated/v2/Turn.js';
-import { ICopilotApiService } from '../../../node/shared/copilotApiService.js';
 import { IAgentHostWorktreeIsolation, NullAgentHostWorktreeIsolation } from '../../../node/shared/worktreeIsolation.js';
 import { createSessionDataService, TestSessionDatabase } from '../../common/sessionTestHelpers.js';
 import { createTestAgentHostProxyResolver } from '../agentServiceTestUtils.js';
@@ -178,7 +177,6 @@ function createHarness(store: DisposableStore, sessionData = createSessionDataSe
 	instantiation.stub(IAgentConfigurationService, config);
 	instantiation.stub(ISessionDataService, sessionData);
 	instantiation.stub(IAgentHostFileEditCoordinator, store.add(new AgentHostFileEditCoordinator()));
-	instantiation.stub(ICopilotApiService, { models: async () => [] });
 	instantiation.stub(ICodexProxyService, {});
 	instantiation.stub(IAgentHostCheckpointService, NULL_CHECKPOINT_SERVICE);
 	instantiation.stub(IAgentSdkDownloader, downloader);

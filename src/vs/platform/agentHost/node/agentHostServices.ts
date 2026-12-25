@@ -32,8 +32,6 @@ import { ISessionSandboxPathService, SessionSandboxPathService } from './session
 import { IWorkspaceSandboxPathService, WorkspaceSandboxPathService } from './workspaceSandboxPathService.js';
 import { IAgentHostReviewService } from '../common/agentHostReviewService.js';
 import { IAgentHostSubscriptionService } from '../common/agentHostSubscriptionService.js';
-import { CopilotApiService, ICopilotApiService } from './shared/copilotApiService.js';
-import { CopilotAccountService, ICopilotAccountService } from './copilot/copilotAccountService.js';
 import { AgentHostUtilityModelService, IAgentHostUtilityModelService } from './agentHostUtilityModelService.js';
 import { AgentHostFileMonitorService, IAgentHostFileMonitorService } from './agentHostFileMonitorService.js';
 import { AgentHostGitService } from './agentHostGitService.js';
@@ -102,7 +100,6 @@ export interface IAgentHostCoreServiceInputs {
 	readonly orchestratorDatabase?: IAgentHostDatabase;
 	readonly fetchFn: typeof globalThis.fetch;
 	readonly gitHubServiceOptions: Omit<GitHubServiceOptions, 'credentialProvider'>;
-	readonly copilotApiService?: ICopilotApiService;
 	readonly hostLaunchKind?: AgentHostLaunchKind;
 	readonly startupMarks?: AgentHostStartupMarks;
 }
@@ -124,7 +121,6 @@ export function registerAgentHostCoreServices(services: ServiceCollection, input
 	services.set(IEditArcReporterService, new SyncDescriptor(EditArcReporterService, [undefined]));
 	services.set(IAgentHostStorageService, new SyncDescriptor(AgentHostStorageService, [inputs.storageResource]));
 	services.set(IAgentHostGitHubService, new SyncDescriptor(AgentHostGitHubService, [inputs.gitHubServiceOptions]));
-	services.set(ICopilotApiService, inputs.copilotApiService ?? new SyncDescriptor(CopilotApiService, [inputs.fetchFn]));
 	services.set(IAgentHostCustomizationEnablementService, new SyncDescriptor(AgentHostCustomizationEnablementService));
 	services.set(IAgentHostSessionStateStore, new SyncDescriptor(AgentHostSessionStateStore, [SESSION_STATE_MIRROR_FLUSH_DELAY]));
 	services.set(ISessionSandboxPathService, new SyncDescriptor(SessionSandboxPathService));
@@ -155,6 +151,9 @@ export function registerAgentHostCoreServices(services: ServiceCollection, input
 	services.set(IAgentHostToolCallTracker, new SyncDescriptor(AgentHostToolCallTracker));
 	services.set(IAgentHostProviderService, new SyncDescriptor(AgentHostProviderService));
 	services.set(IAgentHostChatInputService, new SyncDescriptor(AgentHostChatInputService));
+	// Core-only hosts have no renderer BYOK bridge, so BYOK utility routing stays off; the
+	// host registration below replaces this with the real bridge state for full hosts.
+	services.set(IAgentHostUtilityModelService, new SyncDescriptor(AgentHostUtilityModelService, [false]));
 	services.set(IAgentBranchNameGenerator, new SyncDescriptor(AgentBranchNameGenerator));
 	services.set(IAgentHostPullRequestResolver, new SyncDescriptor(AgentHostPullRequestResolver));
 	services.set(IAgentHostWorktreeIsolation, new SyncDescriptor(WorktreeIsolation));
@@ -172,7 +171,6 @@ export interface IAgentHostHostServiceInputs {
 
 export function registerAgentHostHostServices(services: ServiceCollection, inputs: IAgentHostHostServiceInputs): void {
 	services.set(ICopilotHomeService, new SyncDescriptor(CopilotHomeService));
-	services.set(ICopilotAccountService, new SyncDescriptor(CopilotAccountService));
 	services.set(IDevContainerAgentHostMainService, new SyncDescriptor(RemoteDevContainerAgentHostService));
 	services.set(IAgentHostClientForwardingService, new SyncDescriptor(AgentHostClientForwardingService, [undefined, undefined]));
 	services.set(ISandboxHelperService, new SyncDescriptor(SandboxHelperService));
@@ -181,7 +179,7 @@ export function registerAgentHostHostServices(services: ServiceCollection, input
 	services.set(IAgentSdkDownloader, new SyncDescriptor(AgentSdkDownloader));
 	services.set(IClaudeAgentSdkService, new SyncDescriptor(ClaudeAgentSdkService));
 	services.set(IClaudeProxyService, new SyncDescriptor(ClaudeProxyService));
-	services.set(ICodexProxyService, new SyncDescriptor(CodexProxyService, [undefined]));
+	services.set(ICodexProxyService, new SyncDescriptor(CodexProxyService));
 	services.set(IAgentHostOTelService, new SyncDescriptor(AgentHostOTelService, [{ fetchFn: inputs.fetchFn }]));
 	services.set(IAgentHostUtilityModelService, new SyncDescriptor(AgentHostUtilityModelService, [inputs.byok.kind === 'renderer']));
 	services.set(

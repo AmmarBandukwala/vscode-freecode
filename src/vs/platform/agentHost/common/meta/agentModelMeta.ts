@@ -6,7 +6,7 @@
 import type { SessionModelInfo } from '../state/protocol/state.js';
 import type { IAgentModelInfo } from '../agent.js';
 import { hasAgentMetadata } from './metadata.js';
-import { readCopilotModelCategory } from './copilotd/copilotdMetadataReader.js';
+import { readCopilotModelCategory } from './host/hostMetadataReader.js';
 import { readAgentModelPricingMeta as readVSCodeModelPricing, type IAgentModelPricingMeta } from './vscode/agentModelPricing.js';
 
 export { createAgentModelPricingMeta, createPricingMetaFromBilling, hasLongContextSurcharge, normalizeCAPIBilling } from './vscode/agentModelPricing.js';

@@ -24,7 +24,7 @@ import { AgentHostStateManager, IAgentHostStateManager } from '../../../../node/
 import { AgentHostTelemetryReporter, IAgentHostTelemetryReporter, type AgentHostMessageOriginTelemetryKind, type AgentHostTurnResult, type IAgentHostEventTelemetry, type IAgentHostSessionSummaryClassification, type IAgentHostSessionSummaryEvent } from '../../../../node/agentHostTelemetryReporter.js';
 import { AgentHostTurnTracker, IAgentHostTurnTracker, TURN_HANG_THRESHOLD_MS } from '../../../../node/agentHostTurnTracker.js';
 import { SESSION_SUMMARY_IDLE_TIMEOUT_MS, SessionSummaryTelemetryContribution } from '../../../../node/chatContributions/sessionSummaryTelemetry/sessionSummaryTelemetryContribution.js';
-import { buildChatErrorInfoFromCopilotSdkFields } from '../../../../node/copilot/copilotSdkChatError.js';
+import { toChatErrorMeta } from '../../../../node/shared/proxyChatError.js';
 import { chatTurnComplete } from '../../../common/chatActionBuilders.js';
 import { CapturingTelemetryService } from '../../../common/capturingTelemetryService.js';
 import { MockAgent } from '../../mockAgent.js';
@@ -146,7 +146,7 @@ suite('SessionSummaryTelemetryContribution', () => {
 		await timeout(400);
 		complete(failed, { result: 'error' });
 		// A rate limit reached by a provider request, classified only by its forwarded HTTP status.
-		complete(start(), { result: 'error', error: buildChatErrorInfoFromCopilotSdkFields({ errorType: 'query', message: 'Too many requests', statusCode: 429 }) });
+		complete(start(), { result: 'error', error: { errorType: 'query', message: 'Too many requests', _meta: toChatErrorMeta({ fetchError: { type: 'rateLimited', reason: 'Too many requests', requestId: '' } }) } });
 		contributions.willShutdown();
 
 		const turns = events('agentHost.turnCompleted');

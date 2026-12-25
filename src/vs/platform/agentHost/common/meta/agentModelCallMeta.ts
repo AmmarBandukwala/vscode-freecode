@@ -5,7 +5,7 @@
 
 import type { UsageInfo } from '../state/protocol/common/state.js';
 import { hasAgentMetadata } from './metadata.js';
-import { readCopilotUsageDetail } from './copilotd/copilotdMetadataReader.js';
+import { readCopilotUsageDetail } from './host/hostMetadataReader.js';
 import { agentModelCallMetaKey, readAgentModelCallDiagnostics } from './vscode/agentModelCallMeta.js';
 
 export { agentModelCallMetaKey, readAgentModelCallDiagnostics } from './vscode/agentModelCallMeta.js';

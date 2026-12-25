@@ -3,13 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type Anthropic from '@anthropic-ai/sdk';
 import type { AccountInfo, AgentInfo, ForkSessionOptions, ForkSessionResult, GetSessionMessagesOptions, McpSdkServerConfigWithInstance, McpServerStatus, ModelInfo, Options, PermissionMode, Query, SDKControlInterruptResponse, SDKMessage, SDKSessionInfo, SDKUserMessage, SdkMcpToolDefinition, SessionMessage, SessionMutationOptions, Settings, SlashCommand, WarmQuery } from '@anthropic-ai/claude-agent-sdk';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { CCAModel } from '@vscode/copilot-api';
 
 import assert from 'assert';
-import { NullTelemetryService } from '../../../telemetry/common/telemetryUtils.js';
 import { mock } from '../../../../base/test/common/mock.js';
 import { isCustomizationEnabled } from '../../common/customizationEnablement.js';
 import * as fs from 'fs/promises';
@@ -53,7 +50,6 @@ import { AgentPermissionKind, AgentChatMigrationDeferred, IActiveClient, IAgent,
 import { subagentChatUri } from '../../common/agentHostChatMinting.js';
 import { AgentHostAutoApprovePolicyRestrictedConfigKey } from '../../common/agentHostSchema.js';
 import { agentModelCatalogStatusKey } from '../../common/agentModelCatalogStatus.js';
-import { AgentHostConfigKey } from '../../common/agentHostCustomizationConfig.js';
 import { SessionConfigKey } from '../../common/sessionConfigKeys.js';
 import { AgentFeedbackAttachmentDisplayKind } from '../../common/meta/agentFeedbackAttachments.js';
 import { ChatInputRequestPurpose, readChatInputRequestPurpose } from '../../common/meta/agentChatInputRequestMeta.js';
@@ -77,7 +73,7 @@ import { AgentConfigurationService, IAgentConfigurationService } from '../../nod
 import { AgentHostStateManager, IAgentHostStateManager, creationTimeChatStorageResource } from '../../node/agentHostStateManager.js';
 import { IAgentHostCustomizationEnablementService, type IAgentHostCustomizationEnablementService as ICustomizationEnablementService } from '../../node/agentHostCustomizationEnablementService.js';
 import { AgentHostSessionTitleSignal, IAgentHostSessionTitleSignal } from '../../node/agentHostSessionTitleSignal.js';
-import { AgentHostGitHubEndpointService, IAgentHostGitHubEndpointService } from '../../node/agentHostGitHubEndpointService.js';
+import { IAgentHostGitHubEndpointService } from '../../node/agentHostGitHubEndpointService.js';
 import { IAgentHostAuthenticationService, type IAgentHostAuthTokenChangeEvent } from '../../node/agentHostAuthenticationService.js';
 import { createTestGitHubEndpointService } from './testGitHubEndpointService.js';
 import { createTestAgentService, getTestAgentStateManager, registerTestAgentProvider } from './agentServiceTestUtils.js';
@@ -99,9 +95,8 @@ import { AGENT_SDK_SETUP_DOWNLOAD_REQUEST_KEY, AGENT_SDK_SETUP_RELOAD_REQUEST_KE
 import { IAgentSdkDownloader } from '../../node/agentSdkDownloader.js';
 import { RecordingAgentSdkDownloader } from './testAgentSdkDownloader.js';
 import { PendingRequestRegistry } from '../../common/pendingRequestRegistry.js';
-import { ClaudeProxyService, IClaudeProxyCreditsReport, IClaudeProxyHandle, IClaudeProxyService } from '../../node/claude/claudeProxyService.js';
+import { IClaudeProxyCreditsReport, IClaudeProxyHandle, IClaudeProxyService } from '../../node/claude/claudeProxyService.js';
 import { resolvePromptToContentBlocks } from '../../node/claude/claudePromptResolver.js';
-import { CopilotApiService, ICopilotApiService, type ICopilotApiServiceRequestOptions } from '../../node/shared/copilotApiService.js';
 import { AGENT_MERGE_GITHUB_TOOL_RESTRICTION } from '../../node/shared/agentMergeToolRestrictions.js';
 import { createAgentChatContext } from '../../node/agentChatContext.js';
 import { createNoopGitService, createNullSessionDataService, createSessionDataService, RecordingCheckpointService, TestSessionDatabase } from '../common/sessionTestHelpers.js';
@@ -430,19 +425,6 @@ function connectAuthentication(agent: ClaudeAgent, authenticationService: FakeAg
 		}
 		return authenticated;
 	};
-}
-
-class FakeCopilotApiService implements ICopilotApiService {
-	declare readonly _serviceBrand: undefined;
-
-	models: (token: string, options?: ICopilotApiServiceRequestOptions) => Promise<CCAModel[]> =
-		async () => [];
-
-	messages(): never { throw new Error('not used in ClaudeAgent tests'); }
-	countTokens(): Promise<Anthropic.MessageTokensCount> { throw new Error('not used in ClaudeAgent tests'); }
-	responses(): Promise<Response> { throw new Error('not used in ClaudeAgent tests'); }
-	resolveRestrictedTelemetryContext() { return Promise.resolve({ restrictedTelemetryEnabled: false, trackingId: undefined, telemetryEndpoint: undefined }); }
-	resolveApiEndpoint() { return Promise.resolve('https://api.githubcopilot.com'); }
 }
 
 const FakeProductService: IProductService = {
@@ -1048,65 +1030,11 @@ class RecordingSessionDataService implements ISessionDataService {
 
 // #endregion
 
-// #region Fixture models
-
-/** Build a {@link CCAModel} with sensible defaults; override per test. */
-function makeModel(overrides: Partial<CCAModel> & { readonly id: string; readonly name: string; readonly vendor: string }): CCAModel {
-	return {
-		billing: { is_premium: false, multiplier: 1, restricted_to: [] },
-		capabilities: {
-			family: 'test',
-			limits: { max_context_window_tokens: 200_000, max_output_tokens: 8192, max_prompt_tokens: 200_000 },
-			object: 'model_capabilities',
-			supports: { parallel_tool_calls: true, streaming: true, tool_calls: true, vision: false },
-			tokenizer: 'o200k_base',
-			type: 'chat',
-		},
-		is_chat_default: false,
-		is_chat_fallback: false,
-		model_picker_category: 'Anthropic',
-		model_picker_enabled: true,
-		object: 'model',
-		policy: { state: 'enabled', terms: '' },
-		preview: false,
-		supported_endpoints: ['/v1/messages'],
-		version: '1',
-		...overrides,
-	};
-}
-
-const CLAUDE_OPUS = makeModel({ id: 'claude-opus-4.6', name: 'Claude Opus 4.6', vendor: 'Anthropic' });
-const CLAUDE_SONNET = makeModel({ id: 'claude-sonnet-4.6', name: 'Claude Sonnet 4.6', vendor: 'Anthropic' });
-const NON_ANTHROPIC = makeModel({ id: 'gpt-5', name: 'GPT-5', vendor: 'OpenAI' });
-const ANTHROPIC_NO_MESSAGES_ENDPOINT = makeModel({ id: 'claude-haiku-3.5', name: 'Claude Haiku 3.5', vendor: 'Anthropic', supported_endpoints: ['/chat/completions'] });
-const ANTHROPIC_PICKER_DISABLED = makeModel({ id: 'claude-opus-4.5', name: 'Claude Opus 4.5', vendor: 'Anthropic', model_picker_enabled: false });
-const ANTHROPIC_NO_TOOL_CALLS = makeModel({
-	id: 'claude-sonnet-3.5', name: 'Claude Sonnet 3.5', vendor: 'Anthropic',
-	capabilities: {
-		family: 'test',
-		limits: { max_context_window_tokens: 200_000, max_output_tokens: 8192, max_prompt_tokens: 200_000 },
-		object: 'model_capabilities',
-		supports: { parallel_tool_calls: false, streaming: true, tool_calls: false, vision: false },
-		tokenizer: 'o200k_base',
-		type: 'chat',
-	},
-});
-const SYNTHETIC_AUTO = makeModel({ id: 'auto', name: 'Auto', vendor: 'copilot' });
-
-const ALL_MODELS: readonly CCAModel[] = [
-	CLAUDE_OPUS, CLAUDE_SONNET, NON_ANTHROPIC,
-	ANTHROPIC_NO_MESSAGES_ENDPOINT, ANTHROPIC_PICKER_DISABLED,
-	ANTHROPIC_NO_TOOL_CALLS, SYNTHETIC_AUTO,
-];
-
-// #endregion
-
 // #region Test harness
 
 interface ITestContext {
 	readonly agent: ClaudeAgent;
 	readonly proxy: FakeClaudeProxyService;
-	readonly api: FakeCopilotApiService;
 	readonly sdk: FakeClaudeAgentSdkService;
 	readonly sessionData: RecordingSessionDataService;
 	readonly stateManager: AgentHostStateManager;
@@ -1139,11 +1067,9 @@ class CapturingLogService extends NullLogService {
 
 function createTestContext(
 	disposables: Pick<DisposableStore, 'add'>,
-	overrides?: { logService?: ILogService; database?: TestSessionDatabase; sessionDataService?: ISessionDataService; userHome?: URI; gitHubEndpointService?: IAgentHostGitHubEndpointService; copilotApiService?: ICopilotApiService; claudeProxyService?: IClaudeProxyService; checkpointService?: IAgentHostCheckpointService; nativeAccount?: AccountInfo; startupPerformance?: IAgentHostStartupPerformance; otelService?: IAgentHostOTelService; modelCatalog?: readonly IModelCatalogEntry[] },
+	overrides?: { logService?: ILogService; database?: TestSessionDatabase; sessionDataService?: ISessionDataService; userHome?: URI; gitHubEndpointService?: IAgentHostGitHubEndpointService; claudeProxyService?: IClaudeProxyService; checkpointService?: IAgentHostCheckpointService; nativeAccount?: AccountInfo; startupPerformance?: IAgentHostStartupPerformance; otelService?: IAgentHostOTelService; modelCatalog?: readonly IModelCatalogEntry[] },
 ): ITestContext {
 	const proxy = new FakeClaudeProxyService();
-	const api = new FakeCopilotApiService();
-	api.models = async () => [...ALL_MODELS];
 	const sdk = new FakeClaudeAgentSdkService();
 	// Staged before the agent is constructed: its ctor queues the first model
 	// refresh, which is what asks for the account.
@@ -1177,7 +1103,6 @@ function createTestContext(
 		[ILogService, logService],
 		[IModelCatalogService, modelCatalogService],
 		[IAgentHostStartupPerformance, overrides?.startupPerformance ?? NullAgentHostStartupPerformance],
-		[ICopilotApiService, overrides?.copilotApiService ?? api],
 		[IClaudeProxyService, overrides?.claudeProxyService ?? proxy],
 		[ISessionDataService, sessionData],
 		[IClaudeAgentSdkService, sdk],
@@ -1231,7 +1156,7 @@ function createTestContext(
 	chats.changeAgent = (chat, nextAgent, context) => changeAgent(chat, nextAgent, toChatContext(chat, context));
 	const getMessages = chats.getMessages.bind(agent.chats);
 	chats.getMessages = (chat, context) => getMessages(chat, toChatContext(chat, context));
-	return { agent, proxy, api, sdk, sessionData, stateManager, configService, otelService, instantiationService, fileService, sdkDownloader };
+	return { agent, proxy, sdk, sessionData, stateManager, configService, otelService, instantiationService, fileService, sdkDownloader };
 }
 
 /** Drains the microtask queue so awaited refresh writes settle. */
@@ -1640,9 +1565,7 @@ suite('ClaudeAgent', () => {
 		// Native enumeration only publishes when the SDK's own account report says
 		// the user is set up, so hand it one. Signed out, so the proxy half of the
 		// merged catalog contributes nothing.
-		const { agent, proxy, api, sdk } = createTestContext(disposables, { nativeAccount: NATIVE_ACCOUNT });
-		let capiModelsCalls = 0;
-		api.models = async () => { capiModelsCalls++; return []; };
+		const { agent, proxy, sdk } = createTestContext(disposables, { nativeAccount: NATIVE_ACCOUNT });
 		sdk.supportedModelsResult = [
 			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: '', supportedEffortLevels: ['high'] },
 		];
@@ -1652,12 +1575,10 @@ suite('ClaudeAgent', () => {
 			models: agent.models.get().map(m => ({ id: m.id, name: m.name })),
 			proxyStarts: proxy.startCalls.length,
 			supportedModelsCalls: sdk.supportedModelsCallCount,
-			capiModelsCalls,
 		}, {
 			models: [{ id: toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929'), name: 'Claude Sonnet 4.5' }],
 			proxyStarts: 0,
 			supportedModelsCalls: 1,
-			capiModelsCalls: 0,
 		});
 	});
 
@@ -1799,37 +1720,6 @@ suite('ClaudeAgent', () => {
 		);
 	});
 
-	for (const duringAuthentication of [false, true]) {
-		test(`enterprise endpoint changes retire Claude proxy credentials (pending authentication: ${duringAuthentication})`, async () => {
-			const logService = new NullLogService();
-			const state = disposables.add(new AgentHostStateManager(logService));
-			const configuration = disposables.add(new AgentConfigurationService(state, logService));
-			const endpoints = disposables.add(new AgentHostGitHubEndpointService(configuration, logService));
-			let retiredCredentialReachedEnterprise = false;
-			const api = disposables.add(new CopilotApiService(async url => {
-				if (String(url).endsWith('/copilot_internal/user')) {
-					retiredCredentialReachedEnterprise ||= !String(url).startsWith('https://api.github.com/');
-					return Response.json({ endpoints: { api: 'https://api.githubcopilot.com' }, access_type_sku: 'sku-a' });
-				}
-				return Response.json({ data: ALL_MODELS });
-			}, logService, FakeProductService, endpoints, NullTelemetryService));
-			const proxy = disposables.add(new ClaudeProxyService(logService, api, { _serviceBrand: undefined, servesModel: () => false, respondToMessages: () => { throw new Error('local models are not used by this test'); } }, { _serviceBrand: undefined, servesModel: () => false, respondToMessages: () => { throw new Error('BYOK models are not used by this test'); } }));
-			const { agent } = createTestContext(disposables, { gitHubEndpointService: endpoints, copilotApiService: api, claudeProxyService: proxy });
-			const authenticating = agent.authenticate(endpoints.getCopilotResource().resource, 'test-token-a');
-			if (!duringAuthentication) {
-				await authenticating;
-				await agent.refreshModels();
-			}
-			configuration.updateRootConfig({ [AgentHostConfigKey.GithubEnterpriseUri]: 'https://acme.ghe.com' });
-			await authenticating;
-			await agent.refreshModels();
-
-			assert.deepStrictEqual({ retiredCredentialReachedEnterprise, models: agent.models.get() }, {
-				retiredCredentialReachedEnterprise: false, models: [],
-			});
-		});
-	}
-
 	test('authenticate rejects non-GitHub resources without disturbing state', async () => {
 		const { agent, proxy } = createTestContext(disposables);
 
@@ -1948,8 +1838,6 @@ suite('ClaudeAgent', () => {
 		// `_proxyHandle` unset when start() throws (a soft failure), so a
 		// retry still sees the token as new and re-attempts start().
 		const proxy = new FakeClaudeProxyService();
-		const api = new FakeCopilotApiService();
-		api.models = async () => [...ALL_MODELS];
 
 		// Replace start() with a fake that records every invocation
 		// (whether or not it succeeds) and fails the first attempt only.
@@ -1971,7 +1859,6 @@ suite('ClaudeAgent', () => {
 			[ILogService, new NullLogService()],
 			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
-			[ICopilotApiService, api],
 			[IClaudeProxyService, proxy],
 			[ISessionDataService, createNullSessionDataService()],
 			[IClaudeAgentSdkService, new FakeClaudeAgentSdkService()],
@@ -2024,14 +1911,11 @@ suite('ClaudeAgent', () => {
 
 	test('dispose disposes the proxy handle and is idempotent', async () => {
 		const proxy = new FakeClaudeProxyService();
-		const api = new FakeCopilotApiService();
-		api.models = async () => [];
 
 		const services = new ServiceCollection(
 			[ILogService, new NullLogService()],
 			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
-			[ICopilotApiService, api],
 			[IClaudeProxyService, proxy],
 			[ISessionDataService, createNullSessionDataService()],
 			[IClaudeAgentSdkService, new FakeClaudeAgentSdkService()],
@@ -4428,8 +4312,6 @@ suite('ClaudeAgent', () => {
 		};
 
 		const proxy = new FakeClaudeProxyService();
-		const api = new FakeCopilotApiService();
-		api.models = async () => [...ALL_MODELS];
 		const sdk = new FakeClaudeAgentSdkService();
 		const sessionData = createSessionDataService(blockingDb);
 		const logService = new NullLogService();
@@ -4439,7 +4321,6 @@ suite('ClaudeAgent', () => {
 			...claudeFileEnvServices(disposables),
 			[ILogService, logService],
 			[IModelCatalogService, fakeModelCatalogService],
-			[ICopilotApiService, api],
 			[IClaudeProxyService, proxy],
 			[ISessionDataService, sessionData],
 			[IClaudeAgentSdkService, sdk],
@@ -5382,7 +5263,6 @@ suite('ClaudeAgent', () => {
 			[ILogService, new NullLogService()],
 			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
-			[ICopilotApiService, new FakeCopilotApiService()],
 			[IClaudeProxyService, new FakeClaudeProxyService()],
 			[ISessionDataService, sessionData],
 			[IClaudeAgentSdkService, sdk],
@@ -5497,7 +5377,6 @@ suite('ClaudeAgent', () => {
 			[ILogService, new NullLogService()],
 			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
-			[ICopilotApiService, new FakeCopilotApiService()],
 			[IClaudeProxyService, new FakeClaudeProxyService()],
 			[ISessionDataService, sessionData],
 			[IClaudeAgentSdkService, sdk],
@@ -5541,7 +5420,6 @@ suite('ClaudeAgent', () => {
 			[ILogService, new NullLogService()],
 			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
-			[ICopilotApiService, new FakeCopilotApiService()],
 			[IClaudeProxyService, new FakeClaudeProxyService()],
 			[ISessionDataService, createNullSessionDataService()],
 			[IClaudeAgentSdkService, sdk],
@@ -5592,7 +5470,6 @@ suite('ClaudeAgent', () => {
 			[ILogService, new NullLogService()],
 			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
-			[ICopilotApiService, new FakeCopilotApiService()],
 			[IClaudeProxyService, new FakeClaudeProxyService()],
 			[ISessionDataService, sessionData],
 			[IClaudeAgentSdkService, sdk],
@@ -5685,7 +5562,6 @@ suite('ClaudeAgent', () => {
 			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
 			[IAgentHostGitHubEndpointService, createTestGitHubEndpointService()],
-			[ICopilotApiService, new FakeCopilotApiService()],
 			[IClaudeProxyService, new FakeClaudeProxyService()],
 			[ISessionDataService, createNullSessionDataService()],
 			[IClaudeAgentSdkService, sdk],
@@ -5995,7 +5871,6 @@ suite('ClaudeAgent', () => {
 			[ILogService, new NullLogService()],
 			[IModelCatalogService, fakeModelCatalogService],
 			...createTestAgentStateServices(disposables),
-			[ICopilotApiService, new FakeCopilotApiService()],
 			[IClaudeProxyService, new RecordingProxyService()],
 			[ISessionDataService, createNullSessionDataService()],
 			[IClaudeAgentSdkService, new FakeClaudeAgentSdkService()],
@@ -6040,8 +5915,6 @@ suite('ClaudeAgent', () => {
 		};
 
 		const proxy = new FakeClaudeProxyService();
-		const api = new FakeCopilotApiService();
-		api.models = async () => [...ALL_MODELS];
 		const sdk = new FakeClaudeAgentSdkService();
 		const sessionData = createSessionDataService(blockingDb);
 		const logService = new NullLogService();
@@ -6052,7 +5925,6 @@ suite('ClaudeAgent', () => {
 			...claudeFileEnvServices(disposables),
 			[ILogService, logService],
 			[IModelCatalogService, fakeModelCatalogService],
-			[ICopilotApiService, api],
 			[IClaudeProxyService, proxy],
 			[ISessionDataService, sessionData],
 			[IClaudeAgentSdkService, sdk],
@@ -7464,7 +7336,6 @@ suite('ClaudeAgentSession (Phase 7 §3.2)', () => {
 			[IAgentHostCustomizationEnablementService, reducerBackedEnablementService(stateManager)],
 			[IAgentHostOTelService, new RecordingOTelService()],
 			[IClaudeAgentSdkService, sdk],
-			[ICopilotApiService, new FakeCopilotApiService()],
 			[IAgentHostAuthenticationService, disposables.add(new FakeAgentHostAuthenticationService())],
 			[IAgentHostGitHubEndpointService, createTestGitHubEndpointService()],
 			[IAgentSdkDownloader, new RecordingAgentSdkDownloader()],
@@ -9295,8 +9166,6 @@ suite('ClaudeAgent — Phase 11 customizations', () => {
 
 	function buildCtxWith(pluginManager: FakeAgentPluginManager): ITestContext {
 		const proxy = new FakeClaudeProxyService();
-		const api = new FakeCopilotApiService();
-		api.models = async () => [...ALL_MODELS];
 		const sdk = new FakeClaudeAgentSdkService();
 		const sessionData = new RecordingSessionDataService(createSessionDataService());
 		const logService = new NullLogService();
@@ -9337,7 +9206,6 @@ suite('ClaudeAgent — Phase 11 customizations', () => {
 			[INativeEnvironmentService, { userHome: URI.file('/mock-home') } as INativeEnvironmentService],
 			[ILogService, logService],
 			[IModelCatalogService, fakeModelCatalogService],
-			[ICopilotApiService, api],
 			[IClaudeProxyService, proxy],
 			[ISessionDataService, sessionData],
 			[IClaudeAgentSdkService, sdk],
@@ -9390,7 +9258,7 @@ suite('ClaudeAgent — Phase 11 customizations', () => {
 				?? (chat.scheme === 'ahp-chat' ? URI.parse(requireMintedTestChatOwner(chat.toString())) : chat);
 			return sendMessage(chat, prompt, workingDirectoriesOrDirectory, attachments, turnId, senderClientId, clientType, { ...createAgentChatContext(stateManager, authenticationService, session, chat, stateManager.resolveChatStorageResource(session.toString(), chat.toString()), undefined), ...explicit });
 		};
-		return { agent, proxy, api, sdk, sessionData, stateManager, configService, otelService, instantiationService, fileService, sdkDownloader };
+		return { agent, proxy, sdk, sessionData, stateManager, configService, otelService, instantiationService, fileService, sdkDownloader };
 	}
 
 	function publishReducerCustomizations(stateManager: AgentHostStateManager, session: URI, customizations: readonly Customization[]): void {

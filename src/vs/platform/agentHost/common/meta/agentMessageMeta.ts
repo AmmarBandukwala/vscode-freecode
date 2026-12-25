@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { Message } from '../state/protocol/state.js';
-import { isCopilotMessageInternal, withCopilotMessageInternal } from './copilotd/copilotdMetadataReader.js';
+import { isCopilotMessageInternal, withCopilotMessageInternal } from './host/hostMetadataReader.js';
 import { hasMessagePresentation, readMessagePresentation, readMessageReplacedTurn, withMessageHiddenFromTranscript, withMessageReplacedTurn, withMessageRequestHiddenFromTranscript as withVSCodeRequestHidden, withMessageSystemInitiatedLabel } from './vscode/agentMessageMeta.js';
 
 export interface IAgentMessagePresentation {

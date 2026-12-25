@@ -52,7 +52,7 @@ suite('Session Artifact Removal', () => {
 	function createService(database: ISessionDatabase, logService: ILogService, orchestratorDatabase?: IAgentHostDatabase): AgentService {
 		const fileService = store.add(new FileService(logService));
 		return store.add(createTestAgentService(logService, fileService, createSessionDataService(database), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-			undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+			undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 	}
 
 	async function createFixture(database: ISessionDatabase, logService: ILogService = new NullLogService(), orchestratorDatabase?: IAgentHostDatabase) {

@@ -4,28 +4,37 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
+import { createHash } from 'crypto';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { NullLogService } from '../../../log/common/log.js';
-import { toTelemetryToolId } from '../../node/agentHostToolTelemetryId.js';
-import { CopilotExtensionsReloadToolName, createCopilotExtensionTools } from '../../node/copilot/copilotExtensionTools.js';
-import { CheckModelRouterToolName, createCopilotModelRouterTools, type IModelRouterToolHost } from '../../node/copilot/copilotModelRouterTools.js';
+import { redactMcpRoutingProxyToolName, toTelemetryToolId } from '../../node/agentHostToolTelemetryId.js';
+import { SERVER_TOOL_NAMES } from '../../node/shared/serverToolGroups.js';
 
 suite('Agent Host tool telemetry IDs', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
-	test('reports host-created Copilot tools that the runtime treats as telemetry safe by name', () => {
-		const tools = [
-			...createCopilotExtensionTools(true, async () => { }, new NullLogService()),
-			...createCopilotModelRouterTools(true, {} as IModelRouterToolHost, new NullLogService()),
-		];
-		assert.deepStrictEqual(tools.map(tool => ({
-			name: tool.name,
-			safeForTelemetry: tool.metadata?.['github.com/copilot:safeForTelemetry'],
-			reported: toTelemetryToolId(tool.name),
-		})), [CopilotExtensionsReloadToolName, CheckModelRouterToolName].map(name => ({
-			name,
-			safeForTelemetry: { name: true, inputsNames: false },
-			reported: name,
-		})));
+	test('reports host server tool names verbatim', () => {
+		for (const name of SERVER_TOOL_NAMES) {
+			assert.strictEqual(toTelemetryToolId(name), name);
+		}
+	});
+
+	test('hashes names the host does not define', () => {
+		const invented = 'the_model_just_made_this_up';
+		assert.strictEqual(
+			toTelemetryToolId(invented),
+			`sha256:${createHash('sha256').update(invented).digest('hex')}`,
+		);
+	});
+
+	test('hashes calls to tools the session does not offer', () => {
+		const name = SERVER_TOOL_NAMES[0];
+		const hashed = `sha256:${createHash('sha256').update(name).digest('hex')}`;
+		assert.strictEqual(toTelemetryToolId(name, 'unknown'), hashed);
+	});
+
+	test('collapses retired MCP routing proxy names whose suffix embeds a server identity', () => {
+		assert.strictEqual(redactMcpRoutingProxyToolName('mcp_route_secret-server'), 'mcp_route_redacted');
+		assert.strictEqual(toTelemetryToolId('mcp_route_secret-server'), 'mcp_route_redacted');
+		assert.strictEqual(redactMcpRoutingProxyToolName('view'), 'view');
 	});
 });

@@ -105,7 +105,7 @@ suite('AgentService - chats with their own agent', () => {
 		const service = disposables.add(createTestAgentService(
 			new NullLogService(), fileService, createSessionDataService(options?.sessionDatabase ?? new TestSessionDatabase()),
 			{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-			undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+			undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 		));
 		const copilot = disposables.add(new ChatAgent('copilot', 'plan', true, options?.folderPerChat === 'copilot'));
 		const second = disposables.add(new ChatAgent('second', 'agent', options?.secondSupportsChats ?? true, options?.folderPerChat === 'second'));

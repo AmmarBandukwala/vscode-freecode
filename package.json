@@ -38,8 +38,6 @@
     "typecheck-test-unit": "tsc --project test/unit/tsconfig.json",
     "codex:gen-protocol": "node build/codex/generate-protocol.mjs",
     "codex:check-protocol": "node build/codex/check-protocol-sync.ts",
-    "agent-host:generate-copilot-meta": "node build/agentHost/generateCopilotMetadata.ts",
-    "agent-host:check-copilot-meta": "node build/agentHost/generateCopilotMetadata.ts --check",
     "watch": "npm-run-all2 -lp watch-client-transpile watch-client watch-extensions",
     "watch-transpile": "npm-run-all2 -lp watch-client-transpile watch-extensions",
     "watchd": "deemon pnpm run watch",

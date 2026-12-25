@@ -124,7 +124,7 @@ suite('AgentHostSavedChatContinuation', () => {
 		const sdk = new SavedSdk();
 		const svc = disposables.add(createTestAgentService(
 			log, fileService, dataService, new class extends mock<IProductService>() { }(), createNoopGitService(),
-			undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+			undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			undefined, undefined, undefined, undefined, 'utility', sdk,
 		));
 		const provider = disposables.add(new SourceAgent('claude'));

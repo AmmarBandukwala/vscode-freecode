@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { ErrorInfo } from '../state/protocol/common/state.js';
-import { readCopilotErrorDetail } from './copilotd/copilotdMetadataReader.js';
+import { readCopilotErrorDetail } from './host/hostMetadataReader.js';
 import { readAgentErrorTelemetryMeta as readVSCodeErrorTelemetryMeta, readForwardedChatError } from './vscode/agentErrorMeta.js';
 
 export { isPolicyResolutionErrorData, readForwardedChatErrorFetchType, toPolicyResolutionErrorData } from './vscode/agentErrorMeta.js';

@@ -14,7 +14,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { NullLogService } from '../../../log/common/log.js';
 import type { ITelemetryData, ITelemetryService } from '../../../telemetry/common/telemetry.js';
 import { NullTelemetryService, NullTelemetryServiceShape } from '../../../telemetry/common/telemetryUtils.js';
-import { AgentModelSourceUnavailableError, COPILOT_CLI_AGENT_PROVIDER_ID, type IAgent, type IAgentChats, type IAgentModelInfo, type IAgentCompletionRequest, type IAgentCompletionResult } from '../../common/agent.js';
+import { AgentModelSourceUnavailableError, type IAgent, type IAgentChats, type IAgentModelInfo, type IAgentCompletionRequest, type IAgentCompletionResult } from '../../common/agent.js';
 import type { IByokLmBridgeConnection, IByokLmChatRequest, IByokLmChatResult, IByokLmModelInfo } from '../../common/agentHostByokLm.js';
 import { AgentHostByokModelsEnabledConfigKey, AgentHostByokUtilityModelDefaultConfigKey, AgentHostUtilitySmallModelConfigKey } from '../../common/agentHostSchema.js';
 import { createAgentModelByokMeta } from '../../common/agentModelByokMeta.js';
@@ -37,9 +37,9 @@ const BYOK_MODELS: readonly IByokLmModelInfo[] = [
 ];
 
 const AGENT_MODELS: readonly IAgentModelInfo[] = [
-	{ provider: 'copilot', id: 'claude-sonnet-4.5', name: 'Claude Sonnet 4.5', supportsVision: false },
-	{ provider: 'copilot', id: 'azure/work/gpt-5', name: 'GPT-5', supportsVision: false, _meta: createAgentModelByokMeta('azure/work/gpt-5') },
-	{ provider: 'copilot', id: 'modelsource~abc/gpt-x', name: 'GPT X', supportsVision: false, modelSourceId: 'vscode.byok/copilotcli/customendpoint/Example', _meta: createAgentModelByokMeta('customendpoint/Example/gpt-x') },
+	{ provider: 'claude', id: 'claude-sonnet-4.5', name: 'Claude Sonnet 4.5', supportsVision: false },
+	{ provider: 'claude', id: 'azure/work/gpt-5', name: 'GPT-5', supportsVision: false, _meta: createAgentModelByokMeta('azure/work/gpt-5') },
+	{ provider: 'claude', id: 'modelsource~abc/gpt-x', name: 'GPT X', supportsVision: false, modelSourceId: 'vscode.byok/copilotcli/customendpoint/Example', _meta: createAgentModelByokMeta('customendpoint/Example/gpt-x') },
 ];
 const SOURCE_MODEL = 'modelsource~abc/gpt-x';
 /** The model of a source that was removed: the catalog no longer lists it. */
@@ -58,10 +58,10 @@ interface IScenario {
 	readonly lastTurnModel?: string;
 	/**
 	 * Whether a renderer serves BYOK models. When `false`, the bridge has no
-	 * serving connection and the Copilot agent's catalog drops BYOK models.
+	 * serving connection and the agent's catalog drops BYOK models.
 	 */
 	readonly rendererConnected?: boolean;
-	/** The session's agent provider id; defaults to the Copilot CLI provider. */
+	/** The session's agent provider id; defaults to the Claude provider. */
 	readonly agentId?: string;
 	readonly telemetryService?: ITelemetryService;
 	/** Token usage the BYOK bridge reports. */
@@ -115,7 +115,7 @@ suite('AgentHostUtilityModelService', () => {
 		});
 		const sourceRequests: { model: string; request: IAgentCompletionRequest }[] = [];
 		const agent = upcastPartial<IAgent>({
-			id: scenario.agentId ?? COPILOT_CLI_AGENT_PROVIDER_ID,
+			id: scenario.agentId ?? 'claude',
 			completeWithModelSource: async (model, request) => {
 				if (model !== SOURCE_MODEL || scenario.sourceServable === false) {
 					throw new AgentModelSourceUnavailableError('unavailable');
@@ -138,7 +138,7 @@ suite('AgentHostUtilityModelService', () => {
 		const stateManager = disposables.add(new AgentHostStateManager(new NullLogService()));
 		stateManager.createSession({
 			resource: SESSION,
-			provider: 'copilot',
+			provider: 'claude',
 			title: 'Session',
 			status: SessionStatus.Idle,
 			createdAt: new Date(1).toISOString(),
@@ -210,7 +210,8 @@ suite('AgentHostUtilityModelService', () => {
 			unservableSourceMainMainAgent: { mainModel: SOURCE_MODEL, byokUtilityModelDefault: 'mainAgent', sourceServable: false },
 			disconnectedUnservableSourceMainMainAgent: { mainModel: SOURCE_MODEL, byokUtilityModelDefault: 'mainAgent', sourceServable: false, rendererConnected: false },
 			remoteUnservableSourceMainMainAgent: { mainModel: SOURCE_MODEL, byokUtilityModelDefault: 'mainAgent', sourceServable: false, byokUtilityModelsSupported: false },
-			// A chat saved on the bridged copy, which the bridge stopped listing, uses the source's model.
+			// A chat saved on a bridged copy that is not in the catalog is not recognized by its id;
+			// the utility falls back to the BYOK default.
 			bridgedCopyOfSourceMainMainAgent: { mainModel: 'customendpoint/Example/gpt-x', byokUtilityModelDefault: 'mainAgent' },
 			bridgedCopyOfSourceMainDefault: { mainModel: 'customendpoint/Example/gpt-x' },
 			// The bridge doesn't list a model a source serves, so an override naming it resolves to the source's model.
@@ -261,10 +262,10 @@ suite('AgentHostUtilityModelService', () => {
 			nonResidentChatUsesLastTurnModel: notConfigured,
 			chatSelectionPrecedesLastTurnModel: notConfigured,
 			disconnectedPlainMainModel: notConfigured,
-			disconnectedByokMainDefault: byokUnavailable,
-			disconnectedByokMainMainAgent: byokUnavailable,
+			disconnectedByokMainDefault: notConfigured,
+			disconnectedByokMainMainAgent: notConfigured,
 			disconnectedByokMainNone: notConfigured,
-			disconnectedRestoredByokTurn: byokUnavailable,
+			disconnectedRestoredByokTurn: notConfigured,
 			disconnectedByokOverride: byokUnavailable,
 			disconnectedCopilotVendorOverrideFallsBack: notConfigured,
 			disconnectedOverrideWithByokDisabled: notConfigured,
@@ -277,8 +278,8 @@ suite('AgentHostUtilityModelService', () => {
 			unservableSourceMainMainAgent: bridgedCopy,
 			disconnectedUnservableSourceMainMainAgent: byokUnavailable,
 			remoteUnservableSourceMainMainAgent: byokUnavailable,
-			bridgedCopyOfSourceMainMainAgent: direct,
-			bridgedCopyOfSourceMainDefault: direct,
+			bridgedCopyOfSourceMainMainAgent: byokDefault,
+			bridgedCopyOfSourceMainDefault: byokDefault,
 			sourceOverride: direct,
 			disconnectedSourceOverride: direct,
 			unservableSourceOverride: bridgedCopy,
@@ -289,8 +290,8 @@ suite('AgentHostUtilityModelService', () => {
 			disconnectedSourceMainDefault: direct,
 			withdrawnSourceMainNone: notConfigured,
 			remoteWithdrawnSourceMainNone: notConfigured,
-			remoteWithdrawnSourceMainMainAgent: byokUnavailable,
-			remoteWithdrawnSourceMainDefault: byokUnavailable,
+			remoteWithdrawnSourceMainMainAgent: notConfigured,
+			remoteWithdrawnSourceMainDefault: notConfigured,
 		});
 	});
 

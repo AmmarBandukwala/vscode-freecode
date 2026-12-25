@@ -32,7 +32,6 @@ import { AgentHostClientType } from '../common/agentHostClientInfo.js';
 import { AgentHostClientConnectionKind, AgentHostLaunchKind, AgentHostTransportKind, type AgentHostPrewarmSkipReason, type CodexModelProvider, type AgentHostProviderSendStage, type AgentHostTurnFailureStage, type AgentHostTurnSendStage, type IAgentHostClientTelemetryContext, type IAgentProviderTurnTelemetryContext, type ICodexAccountTelemetryContext } from '../common/agentHostTelemetry.js';
 import { isAgentHostTelemetryService } from './agentHostTelemetryService.js';
 import { toAssignmentContextTelemetry } from '../../telemetry/common/assignmentContext.js';
-import { toCopilotTelemetryData } from './shared/copilotSkuTelemetry.js';
 import { getCodexAccountTelemetryData, type CodexAccountTelemetryClassification } from './codex/codexAccountTelemetry.js';
 import { groupAgentHostProviderTimings, sanitizeAgentHostProviderTiming, type AgentHostProviderTimingMeasurement, type AgentHostProviderTimingMeasurements, type IAgentHostProviderTiming } from '../common/agentHostProviderTiming.js';
 import { redactMcpRoutingProxyToolName, toTelemetryToolId } from './agentHostToolTelemetryId.js';
@@ -114,6 +113,16 @@ export interface IAgentHostCopilotSkuTelemetry {
 export type IAgentHostCopilotSkuClassification = {
 	copilotSku?: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'The raw Copilot entitlement SKU for the authenticated GitHub account.' };
 };
+
+/** Maps account context to telemetry property names only at emission time. */
+export function toCopilotTelemetryData(context: IAgentTelemetryContext | undefined): IAgentHostCopilotSkuTelemetry & { 'common.copilotTrackingId'?: string } | undefined {
+	if (!context) {
+		return undefined;
+	}
+	const { copilotSku, copilotTrackingId } = context;
+	// __GDPR__COMMON__ "common.copilotTrackingId" : { "endPoint": "GoogleAnalyticsID", "classification": "EndUserPseudonymizedInformation", "purpose": "BusinessInsight", "comment": "The anonymized Copilot analytics tracking ID from the operation's account discovery response." }
+	return { copilotSku, ...(copilotTrackingId ? { 'common.copilotTrackingId': copilotTrackingId } : {}) };
+}
 
 export interface IAgentHostInitiatorTelemetry {
 	initiatorClientType?: AgentHostClientType;

@@ -7,8 +7,8 @@ import { hasKey } from '../../../../base/common/types.js';
 import { ToolCallStatus, type StringOrMarkdown, type ToolCallState, type ToolDefinition } from '../state/protocol/state.js';
 import type { IAgentMetadataSource } from './metadata.js';
 import { hasVSCodeToolCallMeta, readToolCallMeta as readVSCodeToolCallMeta, type ToolKind } from './vscode/agentToolCallMeta.js';
-import { readCopilotToolOutputDelta, withCopilotToolPreferences } from './copilotd/copilotdMetadataReader.js';
-import { readCopilotTaskCompleteMarkdown, readCopilotToolPresentation, readCopilotUrlPermissionPresentation, readCopilotWritePermissionPresentation } from './copilotd/toolPresentation.js';
+import { readCopilotToolOutputDelta, withCopilotToolPreferences } from './host/hostMetadataReader.js';
+import { readCopilotTaskCompleteMarkdown, readCopilotToolPresentation, readCopilotUrlPermissionPresentation, readCopilotWritePermissionPresentation } from './host/toolPresentation.js';
 
 export { copilotCliToolInputContract, isPresentationOnlyToolCall, toToolCallMeta } from './vscode/agentToolCallMeta.js';
 export type { AgentFusionPhaseStatus, IFusionPhaseMeta, IToolCallHookDenialMeta, IToolCallMeta, IToolCallUiMeta, IToolSearchCandidate, ToolKind, ViewedResourceType } from './vscode/agentToolCallMeta.js';

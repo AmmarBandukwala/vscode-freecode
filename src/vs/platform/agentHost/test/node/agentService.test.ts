@@ -13,12 +13,9 @@ import assert from 'assert';
 import { match, spy, stub } from 'sinon';
 import { isCustomizationEnabled } from '../../common/customizationEnablement.js';
 import { rm } from 'fs/promises';
-import type Anthropic from '@anthropic-ai/sdk';
-import type { CCAModel } from '@vscode/copilot-api';
 import type { Database } from '@vscode/sqlite3';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
-import { fileURLToPath } from 'url';
 import { Barrier, DeferredPromise, disposableTimeout, raceTimeout, retry, Sequencer, timeout } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { CancellationError } from '../../../../base/common/errors.js';
@@ -26,7 +23,7 @@ import { encodeBase64, VSBuffer } from '../../../../base/common/buffer.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, IDisposable, IReference, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../base/common/network.js';
-import { constObservable, waitForState, type IReader } from '../../../../base/common/observable.js';
+import { constObservable, waitForState } from '../../../../base/common/observable.js';
 import { join } from '../../../../base/common/path.js';
 import { extUriBiasedIgnorePathCase, isEqual, isEqualOrParent, joinPath } from '../../../../base/common/resources.js';
 import { isLinux, isWindows } from '../../../../base/common/platform.js';
@@ -50,7 +47,7 @@ import { FileService } from '../../../files/common/fileService.js';
 import { workspacelessChatsRoot, workspacelessScratchDir } from '../../common/workspacelessScratchDir.js';
 import { InMemoryFileSystemProvider } from '../../../files/common/inMemoryFilesystemProvider.js';
 import { createInMemoryFileService } from '../../../files/test/common/inMemoryFileService.js';
-import { AgentPermissionKind, AgentChatMigrationDeferred, AgentSession, type AgentChatMigrationResult, type AuthenticateParams, type IAgentResolveChatConfigParams, AgentWorkingDirectoryChangedError, GITHUB_COPILOT_PROTECTED_RESOURCE, GITHUB_REPO_PROTECTED_RESOURCE, SubagentChatSignal, resolveAgentChatContext, resolveAgentChatOrigin, resolveSessionBackedStorage, type IAgent, type IAgentAdoptedWorktree, type IAgentChatAdoptionResult, type IAgentChatCanvasWatchHost, type IAgentChatContext, type IAgentChatDataChange, type IAgentChatMetadata, type IAgentChatMetadataOptions, type IAgentChats, type IAgentCreateChatForkSource, type IAgentCreateChatOptions, type IAgentCreateChatRequestOptions, type IAgentCapabilities, type IAgentCreateChatResult, type IAgentCreateSessionConfig, type IAgentCreateSessionResult, type IAgentDescriptor, type IAgentDiscoveredChat, type IAgentListedChat, type IAgentLegacyChat, type IAgentMaterializeChatEvent, type IAgentSessionMetadata, type IAgentSpawnChatEvent, fixedChatOwnerRef, type IAgentImportChatOptions, type IAgentImportedChat, type IAgentChatHistoryChange, type IAgentWarmChatSelection } from '../../common/agent.js';
+import { AgentPermissionKind, AgentChatMigrationDeferred, AgentSession, type AgentChatMigrationResult, type IAgentResolveChatConfigParams, AgentWorkingDirectoryChangedError, GITHUB_COPILOT_PROTECTED_RESOURCE, GITHUB_REPO_PROTECTED_RESOURCE, SubagentChatSignal, resolveAgentChatContext, resolveAgentChatOrigin, resolveSessionBackedStorage, type IAgent, type IAgentAdoptedWorktree, type IAgentChatAdoptionResult, type IAgentChatCanvasWatchHost, type IAgentChatContext, type IAgentChatDataChange, type IAgentChatMetadata, type IAgentChatMetadataOptions, type IAgentChats, type IAgentCreateChatForkSource, type IAgentCreateChatOptions, type IAgentCreateChatRequestOptions, type IAgentCapabilities, type IAgentCreateChatResult, type IAgentCreateSessionConfig, type IAgentCreateSessionResult, type IAgentDescriptor, type IAgentDiscoveredChat, type IAgentListedChat, type IAgentLegacyChat, type IAgentMaterializeChatEvent, type IAgentSessionMetadata, type IAgentSpawnChatEvent, fixedChatOwnerRef, type IAgentImportChatOptions, type IAgentImportedChat, type IAgentChatHistoryChange, type IAgentWarmChatSelection } from '../../common/agent.js';
 import { AgentHostPrewarmSessionsSettingId, IConnectionTrackerService } from '../../common/agentService.js';
 import { AgentHostClientType } from '../../common/agentHostClientInfo.js';
 import { AgentHostActiveAgentTitleGenerationConfigKey, AgentHostWorkPresentationConfigKey, platformRootSchema, platformSessionSchema, AgentHostDeferredTitleGenerationConfigKey, AgentHostTitleGenerationConfigKey, AgentHostAutoArchiveMergedSessionsAfterDaysConfigKey, AgentHostAutoDeleteArchivedMergedSessionsAfterDaysConfigKey, AgentHostArtifactIntegrationsConfigKey, AgentHostArtifactToolsConfigKey, AgentHostAutoAttachPullRequestsConfigKey, AgentHostChatResourcesConfigKey, AgentHostCanvasesEnabledConfigKey, AgentHostExternalSessionsMode, AgentHostPrewarmSessionsConfigKey, AgentHostShowExternalSessionsConfigKey, AgentHostWorkspaceTrustConfigKey, AgentHostGitTurnCheckpointsConfigKey } from '../../common/agentHostSchema.js';
@@ -76,7 +73,6 @@ import { readSessionSandboxPolicy } from '../../common/meta/agentSandboxPolicyMe
 import { readChatUsage } from '../../common/meta/agentUsageMeta.js';
 import { getSessionSandboxConfig } from '../../node/sessionSandbox.js';
 import { injectSideChatContext, readSideChatSourceContext } from '../../node/chatContributions/sideChat/sideChatContext.js';
-import { buildSandboxConfigForSdk } from '../../node/copilot/sandboxConfigForSdk.js';
 import { AgentMergeConfigKey, readAgentMergeSessionState } from '../../common/agentMerge.js';
 import { SessionDatabase, sessionDatabaseMigrations } from '../../node/sessionDatabase.js';
 import { ActionType, ActionEnvelope, isChatAction, NotificationType, type ChatAction, type ChatConfigChangedAction, type INotification, type SessionAction, type SessionSummaryChanges } from '../../common/state/sessionActions.js';
@@ -119,12 +115,10 @@ import { AgentHostMacAccessibilityTrustService } from '../../node/agentHostMacAc
 import { MockAgent, ScriptedMockAgent } from './mockAgent.js';
 import { AgentHostAuthenticationScope } from '../../node/agentHostAuthenticationScope.js';
 import { IAgentHostAuthenticationController, SESSION_CREDENTIAL_PRINCIPAL_KEY } from '../../node/agentHostAuthenticationService.js';
-import { CopilotEntraAuthentication } from '../../node/copilot/copilotEntraAuthentication.js';
-import { copilotEntraClientId, copilotEntraDiscoveryResource } from '../../common/copilotEntraAuthentication.js';
+import { copilotEntraDiscoveryResource } from '../../common/copilotEntraAuthentication.js';
 import type { IAgentHostClientConnectionService } from '../../node/agentHostClientConnectionService.js';
 import { readChatInputState } from '../../common/meta/agentHostChatInputState.js';
-import { buildSubagentTurnsFromHistory, buildTurnsFromHistory, mapSessionEventsToHistoryRecords, type IHistoryRecord } from './historyRecordFixtures.js';
-import { type ISessionEvent } from './copilotTestEvents.js';
+import { buildSubagentTurnsFromHistory, buildTurnsFromHistory, type IHistoryRecord } from './historyRecordFixtures.js';
 import { createNoopGitService, createNullSessionDataService, createSessionDataService, TestSessionDatabase } from '../common/sessionTestHelpers.js';
 import { mintedTestChatOwner, isMintedTestDefaultChat } from '../common/mintedChatUri.js';
 import { TestAgentHostCatalogDatabase, seedSessionAdditionalWorktrees, createTestSessionStateStore, disposeTestSessionStateDatabases } from './chatMetadataTestHelpers.js';
@@ -133,7 +127,6 @@ import { buildGitBlobUri } from '../../node/gitDiffContent.js';
 import { getWorkingDirectoryKey, getWorkingDirectoryScopeId } from '../../common/agentHostWorkingDirectories.js';
 import { withSessionRepositories } from '../../common/meta/agentSessionRepositoriesMeta.js';
 import { AGENT_MERGE_CHANGESET_ID, buildBranchChangesetUri, buildCompareTurnsChangesetUri, buildSessionChangesetUri, buildTurnChangesetUri, buildUncommittedChangesetUri, buildFolderChangesetOwnerUri } from '../../common/changesetUri.js';
-import { type ICopilotApiService, type ICopilotApiServiceRequestOptions } from '../../node/shared/copilotApiService.js';
 import { type IAgentHostUtilityModelContext, type IAgentHostUtilityModelRequestOptions, type IAgentHostUtilityModelService, type IUtilityModelChatCompletionRequest } from '../../node/agentHostUtilityModelService.js';
 import { getWorktreesRoot, type IWorktreeMetadata, SessionWorkingDirectoryMissingError, WorktreeIsolation, WORKTREE_META_PATH, WORKTREE_META_REPOSITORY_ROOT } from '../../node/shared/worktreeIsolation.js';
 import { OLDER_BUILD_WORKTREE_WITHHELD_KEY } from '../../node/agentHostSessionStateMirror.js';
@@ -427,32 +420,8 @@ async function createProvisionalChat(base: IAgentChats, chat: URI, context: URI 
 	return result ? { ...result, provisional: true } : result;
 }
 
-/**
- * Loads a JSONL fixture of raw Copilot SDK events, runs them through
- * {@link mapSessionEventsToHistoryRecords}, and returns the result
- * suitable for setting on {@link MockAgent.sessionMessages}. Tests the
- * full pipeline: SDK events → IHistoryRecord → buildTurnsFromHistory →
- * Turn[].
- *
- * Fixture files live in `test-cases/` and are sanitized copies of real
- * `events.jsonl` files from `~/.copilot/session-state/`.
- */
-async function loadFixtureMessages(fixtureName: string, session: URI) {
-	// Resolve the fixture from the source tree (test-cases/ is not compiled to out/)
-	const thisFile = fileURLToPath(import.meta.url);
-	// Navigate from out/vs/... to src/vs/... by replacing the out/ prefix.
-	// Use a regex that handles both / and \ separators for Windows compat.
-	const srcFile = thisFile.replace(/[/\\]out[/\\]/, (m) => m.replace('out', 'src'));
-	const lastSep = Math.max(srcFile.lastIndexOf('/'), srcFile.lastIndexOf('\\'));
-	const fixtureDir = srcFile.substring(0, lastSep);
-	const sep = srcFile.includes('\\') ? '\\' : '/';
-	const raw = readFileSync(`${fixtureDir}${sep}test-cases${sep}${fixtureName}`, 'utf-8');
-	const events: ISessionEvent[] = raw.trim().split('\n').map(line => JSON.parse(line));
-	return mapSessionEventsToHistoryRecords(session, undefined, events);
-}
-
-/** Fakes the Copilot API and the utility model, which runs the host's titles. */
-class TestCopilotApiService implements ICopilotApiService, IAgentHostUtilityModelService {
+/** Fakes the utility model, which runs the host's titles. */
+class TestUtilityModelService implements IAgentHostUtilityModelService {
 	declare readonly _serviceBrand: undefined;
 
 	readonly utilityCalls: { context: IAgentHostUtilityModelContext; request: IUtilityModelChatCompletionRequest; options?: IAgentHostUtilityModelRequestOptions }[] = [];
@@ -463,16 +432,6 @@ class TestCopilotApiService implements ICopilotApiService, IAgentHostUtilityMode
 	responsePromise: Promise<string> | undefined;
 	error: Error | undefined;
 
-	messages(_githubToken: string, _request: Anthropic.MessageCreateParamsStreaming, _options?: ICopilotApiServiceRequestOptions): AsyncGenerator<Anthropic.MessageStreamEvent>;
-	messages(_githubToken: string, _request: Anthropic.MessageCreateParamsNonStreaming, _options?: ICopilotApiServiceRequestOptions): Promise<Anthropic.Message>;
-	messages(): AsyncGenerator<Anthropic.MessageStreamEvent> | Promise<Anthropic.Message> {
-		throw new Error('not used');
-	}
-	async countTokens(): Promise<Anthropic.MessageTokensCount> { throw new Error('not used'); }
-	async models(): Promise<CCAModel[]> { return []; }
-	async responses(): Promise<Response> { throw new Error('not used'); }
-	async resolveRestrictedTelemetryContext() { return { restrictedTelemetryEnabled: false, trackingId: undefined, telemetryEndpoint: undefined }; }
-	async resolveApiEndpoint() { return undefined; }
 	async chatCompletion(context: IAgentHostUtilityModelContext, request: IUtilityModelChatCompletionRequest, options?: IAgentHostUtilityModelRequestOptions): Promise<string> {
 		this.utilityCalls.push({ context, request, options });
 		this._onDidRequestUtility.fire();
@@ -1340,7 +1299,7 @@ suite('AgentService (node dispatcher)', () => {
 			}
 			const scopedService = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, NullTelemetryService, undefined, undefined, async () => {
+				undefined, NullTelemetryService, undefined, async () => {
 					identityRequests++;
 					throw new Error('Desktop is offline');
 				},
@@ -1749,70 +1708,6 @@ suite('AgentService (node dispatcher)', () => {
 			});
 		});
 
-		for (const withMicrosoft of [false, true]) {
-			test(`GitHub scoped creation and cold continuation honor optional alternatives (microsoft=${withMicrosoft})`, async () => {
-				const history: (string | undefined)[] = [];
-				const sends: (string | undefined)[] = [];
-				const reached = new DeferredPromise<void>();
-				class ScopedAgent extends MockAgent {
-					readonly supportsScopedCredentials = true;
-					override getProtectedResources(reader?: IReader) {
-						return [...super.getProtectedResources().map(resource => ({ ...resource, required: false })), ...microsoft.getProtectedResources(reader)];
-					}
-					validateAuthentication(params: AuthenticateParams) {
-						microsoft.validateAuthentication(params);
-					}
-					handleAuthenticationToken(params: AuthenticateParams) {
-						return microsoft.authenticate(params);
-					}
-					override readonly chats: IAgentChats = withChatOverrides(getChatSurface(this), base => ({
-						getMessages: async (chat, context) => {
-							history.push(resolveAgentChatContext(context, chat).credentials?.getCredential({ resource: GITHUB_COPILOT_PROTECTED_RESOURCE.resource })?.token);
-							return base.getMessages(chat, context);
-						},
-						sendMessage: async (...args) => {
-							assert.ok(args[7]);
-							sends.push(resolveAgentChatContext(args[7], args[0]).credentials?.getCredential({ resource: GITHUB_COPILOT_PROTECTED_RESOURCE.resource })?.token);
-							reached.complete();
-							return base.sendMessage(...args);
-						},
-					}));
-				}
-				const data = createPerSessionDataService();
-				const scopedService = disposables.add(createTestAgentService(
-					new NullLogService(), fileService, data.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, NullTelemetryService, undefined, undefined, async () => Response.json({ id: 1, type: 'User' }),
-				));
-				const microsoft = disposables.add(new CopilotEntraAuthentication(getTestAgentServiceComposition(scopedService).authenticationService));
-				const provider = disposables.add(new ScopedAgent('copilot'));
-				registerTestAgentProvider(scopedService, provider);
-				const request = { kind: 'identity', clientId: copilotEntraClientId, reason: 'signIn' } as const;
-				const cancellation = { isCancellationRequested: false, onCancellationRequested: Event.None };
-				await microsoft.options.tokenProvider?.(request, cancellation);
-				if (withMicrosoft) {
-					await scopedService.authenticate({
-						resource: copilotEntraDiscoveryResource, scopes: ['User.Read'], token: 'microsoft-identity',
-						accountId: 'microsoft', idToken: `e30.${encodeBase64(VSBuffer.fromString('{"tid":"tenant"}'))}.signature`,
-					});
-				}
-				const previous = source();
-				await scopedService.authenticate({ resource: GITHUB_COPILOT_PROTECTED_RESOURCE.resource, token: 'remote-before-restart' }, previous);
-				const session = await scopedService.createSession({ legacyChatUris: false, provider: 'copilot', credentials: previous });
-				const chat = hostDefaultChat(scopedService, session);
-				getStateManager(scopedService).removeSession(session.toString());
-				previous.dispose();
-				await scopedService.authenticate({ resource: GITHUB_COPILOT_PROTECTED_RESOURCE.resource, token: 'desktop-for-local' });
-				await scopedService.dispatchAction(chat, chatTurnStarted('local-cold', 'Continue locally'), 'local-client', 1);
-				await reached.p;
-				assert.deepStrictEqual({
-					history, sends, microsoftIdentity: await microsoft.options.tokenProvider?.(request, cancellation),
-				}, {
-					history: ['desktop-for-local'], sends: ['desktop-for-local'],
-					microsoftIdentity: withMicrosoft ? { kind: 'identity', accountId: 'microsoft', tenantId: 'tenant' } : { kind: 'unavailable' },
-				});
-			});
-		}
-
 		test('Agent Merge enablement retains its admitted sponsor when the connection closes during principal persistence', async () => {
 			class ScopedAgent extends MockAgent {
 				readonly supportsScopedCredentials = true;
@@ -2201,7 +2096,7 @@ suite('AgentService (node dispatcher)', () => {
 			}
 			const localService = disposables.add(createTestAgentService(
 				new ReconciliationLog(), fileService, backing.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			const agent = disposables.add(new ReconciliationAgent('copilot'));
 			registerTestAgentProvider(localService, agent);
@@ -2268,7 +2163,7 @@ suite('AgentService (node dispatcher)', () => {
 		const agent = disposables.add(new GatedAgent('copilot'));
 		const svc = disposables.add(createTestAgentService(
 			new RecordingLogService(), fileService, createSessionDataService(new TestSessionDatabase()), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-			undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+			undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 		));
 		registerTestAgentProvider(svc, agent);
 		await svc.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -2339,7 +2234,7 @@ suite('AgentService (node dispatcher)', () => {
 					}
 					const svc = disposables.add(createTestAgentService(
 						new RepairLogService(), fileService, backing.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-						undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+						undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 					));
 					const agent = disposables.add(new LegacyArchiveAgent('copilot'));
 					registerTestAgentProvider(svc, agent);
@@ -2399,7 +2294,7 @@ suite('AgentService (node dispatcher)', () => {
 					const central = await database.readSessionStateValues([session.toString()], [AH_META_IS_ARCHIVED_DB_KEY]);
 					const restarted = disposables.add(createTestAgentService(
 						new RepairLogService(), fileService, backing.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-						undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+						undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 					));
 					assert.deepStrictEqual({
 						warnings,
@@ -2430,7 +2325,7 @@ suite('AgentService (node dispatcher)', () => {
 				const backing = createPerSessionDataService();
 				const svc = disposables.add(createTestAgentService(
 					new NullLogService(), fileService, backing.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 				));
 				registerTestAgentProvider(svc, disposables.add(new MultiChatAgent()));
 				const session = await svc.createSession({ legacyChatUris: true, provider: 'mock' });
@@ -2496,7 +2391,7 @@ suite('AgentService (node dispatcher)', () => {
 			};
 			const svc = disposables.add(createTestAgentService(
 				logService, fileService, createSessionDataService(local), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const agent = disposables.add(new MockAgent());
 			registerTestAgentProvider(svc, agent);
@@ -2570,7 +2465,7 @@ suite('AgentService (node dispatcher)', () => {
 			const local = new TestSessionDatabase();
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(local), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const agent = disposables.add(new MockAgent());
 			registerTestAgentProvider(svc, agent);
@@ -2588,7 +2483,7 @@ suite('AgentService (node dispatcher)', () => {
 			await catalogDatabase.markSessionV2PayloadClean(session.toString(), verified.payloadDirty);
 			const writing = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(local), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const activate = spy(catalogDatabase, 'ensureChatCatalogV2');
 			disposables.add(toDisposable(() => activate.restore()));
@@ -2637,7 +2532,7 @@ suite('AgentService (node dispatcher)', () => {
 			const catalogDatabase = new TestAgentHostOrchestratorDatabase();
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(new TestSessionDatabase()), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const agent = disposables.add(new MockAgent('codex'));
 			const initialModel = { id: '@provider=openai:gpt-5.6-sol' };
@@ -2710,7 +2605,7 @@ suite('AgentService (node dispatcher)', () => {
 			};
 			const createService = () => disposables.add(createTestAgentService(
 				new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const svc = createService();
 			registerTestAgentProvider(svc, copilotAgent);
@@ -2803,7 +2698,7 @@ suite('AgentService (node dispatcher)', () => {
 				};
 				const createService = () => disposables.add(createTestAgentService(
 					new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 				));
 				const svc = createService();
 				const agent = disposables.add(new ArtifactAgent('copilot'));
@@ -2860,7 +2755,7 @@ suite('AgentService (node dispatcher)', () => {
 				const sessionDataService = createSessionDataService(database);
 				const createService = () => disposables.add(createTestAgentService(
 					new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 				));
 				const svc = createService();
 				registerTestAgentProvider(svc, copilotAgent);
@@ -2898,7 +2793,7 @@ suite('AgentService (node dispatcher)', () => {
 			const sessionDataService = createSessionDataService(database);
 			const createService = () => disposables.add(createTestAgentService(
 				new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const svc = createService();
 			registerTestAgentProvider(svc, copilotAgent);
@@ -3009,7 +2904,7 @@ suite('AgentService (node dispatcher)', () => {
 			const catalogDatabase = new TestAgentHostOrchestratorDatabase();
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, backing.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			registerTestAgentProvider(svc, copilotAgent);
 			const retained = await svc.createSession({ legacyChatUris: false, provider: 'copilot', workingDirectories: [URI.file('/retained')] });
@@ -3040,7 +2935,7 @@ suite('AgentService (node dispatcher)', () => {
 			}
 			const svc = disposables.add(createTestAgentService(
 				new RecordingLogService(), fileService, createSessionDataService(new TestSessionDatabase()), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase(),
+				undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase(),
 			));
 			registerTestAgentProvider(svc, copilotAgent);
 			await svc.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -3078,7 +2973,7 @@ suite('AgentService (node dispatcher)', () => {
 			const catalogDatabase = new TestAgentHostOrchestratorDatabase();
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(new TestSessionDatabase()), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const storage = (svc as unknown as { _storageService: IAgentHostStorageService })._storageService;
 			storage.set(AGENT_HOST_CATALOG_VERIFICATION_VERSION_STORAGE_KEY, CATALOG_VERIFICATION_VERSION);
@@ -3275,11 +3170,11 @@ suite('AgentService (node dispatcher)', () => {
 			test('restoring a session waits for its own in-flight metadata writes, such as a rename persisted just before its release', async () => {
 				const orchestrator = disposables.add(new AgentHostDatabase(':memory:'));
 				const database = new TestSessionDatabase();
-				const writer = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(database), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
+				const writer = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(database), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
 				registerTestAgentProvider(writer, copilotAgent);
 				const session = await writer.createSession({ legacyChatUris: true, provider: 'copilot' });
 				await writer.whenCatalogReconciliationIdle();
-				const restarted = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(database), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
+				const restarted = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(database), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
 				registerTestAgentProvider(restarted, copilotAgent);
 				// The rename's write is still in its pre-write step (the per-write conversion check) when the session is restored.
 				const peerStore = (restarted as unknown as IBarrierInternals)._peerChatStore as unknown as AgentHostPeerChatStore;
@@ -3303,12 +3198,12 @@ suite('AgentService (node dispatcher)', () => {
 			test('restoring a session does not wait for another session\'s peer-store writes', async () => {
 				const orchestrator = disposables.add(new AgentHostDatabase(':memory:'));
 				const database = new TestSessionDatabase();
-				const writer = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(database), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
+				const writer = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(database), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
 				registerTestAgentProvider(writer, copilotAgent);
 				const busy = await writer.createSession({ legacyChatUris: true, provider: 'copilot' });
 				const restored = await writer.createSession({ legacyChatUris: true, provider: 'copilot' });
 				await writer.whenCatalogReconciliationIdle();
-				const restarted = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(database), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
+				const restarted = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(database), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
 				registerTestAgentProvider(restarted, copilotAgent);
 				const held = holdPeerStoreWrite(restarted, busy);
 
@@ -3327,7 +3222,7 @@ suite('AgentService (node dispatcher)', () => {
 			await database.registerRuntimeSession(owner.toString(), { provider: 'copilot', startTime: 1, source: 'explicit' }, { checkTombstone: false });
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(new TestSessionDatabase()), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			const internals = svc as unknown as {
 				readonly _catalogReconciliationService: { convertAfterReprojection(session: string): void };
@@ -3460,7 +3355,7 @@ suite('AgentService (node dispatcher)', () => {
 
 		suite('restore from central session state', () => {
 			async function restoreWith(database: TestSessionDatabase, orchestrator: AgentHostDatabase, session: URI): Promise<boolean> {
-				const restarted = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(database), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
+				const restarted = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(database), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
 				registerTestAgentProvider(restarted, copilotAgent);
 				await restarted.restoreSession(session);
 				const state = getStateManager(restarted).getSessionState(session.toString());
@@ -3513,7 +3408,7 @@ suite('AgentService (node dispatcher)', () => {
 					}
 				}
 				const orchestrator = disposables.add(new IdentityMappedDatabase(':memory:'));
-				const restarted = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(new TestSessionDatabase()), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
+				const restarted = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(new TestSessionDatabase()), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
 				registerTestAgentProvider(restarted, copilotAgent);
 				const storageAgent = disposables.add(new MockAgent('copilotcli'));
 				storageAgent.seedSession(URI.parse(storageSession));
@@ -3536,7 +3431,7 @@ suite('AgentService (node dispatcher)', () => {
 				await restoreWith(database, orchestrator, session);
 				await database.setMetadata(AH_META_IS_ARCHIVED_DB_KEY, 'false');
 
-				const listing = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(database), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
+				const listing = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(database), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
 				registerTestAgentProvider(listing, copilotAgent);
 				const listed = (await listing.listSessions()).find(entry => entry.session.toString() === session.toString());
 				assert.strictEqual(((listed?.status ?? 0) & SessionStatus.IsArchived) !== 0, true);
@@ -3555,7 +3450,7 @@ suite('AgentService (node dispatcher)', () => {
 					openDatabase: resource => { opened.push(`open ${resource.toString()}`); return base.openDatabase(resource); },
 					tryOpenDatabase: async resource => { opened.push(`tryOpen ${resource.toString()}`); return base.tryOpenDatabase(resource); },
 				};
-				const listing = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestrator));
+				const listing = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, orchestrator));
 				registerTestAgentProvider(listing, copilotAgent);
 				opened.length = 0;
 				await listing.listSessions();
@@ -5028,7 +4923,7 @@ suite('AgentService (node dispatcher)', () => {
 			}));
 		}
 		const agent = disposables.add(new SyncWorkspaceAgent('copilot'));
-		const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, AgentHostLaunchKind.VSCodeMainProcess));
+		const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, AgentHostLaunchKind.VSCodeMainProcess));
 		registerTestAgentProvider(localService, agent);
 		const folder = URI.file('/workspace');
 		const workspace = { kind: 'workspace' as const, uri: URI.file('/team.code-workspace') };
@@ -6155,7 +6050,7 @@ suite('AgentService (node dispatcher)', () => {
 			await createAgentSession(agent, { session: owner });
 			const localService = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			registerTestAgentProvider(localService, agent);
 			agent.chatContexts.length = 0;
@@ -6495,7 +6390,7 @@ suite('AgentService (node dispatcher)', () => {
 				new NullLogService(), fileService, nullSessionDataService,
 				{ _serviceBrand: undefined } as IProductService,
 				createBlobGitService(new Map([[repo.toString(), repo]]), calls),
-				undefined, undefined, undefined, undefined, globalThis.fetch, [], undefined, undefined, undefined, 0,
+				undefined, undefined, undefined, globalThis.fetch, [], undefined, undefined, undefined, 0,
 			));
 			const agent = new MockAgent('copilot');
 			agent.sessionMetadataOverrides = { workingDirectories: [repo] };
@@ -6667,7 +6562,7 @@ suite('AgentService (node dispatcher)', () => {
 			}
 		}
 
-		function createDeferredTitleTestAgentService(sessionDataService: ISessionDataService, copilotApiService?: TestCopilotApiService): AgentService {
+		function createDeferredTitleTestAgentService(sessionDataService: ISessionDataService, utilityModelService?: TestUtilityModelService): AgentService {
 			return createTestAgentService(
 				new NullLogService(),
 				fileService,
@@ -6677,7 +6572,6 @@ suite('AgentService (node dispatcher)', () => {
 				undefined,
 				undefined,
 				undefined,
-				copilotApiService,
 				undefined,
 				undefined,
 				undefined,
@@ -6689,14 +6583,14 @@ suite('AgentService (node dispatcher)', () => {
 				undefined,
 				'deferred',
 				undefined,
-				copilotApiService,
+				utilityModelService,
 			);
 		}
 
-		async function setupTitleGeneration(copilotApiService: TestCopilotApiService): Promise<{ svc: AgentService; agent: TitleTestAgent; session: URI; db: TestSessionDatabase }> {
+		async function setupTitleGeneration(utilityModelService: TestUtilityModelService): Promise<{ svc: AgentService; agent: TitleTestAgent; session: URI; db: TestSessionDatabase }> {
 			const db = new TestSessionDatabase();
 			const sessionDataService = createSessionDataService(db);
-			const svc = disposables.add(createDeferredTitleTestAgentService(sessionDataService, copilotApiService));
+			const svc = disposables.add(createDeferredTitleTestAgentService(sessionDataService, utilityModelService));
 			const agent = new TitleTestAgent('copilot');
 			disposables.add(toDisposable(() => agent.dispose()));
 			registerTestAgentProvider(svc, agent);
@@ -6914,7 +6808,7 @@ suite('AgentService (node dispatcher)', () => {
 				orchestratorDb = retained;
 			}
 			const createService = () => {
-				const service = disposables.add(createTestAgentService(new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDb));
+				const service = disposables.add(createTestAgentService(new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDb));
 				const agent = disposables.add(new ReadPeerAgent('copilot'));
 				registerTestAgentProvider(service, agent);
 				return { service, agent };
@@ -8894,7 +8788,7 @@ suite('AgentService (node dispatcher)', () => {
 			const catalogDatabase = disposables.add(new AgentHostDatabase(':memory:'));
 			const creating = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const creatingAgent = disposables.add(new DynamicWorkingDirectoryAgent('dynamic'));
 			registerTestAgentProvider(creating, creatingAgent);
@@ -8917,7 +8811,7 @@ suite('AgentService (node dispatcher)', () => {
 
 			const reopened = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const reopenedAgent = disposables.add(new DynamicWorkingDirectoryAgent('dynamic'));
 			reopenedAgent.sessionMetadataOverrides = { workingDirectories: [primary, secondary] };
@@ -9250,8 +9144,8 @@ suite('AgentService (node dispatcher)', () => {
 		});
 
 		test('merges sandboxBySource updates from separate clients atomically without overwriting sibling sources', async () => {
-			const copilotApiService = new TestCopilotApiService();
-			const { svc } = await setupTitleGeneration(copilotApiService);
+			const utilityModelService = new TestUtilityModelService();
+			const { svc } = await setupTitleGeneration(utilityModelService);
 			const configurationService = getConfigurationService(svc);
 
 			svc.dispatchAction(ROOT_STATE_URI, {
@@ -9284,9 +9178,9 @@ suite('AgentService (node dispatcher)', () => {
 		});
 
 		test('generates and persists an AI title after first-turn fallback title', async () => {
-			const copilotApiService = new TestCopilotApiService();
-			copilotApiService.response = '"Fix TypeScript compile errors."';
-			const { svc, agent, session, db } = await setupTitleGeneration(copilotApiService);
+			const utilityModelService = new TestUtilityModelService();
+			utilityModelService.response = '"Fix TypeScript compile errors."';
+			const { svc, agent, session, db } = await setupTitleGeneration(utilityModelService);
 			const titleActions: string[] = [];
 			disposables.add(svc.onDidAction(e => {
 				if (e.action.type === ActionType.SessionTitleChanged) {
@@ -9301,8 +9195,8 @@ suite('AgentService (node dispatcher)', () => {
 
 			assert.deepStrictEqual({
 				titles: titleActions,
-				contextSession: copilotApiService.utilityCalls[0]?.context.session,
-				promptIncludesUserText: copilotApiService.utilityCalls[0]?.request.messages.some(message => message.content.includes('Please help me fix the TypeScript compile errors')),
+				contextSession: utilityModelService.utilityCalls[0]?.context.session,
+				promptIncludesUserText: utilityModelService.utilityCalls[0]?.request.messages.some(message => message.content.includes('Please help me fix the TypeScript compile errors')),
 				persistedTitle: await db.getMetadata('customTitle'),
 			}, {
 				titles: ['Please help me fix the TypeScript compile...', 'Fix TypeScript compile errors'],
@@ -9358,10 +9252,10 @@ suite('AgentService (node dispatcher)', () => {
 		}
 
 		test('deferred title utility does not hold foreground answer or completion delivery', async () => {
-			const copilotApiService = new TestCopilotApiService();
+			const utilityModelService = new TestUtilityModelService();
 			const pendingTitle = new DeferredPromise<string>();
-			copilotApiService.responsePromise = pendingTitle.p;
-			const { svc, agent, session, db } = await setupTitleGeneration(copilotApiService);
+			utilityModelService.responsePromise = pendingTitle.p;
+			const { svc, agent, session, db } = await setupTitleGeneration(utilityModelService);
 			const chat = buildDefaultChatUri(session);
 			const delivered: string[] = [];
 			disposables.add(svc.onDidAction(e => {
@@ -9373,7 +9267,7 @@ suite('AgentService (node dispatcher)', () => {
 			await waitForCondition(agent.onDidSendMessage, () => agent.sendMessageCalls.length === 1, 'foreground send should proceed');
 			await waitForCondition(db.onDidChangeMetadata, async () => await db.getMetadata('customTitle') === 'Add dark mode', 'fallback title should persist independently');
 			assert.deepStrictEqual({
-				utilityCalls: copilotApiService.utilityCalls.length,
+				utilityCalls: utilityModelService.utilityCalls.length,
 				title: await db.getMetadata('customTitle'),
 				explicitRenameAvailable: agent.serverToolHost?.getDefinitionsForSession(session.toString()).find(tool => tool.name === SessionServerToolName.RenameChat)?.description?.includes('when the user explicitly asks'),
 			}, { utilityCalls: 0, title: 'Add dark mode', explicitRenameAvailable: true });
@@ -9386,7 +9280,7 @@ suite('AgentService (node dispatcher)', () => {
 				kind: 'action', resource: URI.parse(chat),
 				action: chatTurnComplete('turn-1', 10),
 			});
-			await waitForCondition(copilotApiService.onDidRequestUtility, () => copilotApiService.utilityCalls.length === 1, 'background refinement should start');
+			await waitForCondition(utilityModelService.onDidRequestUtility, () => utilityModelService.utilityCalls.length === 1, 'background refinement should start');
 			assert.deepStrictEqual({
 				delivered,
 				pendingTitle: !pendingTitle.isSettled,
@@ -9401,10 +9295,10 @@ suite('AgentService (node dispatcher)', () => {
 
 		for (const phase of ['before', 'during', 'after'] as const) {
 			test(`explicit rename_chat wins ${phase} deferred title generation`, async () => {
-				const copilotApiService = new TestCopilotApiService();
+				const utilityModelService = new TestUtilityModelService();
 				const pendingTitle = new DeferredPromise<string>();
-				copilotApiService.responsePromise = pendingTitle.p;
-				const { svc, agent, session, db } = await setupTitleGeneration(copilotApiService);
+				utilityModelService.responsePromise = pendingTitle.p;
+				const { svc, agent, session, db } = await setupTitleGeneration(utilityModelService);
 				const chat = buildDefaultChatUri(session);
 				svc.dispatchAction(chat, chatTurnStarted('turn-1', 'Add dark mode', '2026-01-01T00:00:00Z'), 'test-client', 1);
 				await waitForCondition(agent.onDidSendMessage, () => agent.sendMessageCalls.length === 1, 'foreground send should proceed');
@@ -9421,7 +9315,7 @@ suite('AgentService (node dispatcher)', () => {
 					action: chatTurnComplete('turn-1', 10),
 				});
 				if (phase !== 'before') {
-					await waitForCondition(copilotApiService.onDidRequestUtility, () => copilotApiService.utilityCalls.length === 1, 'refinement should start');
+					await waitForCondition(utilityModelService.onDidRequestUtility, () => utilityModelService.utilityCalls.length === 1, 'refinement should start');
 				}
 				if (phase === 'during') {
 					await rename();
@@ -9435,30 +9329,30 @@ suite('AgentService (node dispatcher)', () => {
 					title: getStateManager(svc).getSessionState(session.toString())?.title,
 					persistedTitle: await db.getMetadata('customTitle'),
 					source: await db.getMetadata(SESSION_CUSTOM_TITLE_SOURCE_KEY),
-					calls: copilotApiService.utilityCalls.length,
+					calls: utilityModelService.utilityCalls.length,
 				}, { title: 'User chosen title', persistedTitle: 'User chosen title', source: AGENT_HOST_TITLE_SOURCE_AGENT, calls: phase === 'before' ? 0 : 1 });
 			});
 		}
 
 		test('deferred naming preserves local /rename without starting utility work', async () => {
-			const copilotApiService = new TestCopilotApiService();
-			const { svc, agent, session, db } = await setupTitleGeneration(copilotApiService);
+			const utilityModelService = new TestUtilityModelService();
+			const { svc, agent, session, db } = await setupTitleGeneration(utilityModelService);
 			svc.dispatchAction(buildDefaultChatUri(session), chatTurnStarted('rename-turn', '/rename Chosen title', '2026-01-01T00:00:00Z'), 'test-client', 1);
 			await waitForCondition(db.onDidChangeMetadata, async () => await db.getMetadata('customTitle') === 'Chosen title', 'local rename should persist');
 			assert.deepStrictEqual({
 				title: getStateManager(svc).getSessionState(session.toString())?.title,
-				utilityCalls: copilotApiService.utilityCalls.length,
+				utilityCalls: utilityModelService.utilityCalls.length,
 				foregroundCalls: agent.sendMessageCalls.length,
 			}, { title: 'Chosen title', utilityCalls: 0, foregroundCalls: 0 });
 		});
 
 		test('leaves fallback title when AI title generation fails', async () => {
-			const copilotApiService = new TestCopilotApiService();
-			copilotApiService.error = new Error('title failed');
-			const { svc, agent, session, db } = await setupTitleGeneration(copilotApiService);
+			const utilityModelService = new TestUtilityModelService();
+			utilityModelService.error = new Error('title failed');
+			const { svc, agent, session, db } = await setupTitleGeneration(utilityModelService);
 
 			await completeTitleGenerationTurn(svc, agent, session, 'Explain workspace search indexing');
-			await waitForCondition(copilotApiService.onDidRequestUtility, () => copilotApiService.utilityCalls.length === 1, 'title generation should be attempted');
+			await waitForCondition(utilityModelService.onDidRequestUtility, () => utilityModelService.utilityCalls.length === 1, 'title generation should be attempted');
 			await waitForCondition(db.onDidChangeMetadata, async () => await db.getMetadata('customTitle') === 'Explain workspace search indexing', 'fallback title should be persisted');
 
 			assert.deepStrictEqual({
@@ -9471,13 +9365,13 @@ suite('AgentService (node dispatcher)', () => {
 		});
 
 		test('does not overwrite a manual rename with delayed AI title', async () => {
-			const copilotApiService = new TestCopilotApiService();
+			const utilityModelService = new TestUtilityModelService();
 			let resolveTitle!: (title: string) => void;
-			copilotApiService.responsePromise = new Promise(resolve => { resolveTitle = resolve; });
-			const { svc, agent, session, db } = await setupTitleGeneration(copilotApiService);
+			utilityModelService.responsePromise = new Promise(resolve => { resolveTitle = resolve; });
+			const { svc, agent, session, db } = await setupTitleGeneration(utilityModelService);
 
 			await completeTitleGenerationTurn(svc, agent, session, 'Create tests for terminal persistence');
-			await waitForCondition(copilotApiService.onDidRequestUtility, () => copilotApiService.utilityCalls.length === 1, 'title generation should be in flight');
+			await waitForCondition(utilityModelService.onDidRequestUtility, () => utilityModelService.utilityCalls.length === 1, 'title generation should be in flight');
 
 			svc.dispatchAction(
 				session.toString(),
@@ -9497,20 +9391,20 @@ suite('AgentService (node dispatcher)', () => {
 		});
 
 		test('aborts pending AI title generation when session is disposed', async () => {
-			const copilotApiService = new TestCopilotApiService();
+			const utilityModelService = new TestUtilityModelService();
 			let resolveTitle!: (title: string) => void;
-			copilotApiService.responsePromise = new Promise(resolve => { resolveTitle = resolve; });
-			const { svc, agent, session, db } = await setupTitleGeneration(copilotApiService);
+			utilityModelService.responsePromise = new Promise(resolve => { resolveTitle = resolve; });
+			const { svc, agent, session, db } = await setupTitleGeneration(utilityModelService);
 
 			await completeTitleGenerationTurn(svc, agent, session, 'Investigate flaky terminal tests');
-			await waitForCondition(copilotApiService.onDidRequestUtility, () => copilotApiService.utilityCalls.length === 1, 'title generation should be in flight');
+			await waitForCondition(utilityModelService.onDidRequestUtility, () => utilityModelService.utilityCalls.length === 1, 'title generation should be in flight');
 
 			await svc.disposeSession(session);
 			resolveTitle('Flaky terminal tests');
 			await Promise.resolve();
 
 			assert.deepStrictEqual({
-				aborted: copilotApiService.utilityCalls[0].options?.cancellationToken?.isCancellationRequested,
+				aborted: utilityModelService.utilityCalls[0].options?.cancellationToken?.isCancellationRequested,
 				state: getStateManager(svc).getSessionState(session.toString()),
 				persistedTitle: await db.getMetadata('customTitle'),
 			}, {
@@ -9521,9 +9415,9 @@ suite('AgentService (node dispatcher)', () => {
 		});
 
 		test('keeps the deferred fallback for imported conversations', async () => {
-			const copilotApiService = new TestCopilotApiService();
-			copilotApiService.response = 'Imported conversation title';
-			const { svc } = await setupTitleGeneration(copilotApiService);
+			const utilityModelService = new TestUtilityModelService();
+			utilityModelService.response = 'Imported conversation title';
+			const { svc } = await setupTitleGeneration(utilityModelService);
 			const imported = await svc.createSession({
 				legacyChatUris: true,
 				provider: 'copilot',
@@ -9540,7 +9434,7 @@ suite('AgentService (node dispatcher)', () => {
 
 			assert.deepStrictEqual({
 				title: getStateManager(svc).getSessionState(imported.toString())?.title,
-				utilityCalls: copilotApiService.utilityCalls.length,
+				utilityCalls: utilityModelService.utilityCalls.length,
 			}, {
 				title: 'Investigate imported conversation',
 				utilityCalls: 0,
@@ -9548,9 +9442,9 @@ suite('AgentService (node dispatcher)', () => {
 		});
 
 		test('preserves a supplied imported conversation title as a durable user title', async () => {
-			const copilotApiService = new TestCopilotApiService();
-			copilotApiService.response = 'Unwanted replacement title';
-			const { svc, agent, db } = await setupTitleGeneration(copilotApiService);
+			const utilityModelService = new TestUtilityModelService();
+			utilityModelService.response = 'Unwanted replacement title';
+			const { svc, agent, db } = await setupTitleGeneration(utilityModelService);
 			const importConversation = {
 				title: 'Original title: keep punctuation & spacing',
 				turns: [{
@@ -9563,7 +9457,7 @@ suite('AgentService (node dispatcher)', () => {
 			};
 			const imported = await svc.createSession({ legacyChatUris: true, provider: 'copilot', importConversation });
 			await completeTitleGenerationTurn(svc, agent, imported, 'Continue the imported conversation');
-			const reopened = disposables.add(createDeferredTitleTestAgentService(createSessionDataService(db), copilotApiService));
+			const reopened = disposables.add(createDeferredTitleTestAgentService(createSessionDataService(db), utilityModelService));
 			const reopenedAgent = disposables.add(new TitleTestAgent('copilot'));
 			await createAgentSession(reopenedAgent, { session: imported });
 			registerTestAgentProvider(reopened, reopenedAgent);
@@ -9573,7 +9467,7 @@ suite('AgentService (node dispatcher)', () => {
 				reopenedTitle: getStateManager(reopened).getSessionState(imported.toString())?.title,
 				persistedTitle: await db.getMetadata('customTitle'),
 				titleSource: await db.getMetadata('customTitleSource'),
-				utilityCalls: copilotApiService.utilityCalls.length,
+				utilityCalls: utilityModelService.utilityCalls.length,
 			}, {
 				title: 'Original title: keep punctuation & spacing',
 				reopenedTitle: 'Original title: keep punctuation & spacing',
@@ -9601,7 +9495,7 @@ suite('AgentService (node dispatcher)', () => {
 		});
 
 		test('uses the existing fallback for a blank imported title', async () => {
-			const { svc } = await setupTitleGeneration(new TestCopilotApiService());
+			const { svc } = await setupTitleGeneration(new TestUtilityModelService());
 			const imported = await svc.createSession({
 				legacyChatUris: true, provider: 'copilot',
 				importConversation: { title: ' \n ', turns: [{ id: 'old', message: { text: 'The original first question', origin: { kind: MessageKind.User } }, responseParts: [], state: TurnState.Complete, usage: undefined }] },
@@ -9610,7 +9504,7 @@ suite('AgentService (node dispatcher)', () => {
 		});
 
 		test('starts the imported default chat on the imported session model, live and after a restart', async () => {
-			const { svc } = await setupTitleGeneration(new TestCopilotApiService());
+			const { svc } = await setupTitleGeneration(new TestUtilityModelService());
 			const turn = (text: string, model: string): Turn => ({ id: text, message: { text, origin: { kind: MessageKind.User }, model: { id: model } }, responseParts: [], state: TurnState.Complete, usage: undefined });
 			const withModel = await svc.createSession({
 				legacyChatUris: true, provider: 'copilot',
@@ -10473,7 +10367,7 @@ suite('AgentService (node dispatcher)', () => {
 			await database.registerRuntimeSession(owner.toString(), { provider: 'codex', startTime: 1, source: 'explicit' }, { checkTombstone: false });
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
+				undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
 			));
 			registerTestAgentProvider(svc, disposables.add(new MockAgent('codex')));
 			const legacyMarked = Array.from({ length: 5 }, (_, index) => AgentSession.uri('codex', `legacy-backing-${index}`));
@@ -10510,7 +10404,7 @@ suite('AgentService (node dispatcher)', () => {
 			await database.registerRuntimeSession(resource.toString(), { provider: 'codex', startTime: 1000, modifiedTime: 2000, source: 'explicit' }, { checkTombstone: false });
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
+				undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
 			));
 			const agent = disposables.add(new MockAgent('codex'));
 			registerTestAgentProvider(svc, agent);
@@ -10530,7 +10424,7 @@ suite('AgentService (node dispatcher)', () => {
 				const createService = () => disposables.add(createTestAgentService(
 					new NullLogService(), fileService, perSession.service,
 					{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
+					undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
 				));
 				const createAgent = () => disposables.add(new class extends PersistedMockAgent {
 					override async createChat(_session: URI, _chat: URI): Promise<IAgentCreateChatResult> {
@@ -10568,7 +10462,7 @@ suite('AgentService (node dispatcher)', () => {
 			const createService = () => disposables.add(createTestAgentService(
 				new NullLogService(), fileService, perSession.service,
 				{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
+				undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
 			));
 			const createAgent = () => disposables.add(new class extends PersistedMockAgent {
 				override async createChat(_session: URI, _chat: URI): Promise<IAgentCreateChatResult> {
@@ -10624,7 +10518,7 @@ suite('AgentService (node dispatcher)', () => {
 			const createService = () => disposables.add(createTestAgentService(
 				new NullLogService(), fileService, perSession.service,
 				{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
+				undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
 			));
 			const createAgent = () => disposables.add(new class extends PersistedMockAgent {
 				override async createChat(_session: URI, _chat: URI): Promise<IAgentCreateChatResult> {
@@ -10710,7 +10604,7 @@ suite('AgentService (node dispatcher)', () => {
 			const createService = () => disposables.add(createTestAgentService(
 				new NullLogService(), fileService, perSession.service,
 				{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
+				undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
 			));
 			const chatMutable = { type: 'string' as const, sessionMutable: true, chatMutable: true };
 			const schema = {
@@ -10778,7 +10672,7 @@ suite('AgentService (node dispatcher)', () => {
 			const createService = () => disposables.add(createTestAgentService(
 				new NullLogService(), fileService, perSession.service,
 				{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
+				undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
 			));
 			const createAgent = () => disposables.add(new class extends PersistedMockAgent {
 				override async createChat(_session: URI, _chat: URI): Promise<IAgentCreateChatResult> {
@@ -10951,7 +10845,7 @@ suite('AgentService (node dispatcher)', () => {
 			};
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), collisionFileService, dataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
+				undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
 			));
 			registerTestAgentProvider(svc, disposables.add(new MockAgent('codex')));
 			const session = await svc.createSession({ legacyChatUris: true, provider: 'codex' });
@@ -10978,7 +10872,7 @@ suite('AgentService (node dispatcher)', () => {
 				}
 				const svc = disposables.add(createTestAgentService(
 					new NullLogService(), fileService, dataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
+					undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
 				));
 				const agent = disposables.add(new MockAgent('codex'));
 				registerTestAgentProvider(svc, agent);
@@ -11006,7 +10900,7 @@ suite('AgentService (node dispatcher)', () => {
 			const database = new TestAgentHostOrchestratorDatabase();
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
+				undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
 			));
 			const entered = new DeferredPromise<void>();
 			const release = new DeferredPromise<void>();
@@ -11126,7 +11020,7 @@ suite('AgentService (node dispatcher)', () => {
 				const sdkMetadata = new Map<string, IAgentChatMetadata>();
 				const createService = () => disposables.add(createTestAgentService(
 					new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
+					undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
 				));
 				const sdkBacking = AgentSession.uri(provider, `sdk-${provider}`);
 				const createAgent = () => disposables.add(new class extends PersistedMockAgent {
@@ -11176,7 +11070,7 @@ suite('AgentService (node dispatcher)', () => {
 				const createService = () => disposables.add(createTestAgentService(
 					new NullLogService(), fileService, perSession.service,
 					{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
+					undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
 				));
 				const agent = disposables.add(new PersistedMockAgent(provider, sdkMetadata));
 				const creating = createService();
@@ -11211,7 +11105,7 @@ suite('AgentService (node dispatcher)', () => {
 			const createService = () => disposables.add(createTestAgentService(
 				new NullLogService(), fileService, perSession.service,
 				{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
+				undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb,
 			));
 			const agent = disposables.add(new MockAgent('copilot'));
 			const creating = createService();
@@ -11483,7 +11377,7 @@ suite('AgentService (node dispatcher)', () => {
 
 		test('retries a transient registry registration failure before reporting creation success', async () => {
 			const db = new TransientRegistryWriteDatabase();
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
 			const agent = disposables.add(new MockAgent('copilot'));
 			registerTestAgentProvider(svc, agent);
 			await svc.listSessions();
@@ -11506,7 +11400,7 @@ suite('AgentService (node dispatcher)', () => {
 			// before the session checks for a catalog, or between that check and its registration.
 			const createWhileImporting = async (importRecords: 'beforeTheCheck' | 'afterTheCheck') => {
 				const orchestratorDatabase = new AgentHostDatabase(':memory:');
-				const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDatabase));
+				const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDatabase));
 				const listable = new DeferredPromise<URI>();
 				const imported = async (session: URI) => {
 					await getProviderMigrations(svc)._initialProviderMigrations.get('copilot');
@@ -11585,7 +11479,6 @@ suite('AgentService (node dispatcher)', () => {
 				createSessionDataService(sessionDatabase),
 				{ _serviceBrand: undefined } as IProductService,
 				createNoopGitService(),
-				undefined,
 				undefined,
 				undefined,
 				undefined,
@@ -12418,7 +12311,7 @@ suite('AgentService (node dispatcher)', () => {
 				}
 			}
 			const database = new GatedDatabase();
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(database), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(database), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
 			const agent = disposables.add(new MultiChatAgent('copilot', {
 				multipleChats: { fork: true }, multipleWorkingDirectories: { immutablePrimary: true },
 			}));
@@ -12472,7 +12365,7 @@ suite('AgentService (node dispatcher)', () => {
 			const catalogDatabase = disposables.add(new GatedCatalogDatabase(':memory:'));
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const agent = disposables.add(new MultiChatAgent('copilot', {
 				multipleChats: { fork: true }, multipleWorkingDirectories: { immutablePrimary: true },
@@ -12609,7 +12502,7 @@ suite('AgentService (node dispatcher)', () => {
 					getRepositoryRoot: async directory => [...checkouts, ...checkouts.map(worktreeOf)].find(checkout => isEqualOrParent(directory, checkout)),
 					getCurrentBranch: async () => 'main',
 				};
-				const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, data.service, { _serviceBrand: undefined } as IProductService, gitService, undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database));
+				const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, data.service, { _serviceBrand: undefined } as IProductService, gitService, undefined, undefined, undefined, undefined, [], undefined, undefined, database));
 				setTestAgentHostWorktreeIsolation(localService, createTestAgentHostWorktreeIsolation({
 					supported: true,
 					createDetachedWorktree: async request => ({ handle: generateUuid(), worktree: worktreeOf(request.workingDirectory!) }),
@@ -13911,7 +13804,7 @@ suite('AgentService (node dispatcher)', () => {
 			}
 			const catalogDatabase = disposables.add(new AgentHostDatabase(':memory:'));
 			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase));
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase));
 			const agent = disposables.add(new MultiChatAgent('copilot', {
 				multipleChats: { fork: true },
 				multipleWorkingDirectories: { immutablePrimary: true },
@@ -14089,7 +13982,7 @@ suite('AgentService (node dispatcher)', () => {
 			const db = new TestSessionDatabase();
 			const catalogDatabase = disposables.add(new AgentHostDatabase(':memory:'));
 			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase));
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase));
 			const agent = disposables.add(new MultiChatAgent('copilot', {
 				multipleChats: { fork: true },
 				multipleWorkingDirectories: { immutablePrimary: true },
@@ -14136,7 +14029,7 @@ suite('AgentService (node dispatcher)', () => {
 			}
 			const catalogDatabase = disposables.add(new SlowCatalogDatabase(':memory:'));
 			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, gitService,
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase));
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase));
 			class MultiChatAgent extends MockAgent {
 				override async createChat(): Promise<IAgentCreateChatResult> {
 					return { providerData: 'peer-backing' };
@@ -14194,7 +14087,7 @@ suite('AgentService (node dispatcher)', () => {
 			const db = new TestSessionDatabase();
 			const catalogDatabase = disposables.add(new AgentHostDatabase(':memory:'));
 			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase));
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase));
 			const agent = disposables.add(new MultiChatAgent('copilot', {
 				multipleChats: { fork: true },
 				multipleWorkingDirectories: { immutablePrimary: true },
@@ -14451,7 +14344,7 @@ suite('AgentService (node dispatcher)', () => {
 			});
 			const perSession = createPerSessionDataService();
 			const database = disposables.add(new PendingWorktreeRemovalDatabase());
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, gitService, undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, gitService, undefined, undefined, undefined, undefined, [], undefined, undefined, database));
 			class MultiChatAgent extends MockAgent {
 				override getDescriptor(): IAgentDescriptor {
 					return { provider: this.id, displayName: this.id, description: this.id, capabilities: { multipleChats: { fork: true, sideChat: true }, multipleWorkingDirectories: {} } };
@@ -14596,7 +14489,7 @@ suite('AgentService (node dispatcher)', () => {
 			const catalogDatabase = new TestAgentHostOrchestratorDatabase();
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(new TestSessionDatabase()), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			registerTestAgentProvider(svc, copilotAgent);
 			const session = await svc.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -14613,7 +14506,7 @@ suite('AgentService (node dispatcher)', () => {
 		test('automatic archive records synced worktree removals without Git or clean-up before startup settles', async () => {
 			const perSession = createPerSessionDataService();
 			const database = disposables.add(new PendingWorktreeRemovalDatabase());
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, database));
 			const removed: string[] = [];
 			setTestAgentHostWorktreeIsolation(svc, createTestAgentHostWorktreeIsolation({
 				readSessionWorktreeForRemoval: async () => ({ worktree: URI.file('/workspace/repository.worktrees/session'), repositoryRoot: URI.file('/workspace/repository'), branchName: 'agents/session' }),
@@ -14693,7 +14586,7 @@ suite('AgentService (node dispatcher)', () => {
 			test(`manual archive records commit removals and unarchive drops them and recreates the worktrees (${owner})`, async () => {
 				const perSession = createPerSessionDataService();
 				const database = disposables.add(new PendingWorktreeRemovalDatabase());
-				const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database));
+				const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, database));
 				registerTestAgentProvider(svc, copilotAgent);
 				const session = await svc.createSession({ legacyChatUris: true, provider: 'copilot' });
 				const handle = generateUuid();
@@ -14967,7 +14860,7 @@ suite('AgentService (node dispatcher)', () => {
 					new NullLogService(), fileService,
 					{ ...perSession.service, deleteSessionData: async resource => { deleted.push(resource.toString()); } },
 					{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
+					undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
 				));
 				const agent = disposables.add(new MockAgent('codex'));
 				if (available) {
@@ -15015,7 +14908,7 @@ suite('AgentService (node dispatcher)', () => {
 					};
 					const createService = () => disposables.add(createTestAgentService(
 						new NullLogService(), fileService, dataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-						undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
+						undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
 					));
 					const backings = new Set<string>();
 					const disposed: { chat: string; backing: string }[] = [];
@@ -15167,7 +15060,7 @@ suite('AgentService (node dispatcher)', () => {
 				const { service, deleted } = recordingDataService();
 				const svc = disposables.add(createTestAgentService(
 					new NullLogService(), fileService, service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 				));
 				registerTestAgentProvider(svc, agent);
 				// Central rows the delete must remove.
@@ -15211,7 +15104,7 @@ suite('AgentService (node dispatcher)', () => {
 				const { service, deleted } = recordingDataService();
 				const svc = disposables.add(createTestAgentService(
 					new NullLogService(), fileService, service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 				));
 				registerTestAgentProvider(svc, agent);
 				await svc.restoreSession(owner);
@@ -15230,7 +15123,7 @@ suite('AgentService (node dispatcher)', () => {
 				const { service, deleted } = recordingDataService();
 				const svc = disposables.add(createTestAgentService(
 					new NullLogService(), fileService, service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 				));
 				registerTestAgentProvider(svc, agent);
 				await svc.restoreSession(owner);
@@ -15267,7 +15160,7 @@ suite('AgentService (node dispatcher)', () => {
 				const { service, perSession } = recordingDataService();
 				const svc = disposables.add(createTestAgentService(
 					new NullLogService(), fileService, service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 				));
 				registerTestAgentProvider(svc, agent);
 				await svc.restoreSession(session);
@@ -15420,7 +15313,7 @@ suite('AgentService (node dispatcher)', () => {
 					},
 				}));
 			}
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDatabase));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDatabase));
 			const agent = disposables.add(new ChatDataDuringDisposalAgent('copilot'));
 			registerTestAgentProvider(svc, agent);
 			const session = await svc.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -15602,7 +15495,7 @@ suite('AgentService (node dispatcher)', () => {
 			const catalogDatabase = new TestAgentHostOrchestratorDatabase();
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(new TestSessionDatabase()), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			registerTestAgentProvider(svc, copilotAgent);
 			const session = await svc.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -15637,7 +15530,7 @@ suite('AgentService (node dispatcher)', () => {
 			const sessionDatabase = new TestSessionDatabase();
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(sessionDatabase), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			registerTestAgentProvider(svc, copilotAgent);
 			const session = await svc.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -15717,7 +15610,7 @@ suite('AgentService (node dispatcher)', () => {
 			const sessionDatabase = new TestSessionDatabase();
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(sessionDatabase), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			registerTestAgentProvider(svc, copilotAgent);
 			const session = await svc.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -16069,7 +15962,7 @@ suite('AgentService (node dispatcher)', () => {
 				...createSessionDataService(),
 				deleteSessionData: async () => { deleteSessionDataCalls++; },
 			};
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
 			const agent = disposables.add(new MockAgent('copilot'));
 			registerTestAgentProvider(svc, agent);
 			const session = await svc.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -16225,7 +16118,7 @@ suite('AgentService (node dispatcher)', () => {
 			}
 		}
 
-		function createExternalSessionService(sessionDataService = createPerSessionDataService().service, orchestratorDatabase?: IAgentHostDatabase, copilotApiService?: TestCopilotApiService, storageResource?: URI): AgentService {
+		function createExternalSessionService(sessionDataService = createPerSessionDataService().service, orchestratorDatabase?: IAgentHostDatabase, utilityModelService?: TestUtilityModelService, storageResource?: URI): AgentService {
 			return disposables.add(createTestAgentService(
 				new NullLogService(),
 				fileService,
@@ -16235,7 +16128,6 @@ suite('AgentService (node dispatcher)', () => {
 				undefined,
 				undefined,
 				undefined,
-				copilotApiService,
 				undefined,
 				[],
 				undefined,
@@ -16251,7 +16143,7 @@ suite('AgentService (node dispatcher)', () => {
 				undefined,
 				undefined,
 				undefined,
-				copilotApiService,
+				utilityModelService,
 			));
 		}
 
@@ -16270,7 +16162,6 @@ suite('AgentService (node dispatcher)', () => {
 				createNoopGitService(),
 				undefined,
 				telemetryService,
-				undefined,
 				undefined,
 				undefined,
 				[],
@@ -17842,7 +17733,7 @@ suite('AgentService (node dispatcher)', () => {
 				const log = new RecordingLog();
 				const svc = disposables.add(createTestAgentService(
 					log, fileService, countingSessionData, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase, undefined, undefined,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase, undefined, undefined,
 					// Passes run only when the test runs them, as user activity runs them every 30 s.
 					{ schedule: () => toDisposable(() => { }) },
 				));
@@ -17896,7 +17787,7 @@ suite('AgentService (node dispatcher)', () => {
 				await sessionData.database(session).createTurn('turn-1');
 				const svc = disposables.add(createTestAgentService(
 					new NullLogService(), fileService, sessionData.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase, undefined, undefined,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase, undefined, undefined,
 					{ schedule: () => toDisposable(() => { }) },
 				));
 				await svc.whenCatalogReconciliationIdle();
@@ -17962,7 +17853,7 @@ suite('AgentService (node dispatcher)', () => {
 				}
 				const svc = disposables.add(createTestAgentService(
 					new NullLogService(), fileService, sessionData.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase, undefined, undefined,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase, undefined, undefined,
 					// Passes run only when the test runs them, as user activity runs them every 30 s.
 					{ schedule: () => toDisposable(() => { }) },
 				));
@@ -19796,10 +19687,10 @@ suite('AgentService (node dispatcher)', () => {
 
 		test('defers titling the two most recently updated untitled external sessions until startup settled', async () => {
 			const now = Date.now();
-			const copilotApiService = new TestCopilotApiService();
+			const utilityModelService = new TestUtilityModelService();
 			const perSession = createPerSessionDataService();
 			const orchestratorDatabase = new TransientRegistryWriteDatabase();
-			const svc = createExternalSessionService(perSession.service, orchestratorDatabase, copilotApiService);
+			const svc = createExternalSessionService(perSession.service, orchestratorDatabase, utilityModelService);
 			const agent = disposables.add(new TimedExternalAgent('copilot'));
 			const oldest = agent.addSession('oldest', now - 3000);
 			const middle = agent.addSession('middle', now - 2000);
@@ -19823,14 +19714,14 @@ suite('AgentService (node dispatcher)', () => {
 				discoveredChat(middle, true, now - 2000),
 				discoveredChat(newest, true, now - 1000),
 			]);
-			const callsBeforeStartupSettled = copilotApiService.utilityCalls.length;
+			const callsBeforeStartupSettled = utilityModelService.utilityCalls.length;
 			await svc.listSessions();
 			svc.markStartupComplete();
 			// The lane is serialized, so settling implies generation finished: no polling.
 			await svc.whenDeferredWorkSettled();
 			await svc.whenCatalogReconciliationIdle();
 
-			const titled = [oldest, middle, newest].filter(session => copilotApiService.utilityCalls.some(
+			const titled = [oldest, middle, newest].filter(session => utilityModelService.utilityCalls.some(
 				call => call.request.messages.some(message => message.content.includes(`prompt of ${buildDefaultChatUri(session)}`))));
 			const persistedTitles = Object.fromEntries(await Promise.all([middle, newest].map(async session => [
 				AgentSession.id(session),
@@ -19844,7 +19735,7 @@ suite('AgentService (node dispatcher)', () => {
 				.map(metadata => [AgentSession.id(metadata.session), metadata.summary]));
 			assert.deepStrictEqual({
 				callsBeforeStartupSettled,
-				callsAfterSettled: copilotApiService.utilityCalls.length,
+				callsAfterSettled: utilityModelService.utilityCalls.length,
 				titled: titled.map(session => AgentSession.id(session)),
 				persistedTitles,
 				titlesAfterRestart,
@@ -20933,7 +20824,7 @@ suite('AgentService (node dispatcher)', () => {
 					sessionData,
 					{ _serviceBrand: undefined } as IProductService,
 					createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+					undefined, undefined, undefined, undefined, undefined, undefined, undefined,
 					database,
 				));
 			}
@@ -23149,7 +23040,7 @@ suite('AgentService (node dispatcher)', () => {
 				}, { checkTombstone: true }),
 				database.markProviderBackfilled('copilot'),
 			]);
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionData.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, database));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionData.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, database));
 			const agent = disposables.add(new class extends MockAgent {
 				legacyCalls = 0;
 
@@ -23361,7 +23252,7 @@ suite('AgentService (node dispatcher)', () => {
 			database.addSessionWithoutExternal({ session: external.toString(), provider: 'claude', startTime: 2, modifiedTime: 2, external: false, source: 'explicit' });
 			const sessionData = createPerSessionDataService();
 			await sessionData.database(internal).setMetadata(AH_META_WORKSPACELESS_DB_KEY, 'false');
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionData.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, database));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionData.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, database));
 
 			await svc.getRegisteredSessions();
 			await svc.getRegisteredSessions();
@@ -23386,7 +23277,7 @@ suite('AgentService (node dispatcher)', () => {
 			}
 			const sessionData = createPerSessionDataService();
 			await sessionData.database(sessions[0]).setMetadata(AH_META_WORKSPACELESS_DB_KEY, 'false');
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionData.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, database));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionData.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, database));
 			const centralReads = spy(database, 'readSessionStateValues');
 			sessionData.databaseOpens.length = 0;
 
@@ -23455,7 +23346,7 @@ suite('AgentService (node dispatcher)', () => {
 				legacyDatabase = undefined;
 
 				database = new AgentHostDatabase(path);
-				const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, database));
+				const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, database));
 				const agent = disposables.add(new MockAgent('copilot'));
 				agent.sessionMetadataOverrides = { startTime: 1, modifiedTime: 1 };
 				const session = AgentSession.uri('copilot', 'legacy-real-database');
@@ -23528,7 +23419,7 @@ suite('AgentService (node dispatcher)', () => {
 				startTime: 1,
 				source: 'restore',
 			}, { checkTombstone: false });
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, database));
 			getConfigurationService(svc).updateRootConfig({ [AgentHostShowExternalSessionsConfigKey]: AgentHostExternalSessionsMode.Last30Days });
 			const agent = disposables.add(new GatedListAgent('copilot'));
 			(agent as unknown as { _sessions: Map<string, URI> })._sessions.set(AgentSession.id(legacy), legacy);
@@ -23564,7 +23455,7 @@ suite('AgentService (node dispatcher)', () => {
 				startTime: 1,
 				source: 'restore',
 			}, { checkTombstone: false });
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, database));
 			getConfigurationService(svc).updateRootConfig({ [AgentHostShowExternalSessionsConfigKey]: AgentHostExternalSessionsMode.Last30Days });
 			const agent = disposables.add(new MockAgent('copilot'));
 			(agent as unknown as { _sessions: Map<string, URI> })._sessions.set(AgentSession.id(existing), existing);
@@ -23902,7 +23793,7 @@ suite('AgentService (node dispatcher)', () => {
 			}
 
 			const db = new TransientRegistryWriteDatabase();
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
 			getConfigurationService(svc).updateRootConfig({ [AgentHostShowExternalSessionsConfigKey]: AgentHostExternalSessionsMode.Last30Days });
 			const healthy = disposables.add(new CatalogAgent('copilot'));
 			const deferred = disposables.add(new DeferredCatalogAgent('claude'));
@@ -23940,7 +23831,7 @@ suite('AgentService (node dispatcher)', () => {
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(),
 				{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
+				undefined, undefined, undefined, undefined, undefined, undefined, undefined, database,
 			));
 			const providerSession = AgentSession.uri('claude', 'excluded-standard');
 			const standard = AgentSession.uri('ahp-session', AgentSession.id(providerSession));
@@ -24012,7 +23903,7 @@ suite('AgentService (node dispatcher)', () => {
 			}
 
 			const db = new TransientRegistryWriteDatabase();
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
 			getConfigurationService(svc).updateRootConfig({ [AgentHostShowExternalSessionsConfigKey]: AgentHostExternalSessionsMode.Last30Days });
 			const agent = disposables.add(new DeferredCatalogAgent('claude'));
 			const session = AgentSession.uri('claude', 'retry-after-write-failure');
@@ -24060,7 +23951,6 @@ suite('AgentService (node dispatcher)', () => {
 				createSessionDataService(),
 				{ _serviceBrand: undefined } as IProductService,
 				createNoopGitService(),
-				undefined,
 				undefined,
 				undefined,
 				undefined,
@@ -24188,7 +24078,7 @@ suite('AgentService (node dispatcher)', () => {
 				}
 			}
 			const db = new TransientRegistryWriteDatabase();
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
 			getConfigurationService(svc).updateRootConfig({ [AgentHostShowExternalSessionsConfigKey]: AgentHostExternalSessionsMode.Last30Days });
 			const copilot = disposables.add(new CatalogAgent('copilot'));
 			const claude = disposables.add(new CatalogAgent('claude'));
@@ -24351,7 +24241,7 @@ suite('AgentService (node dispatcher)', () => {
 			const catalogDatabase = disposables.add(new AgentHostDatabase(':memory:'));
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const agent = disposables.add(new MockAgent('copilot'));
 			registerTestAgentProvider(svc, agent);
@@ -24461,7 +24351,7 @@ suite('AgentService (node dispatcher)', () => {
 			const db = new TransientRegistryWriteDatabase();
 			// Simulate an old database whose legacy one-time marker is set.
 			await db.markSessionRegistryBackfilled();
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
 			getConfigurationService(svc).updateRootConfig({ [AgentHostShowExternalSessionsConfigKey]: AgentHostExternalSessionsMode.Last30Days });
 			const agent = disposables.add(new CountingAgent('copilot'));
 			const legacy = AgentSession.uri('copilot', 'old-db-native-session');
@@ -24718,7 +24608,7 @@ suite('AgentService (node dispatcher)', () => {
 			const catalogDatabase = disposables.add(new AgentHostDatabase(':memory:'));
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const agent = disposables.add(new MissingMetadataAgent('copilot'));
 			registerTestAgentProvider(svc, agent);
@@ -24816,7 +24706,7 @@ suite('AgentService (node dispatcher)', () => {
 				startTime: 1,
 				source: 'restore',
 			}, { checkTombstone: false });
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionData.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionData.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, database));
 			const agent = disposables.add(new DelayedMigrationAgent('copilot'));
 			agent.sessionMetadataOverrides = { summary: 'Provider Title' };
 			(agent as unknown as { _sessions: Map<string, URI> })._sessions.set(AgentSession.id(session), session);
@@ -25121,7 +25011,6 @@ suite('AgentService (node dispatcher)', () => {
 				undefined,
 				undefined,
 				undefined,
-				undefined,
 				[],
 				undefined,
 				undefined,
@@ -25345,7 +25234,7 @@ suite('AgentService (node dispatcher)', () => {
 			const database = disposables.add(new AgentHostDatabase(':memory:'));
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			const agent = disposables.add(new MockAgent('copilotcli'));
 			registerTestAgentProvider(svc, agent);
@@ -25509,7 +25398,6 @@ suite('AgentService (node dispatcher)', () => {
 				createSessionDataService(),
 				{ _serviceBrand: undefined } as IProductService,
 				createNoopGitService(),
-				undefined,
 				undefined,
 				undefined,
 				undefined,
@@ -27013,7 +26901,7 @@ suite('AgentService (node dispatcher)', () => {
 			const db = new TestSessionDatabase();
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 				undefined, undefined, { schedule: () => toDisposable(() => { }) },
 			));
 			registerTestAgentProvider(svc, copilotAgent);
@@ -27037,7 +26925,7 @@ suite('AgentService (node dispatcher)', () => {
 			const catalogDatabase = new TransientlyFailingCatalogDatabase();
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 				undefined, undefined, { schedule: () => toDisposable(() => { }) },
 			));
 			registerTestAgentProvider(svc, copilotAgent);
@@ -27068,7 +26956,7 @@ suite('AgentService (node dispatcher)', () => {
 			await svc.shutdown();
 			const restartedService = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const [restarted] = await restartedService.listSessions();
 			const catalog = catalogDataOf(await catalogDatabase.getSessionV2(sessionKey));
@@ -27185,7 +27073,7 @@ suite('AgentService (node dispatcher)', () => {
 				const catalogDatabase = new TestAgentHostOrchestratorDatabase();
 				const svc = disposables.add(createTestAgentService(
 					new NullLogService(), fileService, createSessionDataService(new TestSessionDatabase()), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 				));
 				registerTestAgentProvider(svc, copilotAgent);
 				const session = await svc.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -27779,7 +27667,7 @@ suite('AgentService (node dispatcher)', () => {
 
 		test('rejects restoring a session that has been explicitly deleted (tombstoned) without resurrecting it', async () => {
 			const database = disposables.add(new AgentHostDatabase(':memory:'));
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, database));
 			const agent = disposables.add(new MockAgent('copilot'));
 			const cliAgent = disposables.add(new MockAgent('copilotcli'));
 			registerTestAgentProvider(svc, agent);
@@ -28048,7 +27936,7 @@ suite('AgentService (node dispatcher)', () => {
 			test('probes a deferred catalog after persisted backfill before reporting a session missing', async () => {
 				const db = new TransientRegistryWriteDatabase();
 				await db.markProviderBackfilled('copilot');
-				const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
+				const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
 				const agent = disposables.add(new StartupRaceAgent('copilot'));
 				const session = AgentSession.uri('copilot', 'deferred-after-backfill');
 				seedSession(agent, session);
@@ -28083,7 +27971,7 @@ suite('AgentService (node dispatcher)', () => {
 				const session = AgentSession.uri('copilot', 'registered-but-unavailable');
 				await db.registerSessionV2(session.toString(), { provider: 'copilot', startTime: 1, source: 'restore' }, { checkTombstone: false });
 				await db.markSessionsV2Backfilled('copilot', AGENT_HOST_CATALOG_PAYLOAD_VERSION);
-				const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
+				const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, db));
 				const agent = disposables.add(new StartupRaceAgent('copilot'));
 				agent.migrationGate.complete();
 				registerTestAgentProvider(svc, agent);
@@ -28687,7 +28575,7 @@ suite('AgentService (node dispatcher)', () => {
 				}
 				// A server-spawned host (e.g. for a remote window) reports its launch kind, so local and remote migration can be compared.
 				const hostLaunchKind = scenario === 'migrated' ? AgentHostLaunchKind.VSCodeCLI : AgentHostLaunchKind.Unknown;
-				const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(new TestSessionDatabase()), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, telemetry, undefined, undefined, undefined, undefined, hostLaunchKind));
+				const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(new TestSessionDatabase()), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, telemetry, undefined, undefined, undefined, hostLaunchKind));
 				registerTestAgentProvider(localService, disposables.add(new MigrationAgent()));
 				if (scenario === 'skipped' || scenario === 'migrated') {
 					await localService.restoreSession(session);
@@ -29112,7 +29000,6 @@ suite('AgentService (node dispatcher)', () => {
 				undefined,
 				undefined,
 				undefined,
-				undefined,
 				[],
 				undefined,
 				undefined,
@@ -29166,7 +29053,6 @@ suite('AgentService (node dispatcher)', () => {
 				createSessionDataService(sessionDatabase),
 				{ _serviceBrand: undefined } as IProductService,
 				createNoopGitService(),
-				undefined,
 				undefined,
 				undefined,
 				undefined,
@@ -29425,7 +29311,7 @@ suite('AgentService (node dispatcher)', () => {
 				const catalogDatabase = new TransientlyFailingCatalogDatabase();
 				const localService = disposables.add(createTestAgentService(
 					new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 				));
 				registerTestAgentProvider(localService, copilotAgent);
 				const session = await localService.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -29922,7 +29808,7 @@ suite('AgentService (node dispatcher)', () => {
 			const database = new TestSessionDatabase();
 			const sessionDataService = createSessionDataService(database);
 			const orchestratorDatabase = new TestAgentHostOrchestratorDatabase();
-			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 			const agent = disposables.add(new ArchivedAdoptableAgent());
 			(agent as unknown as { _sessions: Map<string, URI> })._sessions.set(AgentSession.id(archivedAdoptableUri), archivedAdoptableUri);
 			registerTestAgentProvider(svc, agent);
@@ -29966,7 +29852,7 @@ suite('AgentService (node dispatcher)', () => {
 			const persistedArchived = await database.getMetadata(AH_META_IS_ARCHIVED_DB_KEY);
 
 			// Simulate reload: a fresh AgentService reading from the same databases lists the session as unarchived and adopted.
-			const reloadedSvc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+			const reloadedSvc = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 			registerTestAgentProvider(reloadedSvc, disposables.add(new ArchivedAdoptableAgent()));
 			const listedAfterReload = (await reloadedSvc.listSessions()).find(s => s.session.toString() === archivedAdoptableUri.toString());
 
@@ -30230,49 +30116,6 @@ suite('AgentService (node dispatcher)', () => {
 			assert.ok(mdParts.some(p => p.content.includes('3 issues')), 'Should have the final markdown response');
 		});
 
-		test('inner assistant messages from subagent do not create extra turns (fixture)', async () => {
-			registerTestAgentProvider(service, copilotAgent);
-			const { session } = await createAgentSession(copilotAgent);
-			const sessions = await copilotAgent.listSessions();
-			const sessionResource = sessions[0].session;
-
-			// Load real SDK events from fixture (sanitized from ~/.copilot/session-state/)
-			copilotAgent.sessionMessages = await loadFixtureMessages('subagent-session.jsonl', session);
-
-			await service.restoreSession(sessionResource);
-
-			const state = getStateManager(service).getSessionState(sessionResource.toString());
-			assert.ok(state);
-			assert.strictEqual(state!.turns.length, 1, `Expected 1 turn but got ${state!.turns.length}: ${state!.turns.map(t => `"${t.message.text.substring(0, 40)}"`).join(', ')}`);
-			assert.strictEqual(state!.turns[0].message.text, 'Run a sync subagent to do some searches, just testing subagent rendering');
-			assert.strictEqual(state!.turns[0].state, TurnState.Complete);
-
-			// Should have the parent subagent tool call with subagent content
-			const toolCallParts = state!.turns[0].responseParts.filter((p): p is ToolCallResponsePart => p.kind === ResponsePartKind.ToolCall);
-			const parentTc = toolCallParts.find(p => p.toolCall.toolName === 'task');
-			assert.ok(parentTc, 'Should have a task tool call');
-			assert.strictEqual(parentTc!.toolCall._meta?.toolKind, 'subagent');
-
-			// Inner tool calls should NOT be in the parent turn — they belong
-			// to the child subagent session.
-			const parentToolCallId = parentTc!.toolCall.toolCallId;
-			const nonParentTools = toolCallParts.filter(p => p.toolCall.toolCallId !== parentToolCallId);
-			assert.strictEqual(nonParentTools.length, 0, `Parent turn should only contain the task tool call, but found ${nonParentTools.length} extra tool calls`);
-
-			// Subscribe to the child subagent session and verify inner tools
-			const childSessionUri = buildSubagentSessionUri(sessionResource.toString(), parentToolCallId);
-			const snapshot = await service.subscribe(URI.parse(childSessionUri), 'client-test');
-			assert.ok(snapshot?.state, 'Child session snapshot should exist');
-			const childState = getStateManager(service).getSessionState(childSessionUri);
-			assert.ok(childState, 'Child session state should exist');
-			assert.strictEqual(childState!.turns.length, 1, 'Child session should have 1 turn');
-			const childToolParts = childState!.turns[0].responseParts.filter((p): p is ToolCallResponsePart => p.kind === ResponsePartKind.ToolCall);
-			assert.ok(childToolParts.length > 0, `Child session should have inner tool calls but got ${childToolParts.length}`);
-
-			// Should have the final markdown
-			const mdParts = state!.turns[0].responseParts.filter((p): p is MarkdownResponsePart => p.kind === ResponsePartKind.Markdown);
-			assert.ok(mdParts.length > 0, 'Should have markdown content');
-		});
 
 		test('registers subagent summaries without loading child transcripts until subscription', async () => {
 			class LazySubagentMockAgent extends MockAgent {
@@ -30369,7 +30212,7 @@ suite('AgentService (node dispatcher)', () => {
 				};
 				const createService = () => disposables.add(createTestAgentService(
 					log, fileService, backing.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 				));
 				// Disposing does not drain session state like shutdown does; a mirror flush still running would hit the closed database.
 				const disposeService = async (service: AgentService) => {
@@ -30495,7 +30338,7 @@ suite('AgentService (node dispatcher)', () => {
 				];
 				const svc = disposables.add(createTestAgentService(
 					new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 				));
 				registerTestAgentProvider(svc, agent);
 				await svc.restoreSession(session);
@@ -30540,7 +30383,7 @@ suite('AgentService (node dispatcher)', () => {
 			];
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			registerTestAgentProvider(svc, agent);
 			const now = new Date().toISOString();
@@ -30607,7 +30450,7 @@ suite('AgentService (node dispatcher)', () => {
 			await database.registerChatCatalogV2(session.toString(), { defaultChat: { chat: defaultChat, order: 0 }, peers: [], privateDescendants: [] });
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			registerTestAgentProvider(svc, disposables.add(new MockAgent('copilot')));
 			const now = new Date().toISOString();
@@ -30687,7 +30530,7 @@ suite('AgentService (node dispatcher)', () => {
 			];
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, backing.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			registerTestAgentProvider(svc, agent);
 			const internals = svc as unknown as {
@@ -30896,7 +30739,7 @@ suite('AgentService (node dispatcher)', () => {
 			const agent = disposables.add(new MockAgent('copilot'));
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			const stateManager = getStateManager(svc);
 			const now = new Date().toISOString();
@@ -30993,7 +30836,7 @@ suite('AgentService (node dispatcher)', () => {
 			const agent = disposables.add(new MockAgent('copilot'));
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, backing.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			const stateManager = getStateManager(svc);
 			const now = new Date().toISOString();
@@ -31062,7 +30905,7 @@ suite('AgentService (node dispatcher)', () => {
 			const agent = disposables.add(new MockAgent('copilot'));
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, backing.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			const stateManager = getStateManager(svc);
 			const now = new Date().toISOString();
@@ -31197,7 +31040,7 @@ suite('AgentService (node dispatcher)', () => {
 				const agent = disposables.add(new MockAgent('copilot'));
 				const svc = disposables.add(createTestAgentService(
 					new NullLogService(), fileService, backing, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 				));
 				const stateManager = getStateManager(svc);
 				const now = new Date().toISOString();
@@ -31304,7 +31147,7 @@ suite('AgentService (node dispatcher)', () => {
 			const agent = disposables.add(new MockAgent('copilot'));
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, backing.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			const stateManager = getStateManager(svc);
 			const now = new Date().toISOString();
@@ -31381,7 +31224,7 @@ suite('AgentService (node dispatcher)', () => {
 			const agent = disposables.add(new MockAgent('copilot'));
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, backing.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			const stateManager = getStateManager(svc);
 			const now = new Date().toISOString();
@@ -31452,7 +31295,7 @@ suite('AgentService (node dispatcher)', () => {
 				];
 				const svc = disposables.add(createTestAgentService(
 					new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 				));
 				registerTestAgentProvider(svc, agent);
 				const now = new Date().toISOString();
@@ -31751,7 +31594,7 @@ suite('AgentService (node dispatcher)', () => {
 			await createAgentSession(agent, { session: owner });
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			registerTestAgentProvider(svc, agent);
 
@@ -31795,7 +31638,7 @@ suite('AgentService (node dispatcher)', () => {
 			];
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			registerTestAgentProvider(svc, agent);
 			await waitForInitialProviderMigration(svc, agent);
@@ -31836,7 +31679,7 @@ suite('AgentService (node dispatcher)', () => {
 			];
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			registerTestAgentProvider(svc, agent);
 
@@ -31930,7 +31773,7 @@ suite('AgentService (node dispatcher)', () => {
 			await createAgentSession(agent, { session: owner });
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			registerTestAgentProvider(svc, agent);
 			await svc.restoreSession(owner);
@@ -31969,7 +31812,7 @@ suite('AgentService (node dispatcher)', () => {
 			await createAgentSession(agent, { session: owner });
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			registerTestAgentProvider(svc, agent);
 
@@ -32038,7 +31881,7 @@ suite('AgentService (node dispatcher)', () => {
 			}
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			registerTestAgentProvider(svc, agent);
 			const subscribe = async (chat: string) => {
@@ -32101,7 +31944,7 @@ suite('AgentService (node dispatcher)', () => {
 			];
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			registerTestAgentProvider(svc, agent);
 
@@ -32120,60 +31963,6 @@ suite('AgentService (node dispatcher)', () => {
 			});
 		});
 
-		test('inner assistant messages from subagent route via envelope agentId (fixture)', async () => {
-			// Regression for the SDK migration away from the deprecated
-			// `data.parentToolCallId` to the envelope-level `agentId`. Newer
-			// session logs only tag subagent events with `agentId`, so the
-			// reopen/replay path must resolve those back to the parent tool
-			// call id — otherwise the subagent's assistant messages leak into
-			// the main session as extra turns.
-			registerTestAgentProvider(service, copilotAgent);
-			const { session } = await createAgentSession(copilotAgent);
-			const sessions = await copilotAgent.listSessions();
-			const sessionResource = sessions[0].session;
-
-			copilotAgent.sessionMessages = await loadFixtureMessages('subagent-session-agentid.jsonl', session);
-
-			await service.restoreSession(sessionResource);
-
-			const state = getStateManager(service).getSessionState(sessionResource.toString());
-			assert.ok(state);
-			assert.strictEqual(state!.turns.length, 1, `Expected 1 turn but got ${state!.turns.length}: ${state!.turns.map(t => `"${t.message.text.substring(0, 40)}"`).join(', ')}`);
-			assert.strictEqual(state!.turns[0].message.text, 'Run a sync subagent to do some searches, just testing subagent rendering');
-			assert.strictEqual(state!.turns[0].state, TurnState.Complete);
-
-			// Should have the parent subagent tool call with subagent content.
-			const toolCallParts = state!.turns[0].responseParts.filter((p): p is ToolCallResponsePart => p.kind === ResponsePartKind.ToolCall);
-			const parentTc = toolCallParts.find(p => p.toolCall.toolName === 'task');
-			assert.ok(parentTc, 'Should have a task tool call');
-			assert.strictEqual(parentTc!.toolCall._meta?.toolKind, 'subagent');
-
-			// Inner tool calls should NOT be in the parent turn — they belong
-			// to the child subagent session.
-			const parentToolCallId = parentTc!.toolCall.toolCallId;
-			const nonParentTools = toolCallParts.filter(p => p.toolCall.toolCallId !== parentToolCallId);
-			assert.strictEqual(nonParentTools.length, 0, `Parent turn should only contain the task tool call, but found ${nonParentTools.length} extra tool calls`);
-
-			// The subagent's inner assistant message must not surface in the
-			// parent transcript.
-			const mdParts = state!.turns[0].responseParts.filter((p): p is MarkdownResponsePart => p.kind === ResponsePartKind.Markdown);
-			assert.ok(
-				mdParts.every(p => !p.content.startsWith('Perfect! I now have enough information')),
-				'Subagent inner assistant message should not leak into the parent turn',
-			);
-			assert.ok(mdParts.length > 0, 'Should have markdown content');
-
-			// Subscribe to the child subagent session and verify inner tools
-			// and the subagent's assistant message landed there.
-			const childSessionUri = buildSubagentSessionUri(sessionResource.toString(), parentToolCallId);
-			const snapshot = await service.subscribe(URI.parse(childSessionUri), 'client-test');
-			assert.ok(snapshot?.state, 'Child session snapshot should exist');
-			const childState = getStateManager(service).getSessionState(childSessionUri);
-			assert.ok(childState, 'Child session state should exist');
-			assert.strictEqual(childState!.turns.length, 1, 'Child session should have 1 turn');
-			const childToolParts = childState!.turns[0].responseParts.filter((p): p is ToolCallResponsePart => p.kind === ResponsePartKind.ToolCall);
-			assert.ok(childToolParts.length > 0, `Child session should have inner tool calls but got ${childToolParts.length}`);
-		});
 
 		test('coalesces concurrent restores for the same subagent session', async () => {
 			class BlockingSubagentAgent extends MockAgent {
@@ -32405,7 +32194,7 @@ suite('AgentService (node dispatcher)', () => {
 			await creating.createChat(session, peerChat, { workingDirectories: [secondary] });
 
 			const reopened = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, getTestAgentHostDatabase(creating)));
+				undefined, undefined, undefined, undefined, [], undefined, undefined, getTestAgentHostDatabase(creating)));
 			const reopenedAgent = disposables.add(new MultiWorkspaceChatAgent('copilot'));
 			reopenedAgent.sessionMetadataOverrides = { workingDirectories: [primary, secondary] };
 			(reopenedAgent as unknown as { _sessions: Map<string, URI> })._sessions.set(AgentSession.id(session), session);
@@ -32929,7 +32718,7 @@ suite('AgentService (node dispatcher)', () => {
 
 		test('fork publishes an explicit normalized title without automatic refinement', async () => {
 			const sessionData = createPerSessionDataService();
-			const copilotApiService = new TestCopilotApiService();
+			const utilityModelService = new TestUtilityModelService();
 			const localService = disposables.add(createTestAgentService(
 				new NullLogService(),
 				fileService,
@@ -32939,7 +32728,18 @@ suite('AgentService (node dispatcher)', () => {
 				undefined,
 				undefined,
 				undefined,
-				copilotApiService,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				utilityModelService,
 			));
 			const forkedTitleCalls: unknown[][] = [];
 			(localService as unknown as { _sideEffects: { generateForkedTitle: (...args: unknown[]) => void } })._sideEffects.generateForkedTitle = (...args) => forkedTitleCalls.push(args);
@@ -33018,7 +32818,7 @@ suite('AgentService (node dispatcher)', () => {
 
 		test('bare fork keeps its automatic placeholder and refinement scheduling', async () => {
 			const sessionData = createPerSessionDataService();
-			const copilotApiService = new TestCopilotApiService();
+			const utilityModelService = new TestUtilityModelService();
 			const localService = disposables.add(createTestAgentService(
 				new NullLogService(),
 				fileService,
@@ -33028,7 +32828,18 @@ suite('AgentService (node dispatcher)', () => {
 				undefined,
 				undefined,
 				undefined,
-				copilotApiService,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				utilityModelService,
 			));
 			const forkedTitleCalls: unknown[][] = [];
 			(localService as unknown as { _sideEffects: { generateForkedTitle: (...args: unknown[]) => void } })._sideEffects.generateForkedTitle = (...args) => forkedTitleCalls.push(args);
@@ -33318,7 +33129,6 @@ suite('AgentService (node dispatcher)', () => {
 				undefined,
 				undefined,
 				undefined,
-				undefined,
 				[],
 				undefined,
 				undefined,
@@ -33412,7 +33222,7 @@ suite('AgentService (node dispatcher)', () => {
 			const database = disposables.add(new AgentHostDatabase(':memory:'));
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			// Like Copilot, a provisional provider returns backing data that is persisted before the session is hidden.
 			class ProvisionalBackedAgent extends MockAgent {
@@ -33458,7 +33268,7 @@ suite('AgentService (node dispatcher)', () => {
 			const database = disposables.add(new AgentHostDatabase(':memory:'));
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			registerTestAgentProvider(svc, disposables.add(new MockAgent('copilot')));
 			const session = await svc.createSession({
@@ -33509,7 +33319,7 @@ suite('AgentService (node dispatcher)', () => {
 			const database = disposables.add(new HiddenSessionDatabase(':memory:'));
 			const createService = () => disposables.add(createTestAgentService(
 				new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			const creating = createService();
 			registerTestAgentProvider(creating, disposables.add(new BackedAgent('copilot')));
@@ -33737,7 +33547,7 @@ suite('AgentService (node dispatcher)', () => {
 		async function createScratchService(capabilities: IAgentCapabilities = { multipleChats: { fork: true, sideChat: true }, multipleWorkingDirectories: { immutablePrimary: true } }, orchestrator?: IAgentHostDatabase, providerId = 'copilot') {
 			const scratchFileService = createInMemoryFileService(disposables, Schemas.file);
 			disposables.add(scratchFileService.registerProvider(Schemas.inMemory, disposables.add(new InMemoryFileSystemProvider())));
-			const svc = disposables.add(createTestAgentService(new NullLogService(), scratchFileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), scratchFileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
 			const agent = disposables.add(new ScratchChatAgent(providerId, capabilities));
 			agent.resolvedWorkingDirectory = sessionScratchDir;
 			registerTestAgentProvider(svc, agent);
@@ -33810,7 +33620,7 @@ suite('AgentService (node dispatcher)', () => {
 				orchestrator.listScratchFolders = async () => { await gate; return list(); };
 			}
 			const files = createInMemoryFileService(disposables, Schemas.file);
-			const svc = disposables.add(createTestAgentService(new NullLogService(), files, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
+			const svc = disposables.add(createTestAgentService(new NullLogService(), files, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
 			return { svc, folder, orchestrator };
 		}
 
@@ -35073,7 +34883,7 @@ suite('AgentService (node dispatcher)', () => {
 			await getTestSessionStateStore(svc).whenIdle(undefined);
 
 			const reopened = disposables.add(createTestAgentService(new NullLogService(), files, sessionDataService, { _serviceBrand: undefined } as IProductService, gitService,
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, getTestAgentHostDatabase(svc)));
+				undefined, undefined, undefined, undefined, [], undefined, undefined, getTestAgentHostDatabase(svc)));
 			const reopenedAgent = disposables.add(new RebindAgent('copilot', { multipleChats: { fork: true }, multipleWorkingDirectories: { immutablePrimary: true } }));
 			reopenedAgent.sessionMetadataOverrides = { workingDirectories: [primary, repository] };
 			(reopenedAgent as unknown as { _sessions: Map<string, URI> })._sessions.set(AgentSession.id(session), session);
@@ -35315,7 +35125,7 @@ suite('AgentService (node dispatcher)', () => {
 			const database = new RetainedAgentHostDatabase(':memory:');
 			disposables.add(toDisposable(() => void database.release()));
 			const createService = (session?: URI) => {
-				const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, data.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database));
+				const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, data.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, database));
 				const agent = disposables.add(new SideChatAgent('copilot'));
 				if (session) {
 					agent.seedSession(session);
@@ -35390,7 +35200,6 @@ suite('AgentService (node dispatcher)', () => {
 				sessionData.service,
 				{ _serviceBrand: undefined } as IProductService,
 				createNoopGitService(),
-				undefined,
 				undefined,
 				undefined,
 				undefined,
@@ -35630,7 +35439,7 @@ suite('AgentService (node dispatcher)', () => {
 				const database = new RetainedAgentHostDatabase(':memory:');
 				disposables.add(toDisposable(() => void database.release()));
 				const createService = (knownSession?: URI) => {
-					const service = disposables.add(createTestAgentService(new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database));
+					const service = disposables.add(createTestAgentService(new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, database));
 					const agent = disposables.add(new SideChatAgent('copilot'));
 					if (knownSession) {
 						agent.seedSession(knownSession);
@@ -35696,7 +35505,7 @@ suite('AgentService (node dispatcher)', () => {
 			disposables.add(toDisposable(() => void database.release()));
 			const primary = URI.file('/workspace/primary');
 			const createService = (knownSession?: URI) => {
-				const service = disposables.add(createTestAgentService(new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database));
+				const service = disposables.add(createTestAgentService(new NullLogService(), fileService, perSession.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, database));
 				const agent = disposables.add(new SideChatAgent('copilot', {
 					multipleChats: { fork: true },
 					multipleWorkingDirectories: { immutablePrimary: true },
@@ -35984,7 +35793,7 @@ suite('AgentService (node dispatcher)', () => {
 
 		test('host-restore-slice: restoring a legacy default chat recovers before canonical materialization and persists additively', async () => {
 			const db = new TestSessionDatabase();
-			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
+			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
 			const agent = disposables.add(new RecoveringDefaultChatAgent('copilot'));
 			registerTestAgentProvider(localService, agent);
 
@@ -36056,7 +35865,7 @@ suite('AgentService (node dispatcher)', () => {
 
 		test('host-restore-slice: a second restore reads the recovered providerData directly and never re-recovers or re-persists it', async () => {
 			const db = new TestSessionDatabase();
-			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
+			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
 			const agent = disposables.add(new RecoveringDefaultChatAgent('copilot'));
 			registerTestAgentProvider(localService, agent);
 
@@ -36086,7 +35895,7 @@ suite('AgentService (node dispatcher)', () => {
 
 		test('host-restore-slice: a canonical default-chat providerData blob is never rewritten by a recovered materializeChat result', async () => {
 			const db = new TestSessionDatabase();
-			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
+			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
 			const agent = disposables.add(new RecoveringDefaultChatAgent('copilot'));
 			registerTestAgentProvider(localService, agent);
 
@@ -36880,7 +36689,6 @@ suite('AgentService (node dispatcher)', () => {
 				undefined,
 				undefined,
 				undefined,
-				undefined,
 				[],
 				undefined,
 				undefined,
@@ -36935,7 +36743,7 @@ suite('AgentService (node dispatcher)', () => {
 			const localService = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(db),
 				{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			registerTestAgentProvider(localService, disposables.add(new MultiChatAgent('copilot')));
 			const session = await localService.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -36965,7 +36773,7 @@ suite('AgentService (node dispatcher)', () => {
 			const localService = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(db),
 				{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			registerTestAgentProvider(localService, disposables.add(new MultiChatAgent('copilot')));
 			const session = await localService.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -37001,7 +36809,7 @@ suite('AgentService (node dispatcher)', () => {
 			const localService = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(db),
 				{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			registerTestAgentProvider(localService, disposables.add(new GatedCreateAgent('copilot')));
 			const session = await localService.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -37057,7 +36865,6 @@ suite('AgentService (node dispatcher)', () => {
 				createSessionDataService(db),
 				{ _serviceBrand: undefined } as IProductService,
 				createNoopGitService(),
-				undefined,
 				undefined,
 				undefined,
 				undefined,
@@ -37139,7 +36946,7 @@ suite('AgentService (node dispatcher)', () => {
 			const localService = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(db),
 				{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const agent = disposables.add(new MockAgent('copilot'));
 
@@ -37179,7 +36986,7 @@ suite('AgentService (node dispatcher)', () => {
 			const localService = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(db),
 				{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 
 			const chats = await (localService as unknown as {
@@ -37236,7 +37043,7 @@ suite('AgentService (node dispatcher)', () => {
 			const localService = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, sessionDataService,
 				{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const agent = disposables.add(new LegacyBackingAgent('copilot'));
 			registerTestAgentProvider(localService, agent);
@@ -37290,7 +37097,6 @@ suite('AgentService (node dispatcher)', () => {
 				createSessionDataService(db),
 				{ _serviceBrand: undefined } as IProductService,
 				createNoopGitService(),
-				undefined,
 				undefined,
 				undefined,
 				undefined,
@@ -37477,7 +37283,7 @@ suite('AgentService (node dispatcher)', () => {
 				}
 			}
 			const db = new TestSessionDatabase();
-			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
+			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
 			const agent = disposables.add(new BackedPeerChatAgent('copilot'));
 			registerTestAgentProvider(localService, agent);
 			const session = await localService.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -37658,7 +37464,7 @@ suite('AgentService (node dispatcher)', () => {
 
 		test('restores a legacy read session with its default chat read', async () => {
 			const db = new TestSessionDatabase();
-			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
+			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
 			const agent = disposables.add(new MockAgent('copilot'));
 			registerTestAgentProvider(localService, agent);
 			const session = await localService.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -37767,7 +37573,7 @@ suite('AgentService (node dispatcher)', () => {
 				}
 			}
 			const db = new TestSessionDatabase();
-			let localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
+			let localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
 			const agent = disposables.add(new MultiChatAgent('copilot'));
 			registerTestAgentProvider(localService, agent);
 			const session = await localService.createSession({ legacyChatUris: true, provider: 'copilot' });
@@ -37779,7 +37585,7 @@ suite('AgentService (node dispatcher)', () => {
 			await db.setChatDraft(peerUri, { text: 'Persisted draft', origin: { kind: MessageKind.User } });
 
 			// The rows above were written by an older build that knows no central state, so the restore imports them from scratch.
-			localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
+			localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
 			registerTestAgentProvider(localService, agent);
 			await localService.restoreSession(session);
 
@@ -39054,7 +38860,7 @@ suite('AgentService (node dispatcher)', () => {
 				});
 				const svc = disposables.add(createTestAgentService(
 					new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+					undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 				));
 				registerTestAgentProvider(svc, disposables.add(new MultiChatAgent('copilot')));
 				await svc.restoreSession(session);
@@ -39100,7 +38906,7 @@ suite('AgentService (node dispatcher)', () => {
 					});
 					const svc = disposables.add(createTestAgentService(
 						new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-						undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+						undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 					));
 					const agent = disposables.add(new ColdAgent('copilot'));
 					registerTestAgentProvider(svc, agent);
@@ -39138,7 +38944,7 @@ suite('AgentService (node dispatcher)', () => {
 			await database.updateSessionV2External([{ session: session.toString(), external: false }]);
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			registerTestAgentProvider(svc, disposables.add(new LegacyAgent('copilot')));
 			const before = getStateManager(svc).getDefaultChat(session.toString());
@@ -39180,7 +38986,7 @@ suite('AgentService (node dispatcher)', () => {
 			});
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			registerTestAgentProvider(svc, disposables.add(new MultiChatAgent('copilot')));
 			const coldShapedSubscribe = await svc.subscribe(URI.parse(shaped), 'cold-client').then(() => 'subscribed', (error: Error) => error.message);
@@ -39226,7 +39032,7 @@ suite('AgentService (node dispatcher)', () => {
 			});
 			const svc = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, database,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, database,
 			));
 			const agent = disposables.add(new ListingAgent('copilot', undefined, undefined, false));
 			registerTestAgentProvider(svc, agent);
@@ -39525,7 +39331,7 @@ suite('AgentService (node dispatcher)', () => {
 					const agent = disposables.add(new MovingAgent('copilot'));
 					return () => {
 						const service = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-							undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+							undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 						registerTestAgentProvider(service, agent);
 						getConfigurationService(service).updateRootConfig({ [ChatMoveConfigKey.Enabled]: true });
 						return service;
@@ -40208,7 +40014,7 @@ suite('AgentService (node dispatcher)', () => {
 					const sessionFolders = new Map<string, URI[]>();
 					const createService = () => {
 						const created = disposables.add(createTestAgentService(new NullLogService(), files, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-							undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+							undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 						registerTestAgentProvider(created, disposables.add(new class extends MovingAgent {
 							override async getChatMetadata(chat: URI, context: URI | IAgentChatContext): Promise<IAgentChatMetadata | undefined> {
 								const owner = resolveAgentChatContext(context, chat).owner.get();
@@ -40288,7 +40094,7 @@ suite('AgentService (node dispatcher)', () => {
 					const sessionFolders = new Map<string, URI[]>();
 					const createService = () => {
 						const created = disposables.add(createTestAgentService(new NullLogService(), files, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-							undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+							undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 						// Describes every chat after the restart too, with a started conversation, as a provider that persisted it does.
 						registerTestAgentProvider(created, disposables.add(new class extends MovingAgent {
 							override async getChatMetadata(chat: URI, context: URI | IAgentChatContext): Promise<IAgentChatMetadata | undefined> {
@@ -40364,7 +40170,7 @@ suite('AgentService (node dispatcher)', () => {
 					const files = createInMemoryFileService(disposables, Schemas.file);
 					const createService = () => {
 						const created = disposables.add(createTestAgentService(new NullLogService(), files, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-							undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+							undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 						registerTestAgentProvider(created, disposables.add(new class extends MovingAgent {
 							override async getChatMetadata(chat: URI): Promise<IAgentChatMetadata | undefined> {
 								return { chat, startTime: 1, modifiedTime: 1 };
@@ -40400,7 +40206,7 @@ suite('AgentService (node dispatcher)', () => {
 					const db = new TestSessionDatabase();
 					const files = createInMemoryFileService(disposables, Schemas.file);
 					disposables.add(files.registerProvider(Schemas.inMemory, disposables.add(new InMemoryFileSystemProvider())));
-					const service = disposables.add(createTestAgentService(new NullLogService(), files, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
+					const service = disposables.add(createTestAgentService(new NullLogService(), files, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestrator));
 					const provider = orchestrator ? 'copilotcli' : 'copilot';
 					const agent = disposables.add(new MovingAgent(provider, true));
 					registerTestAgentProvider(service, agent);
@@ -41517,7 +41323,7 @@ suite('AgentService (node dispatcher)', () => {
 				async function setupCredentials(owners: { readonly source: string | undefined; readonly target: string | undefined }) {
 					const data = createPerSessionDataService();
 					const orchestrator = disposables.add(new AgentHostDatabase(':memory:'));
-					const service = disposables.add(createTestAgentService(new NullLogService(), fileService, data.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestrator));
+					const service = disposables.add(createTestAgentService(new NullLogService(), fileService, data.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, orchestrator));
 					const agent = disposables.add(new SponsoredAgent('copilot'));
 					registerTestAgentProvider(service, agent);
 					getConfigurationService(service).updateRootConfig({ [ChatMoveConfigKey.Enabled]: true });
@@ -41577,7 +41383,7 @@ suite('AgentService (node dispatcher)', () => {
 					await env.service.whenCatalogReconciliationIdle();
 					await getTestSessionStateStore(env.service).whenIdle(undefined);
 					env.agent.sessionMetadataOverrides = { workingDirectories: [URI.file('/repo')] };
-					const restarted = disposables.add(createTestAgentService(new NullLogService(), fileService, env.data.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, env.orchestrator));
+					const restarted = disposables.add(createTestAgentService(new NullLogService(), fileService, env.data.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, env.orchestrator));
 					registerTestAgentProvider(restarted, env.agent);
 					getConfigurationService(restarted).updateRootConfig({ [ChatMoveConfigKey.Enabled]: true });
 					env.agent.chatContexts.length = 0;
@@ -41620,7 +41426,7 @@ suite('AgentService (node dispatcher)', () => {
 				});
 
 				const restartedHost = (env: Awaited<ReturnType<typeof setupCredentials>>, orchestrator: AgentHostDatabase) => {
-					const restarted = disposables.add(createTestAgentService(new NullLogService(), fileService, env.data.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestrator));
+					const restarted = disposables.add(createTestAgentService(new NullLogService(), fileService, env.data.service, { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, orchestrator));
 					registerTestAgentProvider(restarted, env.agent);
 					return restarted;
 				};
@@ -41799,7 +41605,7 @@ suite('AgentService (node dispatcher)', () => {
 					override error(message: string | Error): void { errors.push(String(message)); }
 				};
 				const service = disposables.add(createTestAgentService(logService, fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+					undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 				registerTestAgentProvider(service, disposables.add(new MovingAgent('copilot')));
 
 				await service.listSessions();
@@ -41821,7 +41627,7 @@ suite('AgentService (node dispatcher)', () => {
 				const origins = new DeferredPromise<ReadonlyMap<string, string>>();
 				stub(orchestratorDatabase, 'listMovedChatsV2').returns(origins.p);
 				const service = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(), { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+					undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 				registerTestAgentProvider(service, disposables.add(new MovingAgent('copilot')));
 				const stateManager = getStateManager(service);
 
@@ -42302,7 +42108,7 @@ suite('AgentService (node dispatcher)', () => {
 				const orchestratorDatabase = new AgentHostDatabase(':memory:');
 				const createService = (agent: MovingAgent) => {
 					const service = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-						undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+						undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 					registerTestAgentProvider(service, disposables.add(agent));
 					getConfigurationService(service).updateRootConfig({ [ChatMoveConfigKey.Enabled]: true });
 					return service;
@@ -42349,7 +42155,7 @@ suite('AgentService (node dispatcher)', () => {
 				const orchestratorDatabase = new AgentHostDatabase(':memory:');
 				const createService = () => {
 					const service = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-						undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+						undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 					registerTestAgentProvider(service, disposables.add(new MovingAgent('copilot')));
 					getConfigurationService(service).updateRootConfig({ [ChatMoveConfigKey.Enabled]: true });
 					return service;
@@ -42401,7 +42207,7 @@ suite('AgentService (node dispatcher)', () => {
 				}
 				const createService = () => {
 					const service = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-						undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+						undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 					registerTestAgentProvider(service, disposables.add(new FirstPromptAgent('copilot')));
 					getConfigurationService(service).updateRootConfig({ [ChatMoveConfigKey.Enabled]: true });
 					return service;
@@ -42453,7 +42259,7 @@ suite('AgentService (node dispatcher)', () => {
 				const orchestratorDatabase = new AgentHostDatabase(':memory:');
 				// Each session has its own database, as in production (see the test above).
 				const service = disposables.add(createTestAgentService(new NullLogService(), fileService, createPerSessionDataService().service, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-					undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+					undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 				registerTestAgentProvider(service, disposables.add(new MovingAgent('copilot')));
 				getConfigurationService(service).updateRootConfig({ [ChatMoveConfigKey.Enabled]: true });
 				const source = await createStartedSession(service, { legacyChatUris: true, provider: 'copilot', workingDirectories: [URI.file('/repo')] });
@@ -42478,7 +42284,7 @@ suite('AgentService (node dispatcher)', () => {
 				const sessionDataService = createSessionDataService(new TestSessionDatabase());
 				const createService = () => {
 					const service = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-						undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+						undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 					registerTestAgentProvider(service, disposables.add(new MovingAgent('copilot')));
 					getConfigurationService(service).updateRootConfig({ [ChatMoveConfigKey.Enabled]: true });
 					return service;
@@ -42517,7 +42323,7 @@ suite('AgentService (node dispatcher)', () => {
 				const sessionDataService = createSessionDataService(new TestSessionDatabase());
 				const createService = (agent: MovingAgent) => {
 					const service = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-						undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+						undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 					registerTestAgentProvider(service, disposables.add(agent));
 					getConfigurationService(service).updateRootConfig({ [ChatMoveConfigKey.Enabled]: true });
 					return service;
@@ -42577,7 +42383,7 @@ suite('AgentService (node dispatcher)', () => {
 				const agent = disposables.add(new MovingAgent('copilot', options?.multiRoot ?? false));
 				const createService = (serviceOptions?: { readonly copyAttachments?: boolean; readonly residencyLimit?: number }) => {
 					const service = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, options?.gitService ?? createNoopGitService(),
-						undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase, serviceOptions?.residencyLimit));
+						undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase, serviceOptions?.residencyLimit));
 					registerTestAgentProvider(service, agent);
 					getConfigurationService(service).updateRootConfig({ [ChatMoveConfigKey.Enabled]: true });
 					if (!(serviceOptions?.copyAttachments ?? options?.copyAttachments)) {
@@ -43762,7 +43568,7 @@ suite('AgentService (node dispatcher)', () => {
 				const orchestratorDatabase = new AgentHostDatabase(':memory:');
 				const createService = (agent: MovingAgent) => {
 					const service = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-						undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+						undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 					registerTestAgentProvider(service, disposables.add(agent));
 					getConfigurationService(service).updateRootConfig({ [ChatMoveConfigKey.Enabled]: true });
 					return service;
@@ -44038,7 +43844,7 @@ suite('AgentService (node dispatcher)', () => {
 					const sessionDataService = createSessionDataService(new TestSessionDatabase());
 					const createService = () => {
 						const created = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-							undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+							undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 						registerTestAgentProvider(created, disposables.add(new MovingAgent('copilot')));
 						getConfigurationService(created).updateRootConfig({ [ChatMoveConfigKey.Enabled]: true });
 						return created;
@@ -44137,7 +43943,7 @@ suite('AgentService (node dispatcher)', () => {
 					const sessionDataService = createSessionDataService(new TestSessionDatabase());
 					const createService = () => {
 						const created = disposables.add(createTestAgentService(new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, createNoopGitService(),
-							undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
+							undefined, undefined, undefined, undefined, [], undefined, undefined, orchestratorDatabase));
 						// Describes every chat after the restart too, with a started conversation, as a provider that persisted it does.
 						const agent = new class extends MovingAgent {
 							override async getChatMetadata(chat: URI): Promise<IAgentChatMetadata | undefined> {
@@ -44351,7 +44157,6 @@ suite('AgentService (node dispatcher)', () => {
 				undefined,
 				undefined,
 				undefined,
-				undefined,
 				[],
 				undefined,
 				undefined,
@@ -44403,7 +44208,6 @@ suite('AgentService (node dispatcher)', () => {
 				sessionDataService,
 				{ _serviceBrand: undefined } as IProductService,
 				createNoopGitService(),
-				undefined,
 				undefined,
 				undefined,
 				undefined,
@@ -44487,7 +44291,7 @@ suite('AgentService (node dispatcher)', () => {
 				}
 			}
 			const db = new TestSessionDatabase();
-			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
+			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
 			registerTestAgentProvider(localService, disposables.add(new LegacyAgent('copilot')));
 			const session = await createStartedSession(localService, { legacyChatUris: true, provider: 'copilot' });
 			const peer = URI.parse(buildChatUri(session, 'created-during-restore'));
@@ -44543,7 +44347,7 @@ suite('AgentService (node dispatcher)', () => {
 				}
 			}
 			const db = new TestSessionDatabase();
-			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
+			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
 			const agent = disposables.add(new LegacyAgent('copilot'));
 			registerTestAgentProvider(localService, agent);
 			const session = await createStartedSession(localService, { legacyChatUris: true, provider: 'copilot' });
@@ -44627,7 +44431,6 @@ suite('AgentService (node dispatcher)', () => {
 				createSessionDataService(db),
 				{ _serviceBrand: undefined } as IProductService,
 				createNoopGitService(),
-				undefined,
 				undefined,
 				undefined,
 				undefined,
@@ -44737,7 +44540,7 @@ suite('AgentService (node dispatcher)', () => {
 				}
 			}
 			const db = new TestSessionDatabase();
-			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
+			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(db), { _serviceBrand: undefined } as IProductService, createNoopGitService(), undefined, undefined, undefined, undefined, [], undefined, undefined, new TestAgentHostOrchestratorDatabase()));
 			const agent = disposables.add(new LegacyAgent('copilot'));
 			registerTestAgentProvider(localService, agent);
 			const session = await createStartedSession(localService, { legacyChatUris: true, provider: 'copilot' });
@@ -44792,7 +44595,6 @@ suite('AgentService (node dispatcher)', () => {
 				undefined,
 				undefined,
 				undefined,
-				undefined,
 				[],
 				undefined,
 				undefined,
@@ -44831,7 +44633,6 @@ suite('AgentService (node dispatcher)', () => {
 				sessionDataService,
 				{ _serviceBrand: undefined } as IProductService,
 				createNoopGitService(),
-				undefined,
 				undefined,
 				undefined,
 				undefined,
@@ -45219,7 +45020,6 @@ suite('AgentService (node dispatcher)', () => {
 				sessionDataService,
 				{ _serviceBrand: undefined } as IProductService,
 				createNoopGitService(),
-				undefined,
 				undefined,
 				undefined,
 				undefined,
@@ -45903,7 +45703,6 @@ suite('AgentService (node dispatcher)', () => {
 					createSessionDataService(new DelayedIdleDatabase()),
 					{ _serviceBrand: undefined } as IProductService,
 					createNoopGitService(),
-					undefined,
 					undefined,
 					undefined,
 					undefined,
@@ -47031,7 +46830,7 @@ suite('AgentService (node dispatcher)', () => {
 			disposables.add(configuration.onDidSessionConfigChange(event => {
 				if (event.session === session.toString()) {
 					const target = { session: event.session, chat: buildDefaultChatUri(event.session) };
-					const enabled = buildSandboxConfigForSdk(process.platform, getSessionSandboxConfig(configuration, target))?.enabled ?? false;
+					const enabled = getSessionSandboxConfig(configuration, target).enabled === 'on';
 					applied.push(enabled);
 					configuration.setChatSandboxEnabled(target, enabled);
 				}
@@ -47491,7 +47290,6 @@ suite('AgentService (node dispatcher)', () => {
 				undefined,
 				undefined,
 				undefined,
-				undefined,
 				[],
 				undefined,
 				undefined,
@@ -47681,7 +47479,7 @@ suite('AgentService (node dispatcher)', () => {
 			const sessionDataService = createSessionDataService(database);
 			const createService = () => disposables.add(createTestAgentService(
 				new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, gitService,
-				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+				undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
 			));
 			const localService = createService();
 			setTestAgentHostWorktreeIsolation(localService, disposables.add(new WorktreeIsolation(
@@ -48697,7 +48495,7 @@ suite('AgentService (node dispatcher)', () => {
 			const localService = disposables.add(createTestAgentService(
 				new NullLogService(), fileService, createSessionDataService(sessionDb),
 				{ _serviceBrand: undefined } as IProductService, createNoopGitService(),
-				undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb, undefined, sessionReleaseRetryMs,
+				undefined, undefined, undefined, undefined, undefined, undefined, undefined, orchestratorDb, undefined, sessionReleaseRetryMs,
 			));
 			getConfigurationService(localService).updateRootConfig({ [AgentMergeConfigKey.Enabled]: true });
 			return localService;

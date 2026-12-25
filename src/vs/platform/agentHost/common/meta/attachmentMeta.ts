@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { MessageAttachment } from '../state/protocol/state.js';
-import { readCopilotAttachmentDetail, withCopilotAttachmentDetail } from './copilotd/copilotdMetadataReader.js';
+import { readCopilotAttachmentDetail, withCopilotAttachmentDetail } from './host/hostMetadataReader.js';
 
 export interface IAttachmentDetail {
 	readonly type: string;

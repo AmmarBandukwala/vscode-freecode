@@ -6,14 +6,11 @@
 import type * as http from 'http';
 import * as fs from 'fs';
 import { join } from '../../../../base/common/path.js';
-import { SSEParser } from '../../../../base/common/sseParser.js';
 import { createDecorator } from '../../../instantiation/common/instantiation.js';
 import { ILogService } from '../../../log/common/log.js';
-import { CopilotApiError, ICopilotApiService } from '../shared/copilotApiService.js';
 import { ILocalResponsesUpstream } from '../localModels/upstreams/localResponsesUpstream.js';
 import { IByokResponsesUpstream } from '../byokLm/upstreams/byokUpstreams.js';
 import { IUpstreamResponse } from '../shared/upstreamResponse.js';
-import { buildForwardedChatError, encodeForwardedChatError } from '../shared/proxyChatError.js';
 import type { JsonValue } from './protocol/generated/serde_json/JsonValue.js';
 import {
 	ILoopbackProxyHandle,
@@ -24,15 +21,13 @@ import {
 } from '../shared/loopbackProxyServer.js';
 
 /**
- * Refcounted handle to the local OpenAI-Responses → CAPI proxy.
+ * Refcounted handle to the local OpenAI-Responses proxy, served entirely
+ * on-machine by the local model bridge or a BYOK bridge.
  *
  * The handle owns a nonce that the codex CLI passes as `Bearer <nonce>` on
- * every request. The proxy validates that nonce, then re-issues the request
- * to CAPI using the **current** GitHub Copilot token — which can rotate
- * underneath the codex process without affecting it. Call
- * {@link setToken} when the upstream token changes; in-flight requests keep
- * using the value they captured at dispatch time, new requests pick up the
- * fresh value.
+ * every request. The proxy validates that nonce before routing the request.
+ * The GitHub token cell is retained for handle bookkeeping; call
+ * {@link setToken} when it changes.
  *
  * Subprocess-ownership invariant: any subprocess given `baseUrl` / `nonce`
  * MUST be killed before this handle is disposed; otherwise the proxy may
@@ -45,8 +40,8 @@ export interface ICodexProxyHandle extends ILoopbackProxyHandle {
 	/** Random per-process nonce used as `Bearer <nonce>` by the codex CLI. */
 	readonly nonce: string;
 	/**
-	 * Replace the GitHub Copilot token used for outbound CAPI calls. The
-	 * codex process and its nonce are unchanged.
+	 * Replace the retained GitHub token on the shared bind. The codex
+	 * process and its nonce are unchanged.
 	 */
 	setToken(githubToken: string): void;
 }
@@ -69,15 +64,15 @@ export const ICodexProxyService = createDecorator<ICodexProxyService>('codexProx
 
 export const CODEX_PORTABLE_HISTORY_HEADER = 'x-vscode-codex-portable-history';
 
-/** Subclass-owned per-bind mutable state: the active outbound CAPI token. */
+/** Subclass-owned per-bind mutable state: the retained GitHub token (kept for handle bookkeeping). */
 interface ICodexProxyState {
-	/** Token cell — read fresh on each outbound request. */
+	/** Token cell — retained per bind. */
 	githubToken: string;
 	/**
 	 * Most recent *primary* (non-reviewer) model id forwarded on this bind,
 	 * observed from normal turn requests. Used to remap the unsupported
 	 * auto-review reviewer model (see {@link CODEX_AUTO_REVIEW_MODEL}) onto a
-	 * model that is known to be supported by the Copilot CAPI. `undefined`
+	 * model the upstream actually serves. `undefined`
 	 * until the first primary request is seen.
 	 *
 	 * Bind-global, not per-session: the proxy is a single refcounted bind
@@ -96,8 +91,8 @@ interface ICodexProxyState {
  * Model id the Codex app-server uses for its built-in auto-review reviewer
  * (the "Auto-review" permissions preset routes eligible approvals through it).
  *
- * This is a specialized OpenAI model that is **not** part of the GitHub
- * Copilot CAPI catalog, so forwarding it verbatim yields a 400
+ * This is a specialized OpenAI model that upstreams served by this proxy do
+ * not expose, so forwarding it verbatim yields a 400
  * `model_not_supported`. The app-server treats that as the review having
  * *failed* and rejects the action inline ("Automatic approval review failed")
  * without ever emitting an `item/autoApprovalReview/completed` notification —
@@ -111,15 +106,6 @@ const CODEX_AUTO_REVIEW_MODEL = 'codex-auto-review';
 type ICodexProxyRuntime = ILoopbackProxyRuntime<ICodexProxyState>;
 
 const PROXY_USER_FACING_NAME = 'CodexProxyService';
-const PORTABLE_HISTORY_HEARTBEAT_INTERVAL_MS = 15_000;
-
-/**
- * User-agent prefix applied to outbound CAPI requests so the codex proxy's
- * traffic is identifiable server-side. Mirrors `oaiLanguageModelServer.ts`
- * in the Copilot Chat extension, which tags Codex requests with the same
- * prefix.
- */
-const USER_AGENT_PREFIX = 'vscode_codex';
 
 /**
  * When set to an absolute directory path, every `/v1/responses` request body
@@ -167,8 +153,9 @@ function readResponsesModelId(body: string): string | undefined {
 
 /**
  * Local HTTP server that speaks the OpenAI Responses API on its inbound
- * side and forwards to {@link ICopilotApiService.responses} on the
- * outbound side. The codex app-server connects via env / `--config
+ * side and serves it entirely on-machine — the local model bridge for
+ * on-device models, the BYOK bridge (a renderer's LM API) for
+ * bring-your-own-key models. The codex app-server connects via env / `--config
  * openai_base_url=<baseUrl>/v1` + Bearer `<nonce>` and sees this as a
  * real OpenAI endpoint.
  *
@@ -180,9 +167,7 @@ export class CodexProxyService extends LoopbackProxyServer<ICodexProxyState, str
 	declare readonly _serviceBrand: undefined;
 
 	constructor(
-		private readonly _now: () => number = () => performance.now(),
 		@ILogService logService: ILogService,
-		@ICopilotApiService private readonly _copilotApiService: ICopilotApiService,
 		@ILocalResponsesUpstream private readonly _localUpstream: ILocalResponsesUpstream,
 		@IByokResponsesUpstream private readonly _byokUpstream: IByokResponsesUpstream,
 	) {
@@ -247,10 +232,10 @@ export class CodexProxyService extends LoopbackProxyServer<ICodexProxyState, str
 		}
 
 		if (method === 'GET' && pathname === '/v1/models') {
-			// The Codex endpoint expects its own rich `ModelsResponse` schema, not
-			// CAPI's model shape. VS Code already owns CAPI model discovery and
-			// supplies the selected model when starting a turn, so an empty remote
-			// catalog keeps Codex's bundled model metadata while avoiding a noisy
+			// The Codex endpoint expects its own rich `ModelsResponse` schema.
+			// VS Code already owns model discovery and supplies the selected
+			// model when starting a turn, so an empty remote catalog keeps
+			// Codex's bundled model metadata while avoiding a noisy
 			// refresh failure on every proxy-backed runtime start.
 			res.writeHead(200, { 'Content-Type': 'application/json' });
 			res.end(JSON.stringify({ models: [] }));
@@ -304,7 +289,7 @@ export class CodexProxyService extends LoopbackProxyServer<ICodexProxyState, str
 
 		// Remap the unsupported auto-review reviewer model onto the session's
 		// primary model before forwarding, so the "Auto-review" preset works
-		// against the Copilot CAPI (which does not expose `codex-auto-review`).
+		// against upstreams that do not expose `codex-auto-review`.
 		// All downstream handling (dump, logging, forward) uses the outbound
 		// body so logs reflect exactly what is sent upstream.
 		const remap = remapCodexReviewerModel(body, runtime.state);
@@ -376,17 +361,9 @@ export class CodexProxyService extends LoopbackProxyServer<ICodexProxyState, str
 		};
 		res.on('close', onClose);
 
-		// Snapshot the token at dispatch time so an in-flight request keeps
-		// using the value it started with; subsequent requests will pick up
-		// whatever `runtime.state.githubToken` has been rotated to.
-		const dispatchedToken = runtime.state.githubToken;
-
-		const headers = buildOutboundHeaders(req.headers);
-
 		try {
 			// Local bridge branch: a request whose model is an on-device selection id is served by the
-			// loopback `llama-server` through the bridge and never forwarded to CAPI. The CAPI branch
-			// below is unchanged until the Stage B removals.
+			// loopback `llama-server` through the bridge and never leaves the machine.
 			if (this._localUpstream.servesModel(readResponsesModelId(body))) {
 				this._logService.info(`[${PROXY_USER_FACING_NAME}] routing to the local model bridge...`);
 				await this._pipeUpstream(await this._localUpstream.respondToResponses(body, entry.ac.signal), res, entry);
@@ -400,83 +377,13 @@ export class CodexProxyService extends LoopbackProxyServer<ICodexProxyState, str
 				await this._pipeUpstream(await this._byokUpstream.respondToResponses(body, entry.ac.signal), res, entry);
 				return;
 			}
-			this._logService.info(`[${PROXY_USER_FACING_NAME}] forwarding to CAPI responses...`);
-			const upstream = await this._copilotApiService.responses(dispatchedToken, body, { headers, signal: entry.ac.signal, suppressIntegrationId: true });
-			const contentType = upstream.headers.get('content-type') ?? 'application/json';
-			const upstreamHeaders = [...upstream.headers.entries()].map(([k, v]) => `${k}: ${v}`).join(', ');
-			this._logService.info(`[${PROXY_USER_FACING_NAME}] <<< CAPI response: status=${upstream.status}, contentType=${contentType}, headers=[${upstreamHeaders}]`);
-			res.writeHead(upstream.status, { 'Content-Type': contentType });
-			if (!upstream.body) {
-				res.end();
-				return;
-			}
-			if (portableHistory && contentType.startsWith('application/json')) {
-				res.end(makeCodexHistoryPortable(await upstream.text()));
-				return;
-			}
-			const reader = upstream.body.getReader();
-			const resDumpStream = dumpDir && dumpSeq
-				? fs.createWriteStream(join(dumpDir, `res-${dumpSeq}-${Date.now()}.txt`))
-				: undefined;
-			const eventCounts: Record<string, number> = {};
-			let lastWriteTime = this._now();
-			const parser = contentType.startsWith('text/event-stream') ? new SSEParser(event => {
-				eventCounts[event.type] = (eventCounts[event.type] ?? 0) + 1;
-				if (portableHistory) {
-					const fields = [`event: ${event.type}`];
-					if (event.id !== undefined) {
-						fields.push(`id: ${event.id}`);
-					}
-					if (event.retry !== undefined) {
-						fields.push(`retry: ${event.retry}`);
-					}
-					fields.push(...makeCodexHistoryPortable(event.data).split('\n').map(line => `data: ${line}`));
-					res.write(`${fields.join('\n')}\n\n`);
-					lastWriteTime = this._now();
-				}
-			}) : undefined;
-			try {
-				while (true) {
-					const { done, value } = await reader.read();
-					if (done) {
-						break;
-					}
-					if (entry.clientGone) {
-						break;
-					}
-					if (value && value.byteLength > 0) {
-						const buf = Buffer.from(value);
-						if (!portableHistory || !parser) {
-							res.write(buf);
-						}
-						if (resDumpStream) {
-							resDumpStream.write(buf);
-						}
-						parser?.feed(value);
-						if (portableHistory && parser && this._now() - lastWriteTime >= PORTABLE_HISTORY_HEARTBEAT_INTERVAL_MS) {
-							res.write(': keep-alive\n\n');
-							lastWriteTime = this._now();
-						}
-					}
-				}
-			} finally {
-				try { reader.releaseLock(); } catch { /* ignore */ }
-				resDumpStream?.end();
-			}
-			if (Object.keys(eventCounts).length) {
-				const summary = Object.entries(eventCounts).map(([k, v]) => `${k}=${v}`).join(', ');
-				this._logService.info(`[${PROXY_USER_FACING_NAME}] <<< SSE event counts: ${summary}`);
-			}
-			res.end();
+			// No other model is served: the proxy has no cloud upstream.
+			const modelId = readResponsesModelId(body);
+			this._logService.warn(`[${PROXY_USER_FACING_NAME}] no upstream serves model '${modelId ?? '<none>'}'`);
+			writeJsonError(res, 404, 'invalid_request_error', `Model '${modelId ?? '<none>'}' is not served by the on-device bridge or a BYOK provider`);
 		} catch (err) {
 			if (entry.clientGone) {
 				this._logService.info(`[${PROXY_USER_FACING_NAME}] client disconnected during upstream call`);
-				return;
-			}
-			if (err instanceof CopilotApiError) {
-				this._logService.error(`[${PROXY_USER_FACING_NAME}] CAPI error: status=${err.status}, message=${err.message}`);
-				const marker = encodeForwardedChatError(buildForwardedChatError(err));
-				writeJsonError(res, err.status, 'api_error', `${err.message} ${marker}`);
 				return;
 			}
 			this._logService.error(`[${PROXY_USER_FACING_NAME}] upstream error: ${err instanceof Error ? err.message : String(err)}`);
@@ -565,34 +472,4 @@ export function remapCodexReviewerModel(
 	}
 	(parsed as { model: string }).model = target;
 	return { body: JSON.stringify(parsed), remappedFrom: model, remappedTo: target };
-}
-
-
-function buildOutboundHeaders(inbound: http.IncomingHttpHeaders): Record<string, string> {
-	const out: Record<string, string> = {};
-	const userAgent = inbound['user-agent'];
-	if (typeof userAgent === 'string' && userAgent.length > 0) {
-		out['User-Agent'] = transformUserAgent(userAgent);
-	}
-	return out;
-}
-
-/**
- * Transform an incoming user-agent string by replacing the client name portion
- * (before the first `/`) with {@link USER_AGENT_PREFIX}. This mirrors the
- * transform in `oaiLanguageModelServer.ts` in the Copilot Chat extension,
- * ensuring all Codex requests are tagged with a consistent prefix for
- * server-side identification.
- *
- * Examples:
- * - `codex/1.2.3` → `vscode_codex/1.2.3`
- * - `OpenAI/Python/1.0` → `vscode_codex/Python/1.0`
- * - `unknown` → `vscode_codex/unknown`
- */
-function transformUserAgent(userAgent: string): string {
-	const slashIndex = userAgent.indexOf('/');
-	if (slashIndex === -1) {
-		return `${USER_AGENT_PREFIX}/${userAgent}`;
-	}
-	return `${USER_AGENT_PREFIX}${userAgent.substring(slashIndex)}`;
 }
