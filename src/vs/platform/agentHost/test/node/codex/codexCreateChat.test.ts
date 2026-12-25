@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { CCAModel } from '@vscode/copilot-api';
 import assert from 'assert';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -65,7 +64,6 @@ import { ICodexProxyService } from '../../../node/codex/codexProxyService.js';
 import type { HookMetadata } from '../../../node/codex/protocol/generated/v2/HookMetadata.js';
 import type { CommandExecutionApprovalDecision } from '../../../node/codex/protocol/generated/v2/CommandExecutionApprovalDecision.js';
 import type { JsonValue } from '../../../node/codex/protocol/generated/serde_json/JsonValue.js';
-import { ICopilotApiService } from '../../../node/shared/copilotApiService.js';
 import { createSessionDataService, TestSessionDatabase } from '../../common/sessionTestHelpers.js';
 import { createTestGitHubEndpointService } from '../testGitHubEndpointService.js';
 import { createNoopCustomizationEnablementService } from '../testCustomizationEnablementService.js';
@@ -242,7 +240,16 @@ function createSessionDatabaseReference(database: ISessionDatabase) {
 }
 
 async function createAgent(disposables: Pick<DisposableStore, 'add'>, options: ICreateAgentOptions = {}): Promise<CodexAgent> {
-	const models = [{ id: 'gpt-test', name: 'GPT Test', model_picker_enabled: true, supported_endpoints: ['/responses'], vendor: 'OpenAI' }] as CCAModel[];
+	// The BYOK bridge serves `gpt-test`; the catalog publishes it to Codex as a vscode-proxy model.
+	const catalog: IModelCatalogEntry[] = [{
+		selectionId: COPILOT_TEST_MODEL,
+		label: 'GPT Test',
+		source: 'byok',
+		maxContextWindow: undefined,
+		maxPromptTokens: undefined,
+		maxOutputTokens: undefined,
+		supportsVision: false,
+	}];
 	const instantiationService = new TestInstantiationService();
 	const logService = options.logService ?? new NullLogService();
 	const fileService = disposables.add(new FileService(logService));
@@ -261,7 +268,6 @@ async function createAgent(disposables: Pick<DisposableStore, 'add'>, options: I
 	});
 	instantiationService.stub(ISessionDataService, options.sessionStore?.service ?? createTestSessionStore().service);
 	instantiationService.stub(IAgentHostFileEditCoordinator, disposables.add(new AgentHostFileEditCoordinator()));
-	instantiationService.stub(ICopilotApiService, { _serviceBrand: undefined, models: async () => models });
 	instantiationService.stub(ICodexProxyService, { _serviceBrand: undefined });
 	instantiationService.stub(IAgentConfigurationService, configurationService);
 	instantiationService.stub(IAgentHostWorktreeIsolation, new NullAgentHostWorktreeIsolation());
@@ -298,7 +304,7 @@ async function createAgent(disposables: Pick<DisposableStore, 'add'>, options: I
 	instantiationService.stub(INativeEnvironmentService, { userHome });
 	instantiationService.stub(IFileService, fileService);
 	instantiationService.stub(ILogService, logService);
-	instantiationService.stub(IModelCatalogService, { _serviceBrand: undefined, getAvailableModelCatalog: () => constObservable<readonly IModelCatalogEntry[]>([]) });
+	instantiationService.stub(IModelCatalogService, { _serviceBrand: undefined, getAvailableModelCatalog: () => constObservable<readonly IModelCatalogEntry[]>(catalog) });
 	instantiationService.stub(ITelemetryService, NullTelemetryService);
 	const agent = disposables.add(instantiationService.createInstance(CodexAgent));
 	agent['_activated'] = true;

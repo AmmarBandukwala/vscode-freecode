@@ -38,10 +38,9 @@ import { parseGitHubOwnerRepoFromUrl } from './agentHostGitService.js';
 import { findPullRequestByHeadBranch } from './agentHostPullRequestAssociationResolver.js';
 import { IAgentHostPullRequestAutopilotService, type IPullRequestAutopilotResult } from './agentHostPullRequestAutopilot.js';
 import { AgentHostStateManager, IAgentHostStateManager } from './agentHostStateManager.js';
-import { AgentHostUtilityModelUnavailableError, AgentHostUtilityModelUnavailableReason, IAgentHostUtilityModelService, type IAgentHostUtilityModelContext } from './agentHostUtilityModelService.js';
+import { AgentHostUtilityModelUnavailableError, AgentHostUtilityModelUnavailableReason, IAgentHostUtilityModelService, type IAgentHostUtilityModelContext, type IUtilityModelChatMessage } from './agentHostUtilityModelService.js';
 import { getAgentMergeConfiguration, isAgentMergeEnabled } from './agentMergeConfiguration.js';
 import { IAgentBranchNameGenerator } from './shared/agentBranchNameGenerator.js';
-import { type ICopilotUtilityChatMessage } from './shared/copilotUtilityModelService.js';
 
 /**
  * Soft upper bound, in characters, for the conversation context fed to the
@@ -157,7 +156,7 @@ export class AgentHostPullRequestOperationHandler implements IChangesetOperation
 			let description = '';
 			let generationError: string | undefined;
 			try {
-				({ title, description } = await this._generateTitleAndDescription(conversationState, { session: sessionUri, chat: conversationChat, credentialSource: source }, workingDirectory, branchName, baseBranchName, branchChanges, token));
+				({ title, description } = await this._generateTitleAndDescription(conversationState, { session: sessionUri, chat: conversationChat }, workingDirectory, branchName, baseBranchName, branchChanges, token));
 			} catch (err) {
 				this._throwIfCancelled(token);
 				generationError = this._reportGenerationError(err);
@@ -387,7 +386,7 @@ export class AgentHostPullRequestOperationHandler implements IChangesetOperation
 		this._validateAgentMergeAvailable(options);
 		this._validateAutopilotAvailable(options);
 		const context = await this._resolveContext(params, token, submitted?.expectedContext, source);
-		const { sessionUri, sourceUri, ownerUri, sessionState, conversationState, conversationChat, workingDirectory, gitHubState, defaultHeadOwner, recordedBaseBranch, baseBranchName, diffBaseBranch, authToken } = context;
+		const { sessionUri, sourceUri, ownerUri, sessionState, conversationState, conversationChat, workingDirectory, gitHubState, defaultHeadOwner, recordedBaseBranch, baseBranchName, diffBaseBranch } = context;
 		let { gitState, branchName } = context;
 		if (submitted?.autoMergeMethod) {
 			const capabilities = await this._getRepositoryMergeSettings(client, gitHubState.owner, gitHubState.repo, token);
@@ -414,7 +413,7 @@ export class AgentHostPullRequestOperationHandler implements IChangesetOperation
 					sessionId: URI.parse(sessionUri).path.split('/').filter(Boolean).pop() ?? sessionUri,
 					agentSessionId: AgentSession.id(sessionUri),
 					message: conversationState.turns.find(turn => turn.message.text.trim())?.message.text,
-					githubToken: authToken,
+					session: sessionUri,
 					cancellationToken: token,
 					branchPrefix: typeof branchPrefix === 'string' ? branchPrefix : undefined,
 					branchNameCollides: candidate => this._gitService.branchExists(workingDirectory, candidate).catch(() => true),
@@ -479,7 +478,7 @@ export class AgentHostPullRequestOperationHandler implements IChangesetOperation
 		let generated: { title: string; description: string } | undefined;
 		if (!submitted) {
 			try {
-				generated = await this._generateTitleAndDescription(conversationState, { session: sessionUri, chat: conversationChat, credentialSource: source }, workingDirectory, branchName, baseBranchName, branchChanges, token);
+				generated = await this._generateTitleAndDescription(conversationState, { session: sessionUri, chat: conversationChat }, workingDirectory, branchName, baseBranchName, branchChanges, token);
 			} catch (err) {
 				this._throwIfCancelled(token);
 				this._reportGenerationError(err);
@@ -785,10 +784,6 @@ export class AgentHostPullRequestOperationHandler implements IChangesetOperation
 
 	private _utilityModelUnavailableMessage(reason: AgentHostUtilityModelUnavailableReason): string {
 		switch (reason) {
-			case AgentHostUtilityModelUnavailableReason.CopilotSignInRequired:
-				return localize('agentHost.changeset.pr.generationAuthRequired', "Sign in to Copilot to generate a pull request title and description, or enter them manually.");
-			case AgentHostUtilityModelUnavailableReason.CopilotUtilityModelUnavailable:
-				return localize('agentHost.changeset.pr.generationCopilotUtilityModelUnavailable', "Your Copilot account has no model to generate a pull request title and description. Enter them manually.");
 			case AgentHostUtilityModelUnavailableReason.NotConfigured:
 				return localize('agentHost.changeset.pr.generationUtilityModelNotConfigured', "No utility model is configured for the selected BYOK model. Configure {0} or {1} to generate a pull request title and description, or enter them manually.", 'chat.utilitySmallModel', 'chat.byokUtilityModelDefault');
 			case AgentHostUtilityModelUnavailableReason.ByokModelUnavailable:
@@ -802,7 +797,7 @@ export class AgentHostPullRequestOperationHandler implements IChangesetOperation
 		return message;
 	}
 
-	private _buildTitleAndDescriptionPrompt(branchName: string, base: string, conversation: string | undefined, changeSummary: string): ICopilotUtilityChatMessage[] {
+	private _buildTitleAndDescriptionPrompt(branchName: string, base: string, conversation: string | undefined, changeSummary: string): IUtilityModelChatMessage[] {
 		const userSections: string[] = [
 			`Branch: ${branchName}`,
 			`Base branch: ${base}`,

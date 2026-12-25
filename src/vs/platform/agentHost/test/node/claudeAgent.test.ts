@@ -51,7 +51,7 @@ import { Schemas } from '../../../../base/common/network.js';
 import { INativeEnvironmentService } from '../../../environment/common/environment.js';
 import { AgentPermissionKind, AgentChatMigrationDeferred, IActiveClient, IAgent, IAgentChatContext, IAgentChatDataChange, IAgentChatMetadata, IAgentCreateChatOptions, IAgentCreateChatResult, IAgentCreateSessionConfig, IAgentCreateSessionResult, IAgentMaterializeChatEvent, IAgentPermissionResponseContext, IAgentSpawnChatEvent, AgentSession, AgentSignal, GITHUB_COPILOT_PROTECTED_RESOURCE, fixedChatOwnerRef } from '../../common/agent.js';
 import { subagentChatUri } from '../../common/agentHostChatMinting.js';
-import { AgentHostAutoApprovePolicyRestrictedConfigKey, AgentHostGitHubMcpServerEnabledConfigKey } from '../../common/agentHostSchema.js';
+import { AgentHostAutoApprovePolicyRestrictedConfigKey } from '../../common/agentHostSchema.js';
 import { agentModelCatalogStatusKey } from '../../common/agentModelCatalogStatus.js';
 import { AgentHostConfigKey } from '../../common/agentHostCustomizationConfig.js';
 import { SessionConfigKey } from '../../common/sessionConfigKeys.js';
@@ -1075,16 +1075,6 @@ function makeModel(overrides: Partial<CCAModel> & { readonly id: string; readonl
 	};
 }
 
-/**
- * Build a `CCAModelSupports` with `reasoning_effort` / `adaptive_thinking`
- * augmentations the SDK type doesn't yet declare (tracked at
- * microsoft/vscode-capi#85). Mirrors the runtime shape `claudeAgent.ts`
- * narrows at the read boundary.
- */
-function makeSupports(extras: { adaptive_thinking?: boolean; reasoning_effort?: readonly string[] } = {}): CCAModel['capabilities']['supports'] {
-	return { parallel_tool_calls: true, streaming: true, tool_calls: true, vision: false, ...extras } as CCAModel['capabilities']['supports'];
-}
-
 const CLAUDE_OPUS = makeModel({ id: 'claude-opus-4.6', name: 'Claude Opus 4.6', vendor: 'Anthropic' });
 const CLAUDE_SONNET = makeModel({ id: 'claude-sonnet-4.6', name: 'Claude Sonnet 4.6', vendor: 'Anthropic' });
 const NON_ANTHROPIC = makeModel({ id: 'gpt-5', name: 'GPT-5', vendor: 'OpenAI' });
@@ -1149,7 +1139,7 @@ class CapturingLogService extends NullLogService {
 
 function createTestContext(
 	disposables: Pick<DisposableStore, 'add'>,
-	overrides?: { logService?: ILogService; database?: TestSessionDatabase; sessionDataService?: ISessionDataService; userHome?: URI; gitHubEndpointService?: IAgentHostGitHubEndpointService; copilotApiService?: ICopilotApiService; claudeProxyService?: IClaudeProxyService; checkpointService?: IAgentHostCheckpointService; nativeAccount?: AccountInfo; startupPerformance?: IAgentHostStartupPerformance; otelService?: IAgentHostOTelService },
+	overrides?: { logService?: ILogService; database?: TestSessionDatabase; sessionDataService?: ISessionDataService; userHome?: URI; gitHubEndpointService?: IAgentHostGitHubEndpointService; copilotApiService?: ICopilotApiService; claudeProxyService?: IClaudeProxyService; checkpointService?: IAgentHostCheckpointService; nativeAccount?: AccountInfo; startupPerformance?: IAgentHostStartupPerformance; otelService?: IAgentHostOTelService; modelCatalog?: readonly IModelCatalogEntry[] },
 ): ITestContext {
 	const proxy = new FakeClaudeProxyService();
 	const api = new FakeCopilotApiService();
@@ -1177,11 +1167,15 @@ function createTestContext(
 
 	const otelService = new RecordingOTelService();
 	const sdkDownloader = new RecordingAgentSdkDownloader();
+	const catalogEntries = overrides?.modelCatalog;
+	const modelCatalogService: IModelCatalogService = catalogEntries
+		? { _serviceBrand: undefined, getAvailableModelCatalog: () => constObservable(catalogEntries) }
+		: fakeModelCatalogService;
 	const services = new ServiceCollection(
 		[IFileService, fileService],
 		[INativeEnvironmentService, { userHome: overrides?.userHome ?? URI.file('/mock-home') } as INativeEnvironmentService],
 		[ILogService, logService],
-		[IModelCatalogService, fakeModelCatalogService],
+		[IModelCatalogService, modelCatalogService],
 		[IAgentHostStartupPerformance, overrides?.startupPerformance ?? NullAgentHostStartupPerformance],
 		[ICopilotApiService, overrides?.copilotApiService ?? api],
 		[IClaudeProxyService, overrides?.claudeProxyService ?? proxy],
@@ -1593,16 +1587,17 @@ suite('ClaudeAgent', () => {
 		});
 	});
 
-	test('coalesces concurrent refreshModels calls onto one CAPI models request', async () => {
-		const { agent, api } = createTestContext(disposables);
-		// Block the first request in flight so the second caller has something
-		// to coalesce onto: a periodic scheduler tick landing on top of an
-		// auth-triggered refresh must not double-hit the service.
+	test('coalesces concurrent refreshModels calls onto one native enumeration', async () => {
+		const { agent, sdk } = createTestContext(disposables, { nativeAccount: NATIVE_ACCOUNT });
+		sdk.supportedModelsResult = [
+			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: '', supportedEffortLevels: ['high'] },
+		];
+		// Park the constructor's bootstrap enumeration in flight so the next
+		// callers have something to coalesce onto: a periodic scheduler tick
+		// landing on top of an in-flight refresh must not double-hit the SDK.
 		const gate = new DeferredPromise<void>();
-		let modelsCalls = 0;
-		api.models = async () => { modelsCalls++; await gate.p; return [...ALL_MODELS]; };
-		await agent.authenticate('https://api.github.com', 'tok');
-		await tick();
+		sdk.supportedModelsGate = gate.p;
+		await sdk.waitForCalls(() => sdk.supportedModelsCallCount > 0);
 
 		const first = agent.refreshModels();
 		const second = agent.refreshModels();
@@ -1610,109 +1605,34 @@ suite('ClaudeAgent', () => {
 		await Promise.all([first, second]);
 
 		assert.deepStrictEqual({
-			modelsCalls,
+			supportedModelsCalls: sdk.supportedModelsCallCount,
 			hasModels: agent.models.get().length > 0,
 		}, {
-			modelsCalls: 1,
+			supportedModelsCalls: 1,
 			hasModels: true,
 		});
 	});
 
-	test('keeps the last known-good models only when every attempted source fails', async () => {
-		// Retention is all-or-nothing across the merged catalog: a source that
-		// *answers* is authoritative for its own half. Asking the SDK on every
-		// refresh widened where that bites — a Copilot-only user used to skip the
-		// native half entirely, so a CAPI hiccup held their picker; now the native
-		// half answers "no account" and the merged write drops the stale rows.
-		const { agent, api, sdk } = createTestContext(disposables);
-		api.models = async () => [...ALL_MODELS];
-		await agent.authenticate('https://api.github.com', 'tok');
-		await agent.refreshModels();
+	test('keeps the last known-good models when the native enumeration fails', async () => {
+		// The native SDK enumeration is the only fetched source. A rejection is
+		// "we could not find out", so the published catalog is held rather than
+		// blanked; the picker never depends on a transient SDK hiccup.
+		const { agent, sdk } = createTestContext(disposables, { nativeAccount: NATIVE_ACCOUNT });
+		sdk.supportedModelsResult = [
+			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: '', supportedEffortLevels: ['high'] },
+		];
+		await bootstrapModelRefresh(agent, sdk);
 		const populated = agent.models.get().map(model => model.id);
 
-		// Only the proxy fails; the native half answers honestly (no account, so no
-		// models) and that answer is published.
-		api.models = async () => { throw new Error('transient failure'); };
-		await agent.refreshModels();
-		const proxyOnlyFailed = agent.models.get().map(model => model.id);
-
-		// Now nothing can answer: the catalog is held rather than blanked again.
-		api.models = async () => [...ALL_MODELS];
-		await agent.refreshModels();
-		const republished = agent.models.get().map(model => model.id);
-		api.models = async () => { throw new Error('transient failure'); };
 		sdk.supportedModelsRejection = new Error('sdk subprocess died');
 		await agent.refreshModels();
 
 		assert.deepStrictEqual({
 			populated,
-			proxyOnlyFailed,
-			republished,
-			bothFailed: agent.models.get().map(model => model.id),
+			afterFailure: agent.models.get().map(model => model.id),
 		}, {
-			populated: [
-				toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-opus-4.6'),
-				toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-sonnet-4.6'),
-			],
-			proxyOnlyFailed: [],
-			republished: [
-				toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-opus-4.6'),
-				toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-sonnet-4.6'),
-			],
-			bothFailed: [
-				toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-opus-4.6'),
-				toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-sonnet-4.6'),
-			],
-		});
-	});
-
-	test('clears models when enumeration for a replacement token fails', async () => {
-		const { agent, api } = createTestContext(disposables);
-		api.models = async token => {
-			if (token === 'tokB') {
-				throw new Error('token B failure');
-			}
-			return [...ALL_MODELS];
-		};
-		await agent.authenticate('https://api.github.com', 'tokA');
-		await agent.refreshModels();
-
-		await agent.authenticate('https://api.github.com', 'tokB');
-		await agent.refreshModels();
-
-		assert.deepStrictEqual(agent.models.get(), []);
-	});
-
-	test('first sign-in keeps the native catalog published while the proxy catalog enumerates', async () => {
-		// The window gate reads an agent with no models as `Unusable`, so a *first*
-		// First sign-in has no superseded account and must preserve usable native models.
-		const { agent, api, sdk } = createTestContext(disposables, { nativeAccount: NATIVE_ACCOUNT });
-		sdk.supportedModelsResult = [
-			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: '', supportedEffortLevels: ['high'] },
-		];
-		// The constructor's bootstrap refresh publishes native-only (no token yet).
-		await waitForState(agent.models, models => models.length > 0);
-		const bootstrap = agent.models.get().map(model => model.name);
-
-		// Hold the CAPI enumeration open so the post-sign-in refresh is still in
-		// flight when we sample the catalog — that pending window is exactly what
-		// the renderer saw as an empty (and therefore `Unusable`) agent.
-		const gate = new DeferredPromise<void>();
-		api.models = async () => { await gate.p; return [...ALL_MODELS]; };
-		await agent.authenticate('https://api.github.com', 'tok');
-		const whileEnumerating = agent.models.get().map(model => model.name);
-
-		gate.complete();
-		await agent.refreshModels();
-
-		assert.deepStrictEqual({
-			bootstrap,
-			whileEnumerating,
-			merged: agent.models.get().map(model => model.name),
-		}, {
-			bootstrap: ['Claude Sonnet 4.5'],
-			whileEnumerating: ['Claude Sonnet 4.5'],
-			merged: ['Claude Opus 4.6', 'Claude Sonnet 4.6', 'Claude Sonnet 4.5'],
+			populated: [toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929')],
+			afterFailure: [toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929')],
 		});
 	});
 
@@ -1910,181 +1830,6 @@ suite('ClaudeAgent', () => {
 		});
 	}
 
-	test('authenticate populates models filtered to Claude family', async () => {
-		const { agent, proxy } = createTestContext(disposables);
-
-		const accepted = await agent.authenticate('https://api.github.com', 'tok');
-		await tick();
-
-		assert.deepStrictEqual({
-			accepted,
-			startCalls: proxy.startCalls.map(c => c.token),
-			models: agent.models.get(),
-		}, {
-			accepted: true,
-			startCalls: ['tok'],
-			models: [
-				{ provider: 'claude', id: toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-opus-4.6'), name: 'Claude Opus 4.6', maxContextWindow: 200_000, maxOutputTokens: 8192, maxPromptTokens: 200_000, supportsVision: false, policyState: 'enabled', _meta: { multiplierNumeric: 1, modelGroupId: CLAUDE_PROVIDER_COPILOT } },
-				{ provider: 'claude', id: toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-sonnet-4.6'), name: 'Claude Sonnet 4.6', maxContextWindow: 200_000, maxOutputTokens: 8192, maxPromptTokens: 200_000, supportsVision: false, policyState: 'enabled', _meta: { multiplierNumeric: 1, modelGroupId: CLAUDE_PROVIDER_COPILOT } },
-			],
-		});
-	});
-
-	test('authenticate populates full pricing metadata from billing tokenPrices', async () => {
-		const modelWithPricing = makeModel({
-			id: 'claude-sonnet-4.6', name: 'Claude Sonnet 4.6', vendor: 'Anthropic',
-			billing: {
-				is_premium: false, multiplier: 2, restricted_to: [],
-				// Runtime CAPI fields not yet declared on the SDK type:
-				tokenPrices: { inputPrice: 3, cachePrice: 0.3, cacheWritePrice: 3.75, outputPrice: 15, longContext: { inputPrice: 6, cachePrice: 0.6, cacheWritePrice: 7.5, outputPrice: 30 } },
-				priceCategory: 'medium',
-			} as CCAModel['billing'],
-		});
-
-		const { agent, api } = createTestContext(disposables);
-		api.models = async () => [modelWithPricing];
-		await agent.authenticate('https://api.github.com', 'tok');
-		await tick();
-
-		const models = agent.models.get();
-		assert.strictEqual(models.length, 1);
-		assert.deepStrictEqual(models[0]._meta, {
-			multiplierNumeric: 2,
-			inputCost: 3,
-			cacheCost: 0.3,
-			cacheWriteCost: 3.75,
-			outputCost: 15,
-			longContextInputCost: 6,
-			longContextCacheCost: 0.6,
-			longContextCacheWriteCost: 7.5,
-			longContextOutputCost: 30,
-			priceCategory: 'medium',
-			modelGroupId: CLAUDE_PROVIDER_COPILOT,
-		});
-	});
-
-	test('authenticate surfaces the CAPI chat-default model first; ties preserve insertion order', async () => {
-		// `IAgentModelInfo` carries no explicit `isDefault` bit; the
-		// picker uses `models[0]` as the de facto default at
-		// modelPicker.ts:144. So a stable sort by `is_chat_default`
-		// ensures whichever model CAPI flags as the chat default ends
-		// up at position 0, regardless of the order CAPI returned the
-		// list. Equal-priority entries fall through the comparator
-		// unchanged so insertion order wins on ties.
-		const opus = makeModel({ id: 'claude-opus-4.6', name: 'Claude Opus 4.6', vendor: 'Anthropic' });
-		const sonnetDefault = makeModel({ id: 'claude-sonnet-4.6', name: 'Claude Sonnet 4.6', vendor: 'Anthropic', is_chat_default: true });
-		const haiku = makeModel({ id: 'claude-haiku-4.6', name: 'Claude Haiku 4.6', vendor: 'Anthropic' });
-
-		const { agent, api } = createTestContext(disposables);
-		api.models = async () => [opus, sonnetDefault, haiku];
-		await agent.authenticate('https://api.github.com', 'tok');
-		await tick();
-
-		assert.deepStrictEqual(
-			agent.models.get().map(m => m.id),
-			[
-				toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-sonnet-4.6'),
-				toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-opus-4.6'),
-				toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-haiku-4.6'),
-			],
-		);
-	});
-
-	test('authenticate sources configSchema enum from each model\'s reasoning_effort list (Phase 6.1 / Cycle D3 / I5)', async () => {
-		// Per Phase 6.1 plan D3 + CONTEXT.md M12 (line ~1802): the
-		// `configSchema.properties.thinkingLevel.enum` advertised on each
-		// Claude model must come from that model's own
-		// `capabilities.supports.reasoning_effort` list — different
-		// Claude models support different effort subsets (some
-		// `['low','medium','high']`, some `['high']`, some none at all).
-		// CAPI's `/models` JSON exposes `reasoning_effort: string[]` and
-		// `adaptive_thinking: boolean` on each model's `supports` bag,
-		// but the published `@vscode/copilot-api` types don't yet
-		// surface these fields (tracked at microsoft/vscode-capi#85);
-		// `claudeAgent.ts` narrows the bag locally at the read boundary.
-		const capsBase = {
-			family: 'test',
-			limits: { max_context_window_tokens: 200_000, max_output_tokens: 8192, max_prompt_tokens: 200_000 },
-			object: 'model_capabilities',
-			tokenizer: 'o200k_base',
-			type: 'chat',
-		} as const;
-		const fullEffortModel = makeModel({
-			id: 'claude-opus-4.6', name: 'Claude Opus 4.6', vendor: 'Anthropic',
-			capabilities: { ...capsBase, supports: makeSupports({ adaptive_thinking: true, reasoning_effort: ['low', 'medium', 'high'] }) },
-		});
-		const highOnlyModel = makeModel({
-			id: 'claude-sonnet-4.6', name: 'Claude Sonnet 4.6', vendor: 'Anthropic',
-			capabilities: { ...capsBase, supports: makeSupports({ adaptive_thinking: true, reasoning_effort: ['high'] }) },
-		});
-		const emptyEffortModel = makeModel({
-			id: 'claude-haiku-4.6', name: 'Claude Haiku 4.6', vendor: 'Anthropic',
-			capabilities: { ...capsBase, supports: makeSupports({ adaptive_thinking: false, reasoning_effort: [] }) },
-		});
-		const unknownEffortModel = makeModel({
-			id: 'claude-opus-4.5', name: 'Claude Opus 4.5', vendor: 'Anthropic',
-			capabilities: { ...capsBase, supports: makeSupports({ adaptive_thinking: true, reasoning_effort: ['low', 'bogus', 'high'] }) },
-		});
-		const noEffortFieldModel = makeModel({
-			id: 'claude-sonnet-4.5', name: 'Claude Sonnet 4.5', vendor: 'Anthropic',
-		});
-
-		const { agent, api } = createTestContext(disposables);
-		api.models = async () => [fullEffortModel, highOnlyModel, emptyEffortModel, unknownEffortModel, noEffortFieldModel];
-		await agent.authenticate('https://api.github.com', 'tok');
-		await tick();
-
-		const schemasById = Object.fromEntries(
-			agent.models.get().map(m => [m.id, m.configSchema] as const),
-		);
-		assert.deepStrictEqual(schemasById, {
-			[toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-opus-4.6')]: {
-				type: 'object',
-				properties: {
-					thinkingLevel: {
-						type: 'string',
-						title: 'Effort Level',
-						description: 'Controls how much reasoning effort Claude uses.',
-						enum: ['low', 'medium', 'high'],
-						enumLabels: ['Low', 'Medium', 'High'],
-						enumDescriptions: ['Faster responses with less reasoning', 'Balanced reasoning and speed', 'Greater reasoning depth but slower'],
-						default: 'high',
-					},
-				},
-			},
-			[toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-sonnet-4.6')]: {
-				type: 'object',
-				properties: {
-					thinkingLevel: {
-						type: 'string',
-						title: 'Effort Level',
-						description: 'Controls how much reasoning effort Claude uses.',
-						enum: ['high'],
-						enumLabels: ['High'],
-						enumDescriptions: ['Greater reasoning depth but slower'],
-						default: 'high',
-					},
-				},
-			},
-			[toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-haiku-4.6')]: undefined,
-			[toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-opus-4.5')]: {
-				type: 'object',
-				properties: {
-					thinkingLevel: {
-						type: 'string',
-						title: 'Effort Level',
-						description: 'Controls how much reasoning effort Claude uses.',
-						enum: ['low', 'high'],
-						enumLabels: ['Low', 'High'],
-						enumDescriptions: ['Faster responses with less reasoning', 'Greater reasoning depth but slower'],
-						default: 'high',
-					},
-				},
-			},
-			[toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-sonnet-4.5')]: undefined,
-		});
-	});
-
 	test('authenticate rejects non-GitHub resources without disturbing state', async () => {
 		const { agent, proxy } = createTestContext(disposables);
 
@@ -2168,29 +1913,29 @@ suite('ClaudeAgent', () => {
 		});
 	});
 
-	test('revoking authentication disposes the Copilot proxy and clears its models', async () => {
+	test('revoking authentication disposes the Copilot proxy', async () => {
 		const { agent, proxy } = createTestContext(disposables);
 		await agent.authenticate('https://api.github.com', 'tok');
 		await tick();
-		assert.ok(agent.models.get().length > 0);
 
 		const accepted = await agent.authenticate('https://api.github.com', '');
 		await tick();
 
+		// Revocation tears down the transport (token + handle + proxy) and
+		// withdraws the fetched native half; only the local+BYOK catalog rows
+		// survive a sign-out, and this fixture has none.
 		assert.deepStrictEqual({
 			accepted,
 			githubToken: agent['_githubToken'],
 			proxyHandle: agent['_proxyHandle'],
 			startTokens: proxy.startCalls.map(call => call.token),
 			disposeCount: proxy.disposeCount,
-			models: agent.models.get(),
 		}, {
 			accepted: true,
 			githubToken: undefined,
 			proxyHandle: undefined,
 			startTokens: ['tok'],
 			disposeCount: 1,
-			models: [],
 		});
 	});
 
@@ -2240,9 +1985,9 @@ suite('ClaudeAgent', () => {
 		const agent = disposables.add(instantiationService.createInstance(ClaudeAgent));
 
 		// A proxy-start failure is soft: GitHub sign-in still succeeds. The
-		// token and handle stay uncommitted, so the merged refresh that the
-		// soft path kicks off self-gates its proxy source to empty (and this
-		// fixture has no native setup), leaving the catalog empty.
+		// token and handle stay uncommitted, so the refresh that the soft path
+		// kicks off enumerates native-only (and this fixture has no native
+		// setup), leaving the catalog empty.
 		const firstAccepted = await agent.authenticate('https://api.github.com', 'tok');
 		await tick();
 		assert.deepStrictEqual(agent.models.get(), []);
@@ -2264,24 +2009,8 @@ suite('ClaudeAgent', () => {
 			accepted: true,
 			startTokens: ['tok', 'tok'],
 			disposeCount: 0,
-			modelIds: [toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, CLAUDE_OPUS.id), toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, CLAUDE_SONNET.id)],
+			modelIds: [],
 		});
-	});
-
-	test('model filter excludes non-Claude entries', async () => {
-		// Same fixture set as the populate test, but assert on ids only —
-		// catches every exclusion criterion in one snapshot.
-		const { agent } = createTestContext(disposables);
-		await agent.authenticate('https://api.github.com', 'tok');
-		await tick();
-
-		assert.deepStrictEqual(
-			agent.models.get().map(m => m.id),
-			[
-				toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-opus-4.6'),
-				toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-sonnet-4.6'),
-			],
-		);
 	});
 
 	test('AgentSession URI helpers round-trip the claude scheme', () => {
@@ -2358,47 +2087,6 @@ suite('ClaudeAgent', () => {
 			rootAgents.map(a => ({ provider: a.provider, displayName: a.displayName })),
 			[{ provider: 'claude', displayName: 'Claude' }],
 		);
-	});
-
-	test('stale model writes from an old token are dropped', async () => {
-		// Wire a controllable models() so token-A's refresh can hang
-		// while token-B's refresh runs to completion. Phase 4's stale-
-		// write guard MUST drop the late token-A result.
-		const proxy = new FakeClaudeProxyService();
-		const api = new FakeCopilotApiService();
-		const tokAModels = new DeferredPromise<CCAModel[]>();
-		api.models = (token: string) => token === 'tokA'
-			? tokAModels.p
-			: Promise.resolve([CLAUDE_SONNET]);
-
-		const services = new ServiceCollection(
-			[ILogService, new NullLogService()],
-			[IModelCatalogService, fakeModelCatalogService],
-			...createTestAgentStateServices(disposables),
-			[ICopilotApiService, api],
-			[IClaudeProxyService, proxy],
-			[ISessionDataService, createNullSessionDataService()],
-			[IClaudeAgentSdkService, new FakeClaudeAgentSdkService()],
-			[IAgentSdkDownloader, new RecordingAgentSdkDownloader()],
-			[IAgentPluginManager, new FakeAgentPluginManager()],
-			[IProductService, FakeProductService],
-			[IAgentHostGitHubEndpointService, createTestGitHubEndpointService()],
-		);
-		const instantiationService: IInstantiationService = disposables.add(new InstantiationService(services));
-		const agent = disposables.add(instantiationService.createInstance(ClaudeAgent));
-
-		// First authenticate: refresh-A starts and hangs on tokAModels.p.
-		await agent.authenticate('https://api.github.com', 'tokA');
-		// Second authenticate: refresh-B runs to completion, models == [B].
-		await agent.authenticate('https://api.github.com', 'tokB');
-		await tick();
-		assert.deepStrictEqual(agent.models.get().map(m => m.id), [toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, CLAUDE_SONNET.id)]);
-
-		// Now unblock refresh-A: it must observe the rotated token and
-		// drop its write rather than overwrite refresh-B's result.
-		tokAModels.complete([CLAUDE_OPUS]);
-		await tick();
-		assert.deepStrictEqual(agent.models.get().map(m => m.id), [toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, CLAUDE_SONNET.id)]);
 	});
 
 	// #region Phase 5 — session lifecycle
@@ -6477,6 +6165,8 @@ suite('ClaudeAgent', () => {
 		await agent.chats.sendMessage(defaultChatUri(created.session), 'second', undefined, undefined, 'turn-2', undefined, undefined, chatContext(defaultChatUri(created.session)));
 
 		const lastBuild = sdk.createSdkMcpServerCalls[sdk.createSdkMcpServerCalls.length - 1];
+		// The first startup carries no MCP servers at all (the GitHub MCP server
+		// injection is gone); the client tool arrives only with the rebuild.
 		assert.deepStrictEqual({
 			startupCount: sdk.startupCallCount,
 			firstMcp: !!sdk.capturedStartupOptions[0].mcpServers,
@@ -6485,7 +6175,7 @@ suite('ClaudeAgent', () => {
 			rebuildSessionId: sdk.capturedStartupOptions[1]?.sessionId,
 		}, {
 			startupCount: 2,
-			firstMcp: true,
+			firstMcp: false,
 			secondMcpToolNames: ['echo'],
 			rebuildResume: sessionId,
 			rebuildSessionId: undefined,
@@ -7573,22 +7263,29 @@ suite('ClaudeAgent — per-session provider', () => {
 		]);
 	});
 
-	test('merged catalog lists both providers, each id provider-qualified', async () => {
-		const { agent, api, sdk } = createTestContext(disposables, { nativeAccount: NATIVE_ACCOUNT });
-		api.models = async () => [CLAUDE_OPUS];
+	test('merged catalog lists native and catalog rows, each id provider-qualified', async () => {
+		const catalog: IModelCatalogEntry[] = [{
+			selectionId: 'openai/gpt-test',
+			label: 'GPT Test',
+			source: 'byok',
+			maxContextWindow: undefined,
+			maxPromptTokens: undefined,
+			maxOutputTokens: undefined,
+			supportsVision: false,
+		}];
+		const { agent, sdk } = createTestContext(disposables, { nativeAccount: NATIVE_ACCOUNT, modelCatalog: catalog });
 		sdk.supportedModelsResult = [
 			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: '' },
 		];
-		await agent.authenticate('https://api.github.com', 'tok');
-		await agent.refreshModels();
+		await bootstrapModelRefresh(agent, sdk);
 		await tick();
 
-		// Proxy first (preserves `models[0]`-is-default), then native; each id is
-		// rewritten to its provider-qualified form so the picked row carries its
-		// transport.
+		// Native first (preserves `models[0]`-is-default), then the unified
+		// local+BYOK rows; each id carries its transport so the picked row knows
+		// how to run.
 		assert.deepStrictEqual(agent.models.get().map(m => ({ id: m.id, name: m.name })), [
-			{ id: toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-opus-4.6'), name: 'Claude Opus 4.6' },
 			{ id: toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929'), name: 'Claude Sonnet 4.5' },
+			{ id: 'openai/gpt-test', name: 'GPT Test' },
 		]);
 	});
 
@@ -7682,14 +7379,14 @@ suite('ClaudeAgent — per-session provider', () => {
 	});
 
 	test('a replacement token whose proxy start fails tears down the prior account instead of silently serving it', async () => {
-		// Regression (#5): sign-in commits account A (handle + token + models). A
+		// Regression (#5): sign-in commits account A (handle + token). A
 		// replacement token B then arrives whose `start()` fails. Keeping A's live
 		// handle would silently run every Copilot-routed session under A behind a
 		// "successful" B sign-in. So the stale handle is disposed and the token
 		// cleared together (upholding the `_githubToken` ↔ `_proxyHandle` invariant):
-		// A's models drop to empty and a Copilot-routed session now demands fresh
-		// sign-in (`AHP_AUTH_REQUIRED`) rather than reusing A. Contrast the soft
-		// first-sign-in failures above, which have no prior handle to tear down.
+		// a Copilot-routed session now demands fresh sign-in (`AHP_AUTH_REQUIRED`)
+		// rather than reusing A. Contrast the soft first-sign-in failures above,
+		// which have no prior handle to tear down.
 		const { agent, proxy } = createTestContext(disposables);
 		let failNext = false;
 		proxy.start = async (token: string) => {
@@ -7700,10 +7397,10 @@ suite('ClaudeAgent — per-session provider', () => {
 			return { baseUrl: 'http://127.0.0.1:0', nonce: `nonce-for-${token}`, dispose: () => { proxy.disposeCount++; } };
 		};
 
-		// Account A signs in cleanly: start() succeeds and the merged catalog populates.
+		// Account A signs in cleanly: start() succeeds and the handle commits.
 		await agent.authenticate('https://api.github.com', 'tokA');
 		await tick();
-		const modelsUnderA = agent.models.get().length;
+		const handleUnderA = agent['_proxyHandle'] !== undefined;
 
 		// Account B replaces A but its start() fails.
 		failNext = true;
@@ -7720,13 +7417,13 @@ suite('ClaudeAgent — per-session provider', () => {
 		}
 
 		assert.deepStrictEqual({
-			hadModelsUnderA: modelsUnderA > 0,
+			hadHandleUnderA: handleUnderA,
 			startTokens: proxy.startCalls.map(c => c.token),
 			staleHandleDisposed: proxy.disposeCount,
 			modelsAfterFailedReplacement: agent.models.get(),
 			copilotSessionDemandsSignIn: createError instanceof ProtocolError && createError.code === AHP_AUTH_REQUIRED,
 		}, {
-			hadModelsUnderA: true,
+			hadHandleUnderA: true,
 			startTokens: ['tokA', 'tokB'],
 			staleHandleDisposed: 1,
 			modelsAfterFailedReplacement: [],
@@ -9821,89 +9518,6 @@ suite('ClaudeAgent — Phase 11 customizations', () => {
 		]);
 	});
 
-	test('GitHub MCP is enabled by default and respects customization disablement', async () => {
-		const pm = new FakeAgentPluginManager();
-		const { agent, sdk, stateManager } = buildCtxWith(pm);
-		await agent.authenticate(GITHUB_COPILOT_PROTECTED_RESOURCE.resource, 'tok');
-		const enabled = await createSession(agent, { workingDirectories: [URI.file('/enabled')] });
-		sdk.supportedAgentsResult = [];
-		sdk.mcpServerStatusResult = [];
-		sdk.nextQueryMessages = [makeSystemInitMessage(enabled.sdkSessionId), makeResultSuccess(enabled.sdkSessionId)];
-		await agent.chats.sendMessage(defaultChatUri(enabled.session), 'first', undefined, undefined, 'turn-1', undefined, undefined, chatContext(defaultChatUri(enabled.session)));
-
-		const disabled = await createSession(agent, { workingDirectories: [URI.file('/disabled')] });
-		const customization = createClaudeInternalMcpServerCustomization('github-mcp-server');
-		publishReducerCustomizations(stateManager, disabled.session, [customization]);
-		stateManager.dispatchServerAction(disabled.session.toString(), {
-			type: ActionType.SessionCustomizationToggled,
-			id: customization.id,
-			enablement: [{ kind: CustomizationEnablementKind.Session, enabled: false }],
-		});
-		sdk.nextQueryMessages = [makeSystemInitMessage(disabled.sdkSessionId), makeResultSuccess(disabled.sdkSessionId)];
-		await agent.chats.sendMessage(defaultChatUri(disabled.session), 'first', undefined, undefined, 'turn-1', undefined, undefined, chatContext(defaultChatUri(disabled.session)));
-
-		const enabledOptions = sdk.capturedStartupOptions[0];
-		const disabledOptions = sdk.capturedStartupOptions[1];
-		const enabledServer = enabledOptions.mcpServers?.['github-mcp-server'];
-		const enabledRemoteServer = enabledServer?.type === 'http' || enabledServer?.type === 'sse' ? enabledServer : undefined;
-		assert.deepStrictEqual({
-			enabled: enabledServer ? {
-				type: enabledServer.type,
-				url: enabledRemoteServer?.url,
-				features: enabledRemoteServer?.headers?.['X-MCP-Features'],
-				authorization: enabledRemoteServer?.headers?.Authorization,
-				webSearchEnabled: enabledRemoteServer?.headers?.['X-MCP-Tools']?.split(',').includes('web_search'),
-			} : undefined,
-			disabled: disabledOptions.mcpServers?.['github-mcp-server'],
-			denied: typeof disabledOptions.settings === 'string' ? undefined : disabledOptions.settings?.deniedMcpServers,
-		}, {
-			enabled: {
-				type: 'http',
-				url: 'https://api.githubcopilot.com/mcp',
-				features: 'remote_mcp_ui_apps,mcp_apps_disable_form_deferral',
-				authorization: undefined,
-				webSearchEnabled: true,
-			},
-			disabled: undefined,
-			denied: [{ serverName: 'github-mcp-server' }],
-		});
-	});
-
-	test('GitHub MCP root setting disables server injection', async () => {
-		const pm = new FakeAgentPluginManager();
-		const { agent, sdk, configService } = buildCtxWith(pm);
-		configService.updateRootConfig({ [AgentHostGitHubMcpServerEnabledConfigKey]: false });
-		await agent.authenticate(GITHUB_COPILOT_PROTECTED_RESOURCE.resource, 'tok');
-		const created = await createSession(agent, { workingDirectories: [URI.file('/work')] });
-		sdk.supportedAgentsResult = [];
-		sdk.mcpServerStatusResult = [];
-		sdk.nextQueryMessages = [makeSystemInitMessage(created.sdkSessionId), makeResultSuccess(created.sdkSessionId)];
-		await agent.chats.sendMessage(defaultChatUri(created.session), 'first', undefined, undefined, 'turn-1', undefined, undefined, chatContext(defaultChatUri(created.session)));
-
-		assert.strictEqual(sdk.capturedStartupOptions[0].mcpServers?.['github-mcp-server'], undefined);
-	});
-
-	test('GitHub MCP injection deduplicates an existing server by endpoint URI', async () => {
-		const pm = new FakeAgentPluginManager();
-		const { agent, sdk, fileService } = buildCtxWith(pm);
-		await agent.authenticate(GITHUB_COPILOT_PROTECTED_RESOURCE.resource, 'tok');
-		const workspace = URI.file('/work');
-		await fileService.createFolder(workspace);
-		await fileService.writeFile(
-			URI.joinPath(workspace, '.mcp.json'),
-			VSBuffer.fromString(JSON.stringify({
-				existingGitHub: { type: 'http', url: 'https://api.githubcopilot.com/mcp' },
-			})),
-		);
-		const created = await createSession(agent, { workingDirectories: [workspace] });
-		sdk.supportedAgentsResult = [];
-		sdk.mcpServerStatusResult = [];
-		sdk.nextQueryMessages = [makeSystemInitMessage(created.sdkSessionId), makeResultSuccess(created.sdkSessionId)];
-		await agent.chats.sendMessage(defaultChatUri(created.session), 'first', undefined, undefined, 'turn-1', undefined, undefined, chatContext(defaultChatUri(created.session)));
-
-		assert.strictEqual(sdk.capturedStartupOptions[0].mcpServers?.['github-mcp-server'], undefined);
-	});
-
 	test('disabled bundled MCP children are excluded from initial SDK startup', async () => {
 		const pm = new FakeAgentPluginManager();
 		const { agent, sdk, fileService, stateManager } = buildCtxWith(pm);
@@ -9965,7 +9579,7 @@ suite('ClaudeAgent — Phase 11 customizations', () => {
 			explicitServers: Object.keys(startupOptions.mcpServers ?? {}).sort(),
 			deniedServers: typeof startupOptions.settings === 'string' ? undefined : startupOptions.settings?.deniedMcpServers,
 		}, {
-			explicitServers: ['enabled', 'github-mcp-server'],
+			explicitServers: ['enabled'],
 			deniedServers: [{
 				serverName: 'disabled',
 			}],
@@ -10019,7 +9633,7 @@ suite('ClaudeAgent — Phase 11 customizations', () => {
 			explicitServers: Object.keys(options.mcpServers ?? {}).sort(),
 			deniedServers: settings.deniedMcpServers,
 		}, {
-			explicitServers: ['additional-enabled', 'github-mcp-server'],
+			explicitServers: ['additional-enabled'],
 			deniedServers: [{
 				serverName: 'primary-disabled',
 			}],
@@ -10044,7 +9658,7 @@ suite('ClaudeAgent — Phase 11 customizations', () => {
 			explicitServers: Object.keys(rebuiltOptions.mcpServers ?? {}).sort(),
 			deniedServers: typeof rebuiltOptions.settings === 'string' ? undefined : rebuiltOptions.settings?.deniedMcpServers,
 		}, {
-			explicitServers: ['additional-disabled', 'additional-enabled', 'github-mcp-server'],
+			explicitServers: ['additional-disabled', 'additional-enabled'],
 			deniedServers: undefined,
 		});
 	});
@@ -10127,7 +9741,7 @@ suite('ClaudeAgent — Phase 11 customizations', () => {
 			explicitServers: Object.keys(options.mcpServers ?? {}).sort(),
 			hookResults: Object.fromEntries(results),
 		}, {
-			explicitServers: ['corp', 'corp.hub', 'github-mcp-server'],
+			explicitServers: ['corp', 'corp.hub'],
 			hookResults: {
 				'mcp__component-explorer__sessions': {},
 				'mcp__client__runTests': {},

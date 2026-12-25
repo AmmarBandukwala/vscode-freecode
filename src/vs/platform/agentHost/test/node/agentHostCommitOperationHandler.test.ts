@@ -16,9 +16,8 @@ import { TestAgentHostGitService } from '../common/testAgentHostGitService.js';
 import { AgentHostCommitOperationHandler } from '../../node/agentHostCommitOperationHandler.js';
 import { createTestGitHubEndpointService } from './testGitHubEndpointService.js';
 import { AgentHostStateManager, creationTimeChatStorageResource } from '../../node/agentHostStateManager.js';
-import { type ICopilotUtilityChatCompletionRequest, type ICopilotUtilityModelService } from '../../node/shared/copilotUtilityModelService.js';
-import { AgentCompletionRequestError, AgentUtilityModelUnavailableError, GITHUB_COPILOT_PROTECTED_RESOURCE, GITHUB_REPO_PROTECTED_RESOURCE, type IAgentHostAuthTokenRequest } from '../../common/agent.js';
-import { AHP_AUTH_REQUIRED, ProtocolError } from '../../common/state/sessionProtocol.js';
+import { type IAgentHostUtilityModelContext, type IAgentHostUtilityModelRequestOptions, type IUtilityModelChatCompletionRequest, AgentHostUtilityModelUnavailableError, AgentHostUtilityModelUnavailableReason, type IAgentHostUtilityModelService } from '../../node/agentHostUtilityModelService.js';
+import { JsonRpcErrorCodes, ProtocolError } from '../../common/state/sessionProtocol.js';
 import { AgentHostAuthenticationService, type IAgentHostAuthenticationService } from '../../node/agentHostAuthenticationService.js';
 
 class TestGitService extends TestAgentHostGitService {
@@ -53,15 +52,15 @@ class TestGitService extends TestAgentHostGitService {
 	}
 }
 
-class TestCopilotUtilityModelService implements ICopilotUtilityModelService {
+class TestUtilityModelService implements IAgentHostUtilityModelService {
 	declare readonly _serviceBrand: undefined;
 
-	readonly calls: { token: string; request: ICopilotUtilityChatCompletionRequest; cancellationToken?: CancellationToken }[] = [];
+	readonly calls: { context: IAgentHostUtilityModelContext; request: IUtilityModelChatCompletionRequest; options?: IAgentHostUtilityModelRequestOptions }[] = [];
 	response = '```text\nUpdate session changes\n```';
 	error: Error | undefined;
 
-	async chatCompletion(githubToken: string, request: ICopilotUtilityChatCompletionRequest, cancellationToken?: CancellationToken): Promise<string> {
-		this.calls.push({ token: githubToken, request, cancellationToken });
+	async chatCompletion(context: IAgentHostUtilityModelContext, request: IUtilityModelChatCompletionRequest, options?: IAgentHostUtilityModelRequestOptions): Promise<string> {
+		this.calls.push({ context, request, options });
 		if (this.error) {
 			throw this.error;
 		}
@@ -77,7 +76,7 @@ function createAuthenticationService(disposables: Pick<DisposableStore, 'add'>, 
 	}(new NullLogService()));
 }
 
-function setup(disposables: Pick<DisposableStore, 'add'>, gitService: TestGitService, copilotUtilityModelService: TestCopilotUtilityModelService): { handler: AgentHostCommitOperationHandler; session: URI; stateManager: AgentHostStateManager } {
+function setup(disposables: Pick<DisposableStore, 'add'>, gitService: TestGitService, utilityModelService: TestUtilityModelService): { handler: AgentHostCommitOperationHandler; session: URI; stateManager: AgentHostStateManager } {
 	const stateManager = disposables.add(new AgentHostStateManager(new NullLogService()));
 	const session = URI.parse('agent:/session');
 	stateManager.createSession({
@@ -95,7 +94,7 @@ function setup(disposables: Pick<DisposableStore, 'add'>, gitService: TestGitSer
 		uncommittedChanges: 1,
 	}));
 	return {
-		handler: new AgentHostCommitOperationHandler(sessionKey => stateManager.getSessionState(sessionKey), createAuthenticationService(disposables, 'gh-repo-token'), createTestGitHubEndpointService(), gitService, copilotUtilityModelService, new NullLogService(), stateManager),
+		handler: new AgentHostCommitOperationHandler(sessionKey => stateManager.getSessionState(sessionKey), createAuthenticationService(disposables, 'gh-repo-token'), createTestGitHubEndpointService(), gitService, utilityModelService, new NullLogService(), stateManager),
 		session,
 		stateManager,
 	};
@@ -104,54 +103,27 @@ function setup(disposables: Pick<DisposableStore, 'add'>, gitService: TestGitSer
 suite('AgentHostCommitOperationHandler', () => {
 	const disposables = ensureNoDisposablesAreLeakedInTestSuite();
 
-	for (const available of [false, true]) {
-		test(`uses only the requester credential for commit generation (${available ? 'available' : 'missing'})`, async () => {
-			const git = new TestGitService();
-			const api = new TestCopilotUtilityModelService();
-			const { handler, session } = setup(disposables, git, api);
-			const requests: IAgentHostAuthTokenRequest[] = [];
-			const operation = handler.invoke({ channel: buildUncommittedChangesetUri(session.toString()), operationId: AgentHostCommitOperationHandler.OPERATION_COMMIT }, CancellationToken.None, {
-				getCredential: request => {
-					requests.push(request);
-					return available ? { resource: request.resource, token: 'requester-token', expiresAt: undefined, revision: 1 } : undefined;
-				},
-			});
-			if (available) {
-				await operation;
-			} else {
-				await assert.rejects(operation, { code: AHP_AUTH_REQUIRED });
-			}
-			assert.deepStrictEqual({ requests, tokens: api.calls.map(call => call.token) }, {
-				requests: [
-					{ resource: GITHUB_REPO_PROTECTED_RESOURCE.resource, session: session.toString() },
-					{ resource: GITHUB_COPILOT_PROTECTED_RESOURCE.resource, session: session.toString() },
-				],
-				tokens: available ? ['requester-token'] : [],
-			});
-		});
-	}
-
 	test('generates a commit message and commits all changes', async () => {
 		const gitService = new TestGitService();
-		const copilotUtilityModelService = new TestCopilotUtilityModelService();
-		const { handler, session } = setup(disposables, gitService, copilotUtilityModelService);
+		const utilityModelService = new TestUtilityModelService();
+		const { handler, session } = setup(disposables, gitService, utilityModelService);
 
 		const result = await handler.invoke({ channel: buildUncommittedChangesetUri(buildDefaultChatUri(session.toString())), operationId: AgentHostCommitOperationHandler.OPERATION_COMMIT }, CancellationToken.None);
 
 		assert.deepStrictEqual({
 			message: result.message,
 			gitCalls: gitService.calls,
-			completion: copilotUtilityModelService.calls.map(call => ({ token: call.token, fileIncluded: call.request.messages.some(message => message.content.includes('file.ts')) })),
+			completion: utilityModelService.calls.map(call => ({ session: call.context.session, fileIncluded: call.request.messages.some(message => message.content.includes('file.ts')) })),
 		}, {
 			message: { markdown: 'Committed changes with message: `Update session changes`' },
 			gitCalls: ['hasUncommittedChanges', 'computeSessionFileDiffs', 'commitAll:Update session changes'],
-			completion: [{ token: 'gh-repo-token', fileIncluded: true }],
+			completion: [{ session: session.toString(), fileIncluded: true }],
 		});
 	});
 
 	test('runs a peer-chat operation in the peer working directory', async () => {
 		const gitService = new TestGitService();
-		const { handler, session, stateManager } = setup(disposables, gitService, new TestCopilotUtilityModelService());
+		const { handler, session, stateManager } = setup(disposables, gitService, new TestUtilityModelService());
 		const peer = buildChatUri(session.toString(), 'peer');
 		stateManager.addChat(session.toString(), peer, creationTimeChatStorageResource(session.toString(), peer, buildDefaultChatUri(session.toString())), { workingDirectories: [URI.file('/peer-repo').toString()] });
 
@@ -164,14 +136,14 @@ suite('AgentHostCommitOperationHandler', () => {
 		const gitService = new TestGitService();
 		gitService.currentBranchName = undefined;
 		gitService.currentBranch = 'abc1234';
-		const copilotUtilityModelService = new TestCopilotUtilityModelService();
-		const { handler, session } = setup(disposables, gitService, copilotUtilityModelService);
+		const utilityModelService = new TestUtilityModelService();
+		const { handler, session } = setup(disposables, gitService, utilityModelService);
 
 		const result = await handler.invoke({ channel: buildUncommittedChangesetUri(session.toString()), operationId: AgentHostCommitOperationHandler.OPERATION_COMMIT }, CancellationToken.None);
 
 		assert.deepStrictEqual({
 			message: result.message,
-			prompt: copilotUtilityModelService.calls[0]?.request.messages[1]?.content,
+			prompt: utilityModelService.calls[0]?.request.messages[1]?.content,
 			gitCalls: gitService.calls,
 		}, {
 			message: { markdown: 'Committed changes with message: `Update session changes`' },
@@ -183,12 +155,12 @@ suite('AgentHostCommitOperationHandler', () => {
 	test('returns no-op success without generating a message or committing when the working tree is clean', async () => {
 		const gitService = new TestGitService();
 		gitService.uncommitted = false;
-		const copilotUtilityModelService = new TestCopilotUtilityModelService();
-		const { handler, session } = setup(disposables, gitService, copilotUtilityModelService);
+		const utilityModelService = new TestUtilityModelService();
+		const { handler, session } = setup(disposables, gitService, utilityModelService);
 
 		const result = await handler.invoke({ channel: buildUncommittedChangesetUri(session.toString()), operationId: AgentHostCommitOperationHandler.OPERATION_COMMIT }, CancellationToken.None);
 
-		assert.deepStrictEqual({ message: result.message, gitCalls: gitService.calls, completionCalls: copilotUtilityModelService.calls.length }, {
+		assert.deepStrictEqual({ message: result.message, gitCalls: gitService.calls, completionCalls: utilityModelService.calls.length }, {
 			message: { markdown: 'No uncommitted changes to commit.' },
 			gitCalls: ['hasUncommittedChanges'],
 			completionCalls: 0,
@@ -197,8 +169,8 @@ suite('AgentHostCommitOperationHandler', () => {
 
 	test('honors cancellation before mutating the repository', async () => {
 		const gitService = new TestGitService();
-		const copilotUtilityModelService = new TestCopilotUtilityModelService();
-		const { handler, session } = setup(disposables, gitService, copilotUtilityModelService);
+		const utilityModelService = new TestUtilityModelService();
+		const { handler, session } = setup(disposables, gitService, utilityModelService);
 		const cts = disposables.add(new CancellationTokenSource());
 		cts.cancel();
 
@@ -207,78 +179,30 @@ suite('AgentHostCommitOperationHandler', () => {
 			/Commit operation was cancelled/,
 		);
 
-		assert.deepStrictEqual({ gitCalls: gitService.calls, completionCalls: copilotUtilityModelService.calls.length }, {
+		assert.deepStrictEqual({ gitCalls: gitService.calls, completionCalls: utilityModelService.calls.length }, {
 			gitCalls: [],
 			completionCalls: 0,
 		});
 	});
 
-	test('maps stale Copilot auth failures to AHP_AUTH_REQUIRED before committing', async () => {
+	test('fails without committing when no utility model is configured', async () => {
 		const gitService = new TestGitService();
-		const copilotUtilityModelService = new TestCopilotUtilityModelService();
-		copilotUtilityModelService.error = new AgentCompletionRequestError('bad token', 'gpt-4o-mini', 401, undefined, undefined);
-		const { handler, session } = setup(disposables, gitService, copilotUtilityModelService);
-
-		let err: ProtocolError | undefined;
-		try {
-			await handler.invoke({ channel: buildUncommittedChangesetUri(session.toString()), operationId: AgentHostCommitOperationHandler.OPERATION_COMMIT }, CancellationToken.None);
-		} catch (error) {
-			err = error as ProtocolError;
-		}
-
-		assert.deepStrictEqual({
-			code: err?.code,
-			data: err?.data,
-			gitCalls: gitService.calls,
-			completionCalls: copilotUtilityModelService.calls.length,
-		}, {
-			code: AHP_AUTH_REQUIRED,
-			data: [GITHUB_COPILOT_PROTECTED_RESOURCE],
-			gitCalls: ['hasUncommittedChanges', 'computeSessionFileDiffs'],
-			completionCalls: 1,
-		});
-	});
-
-	test('maps Copilot API auth failures to AHP_AUTH_REQUIRED before committing', async () => {
-		const gitService = new TestGitService();
-		const copilotUtilityModelService = new TestCopilotUtilityModelService();
-		copilotUtilityModelService.error = new Error('Copilot API authorization failed: 403 Forbidden');
-		const { handler, session } = setup(disposables, gitService, copilotUtilityModelService);
-
-		let err: ProtocolError | undefined;
-		try {
-			await handler.invoke({ channel: buildUncommittedChangesetUri(session.toString()), operationId: AgentHostCommitOperationHandler.OPERATION_COMMIT }, CancellationToken.None);
-		} catch (error) {
-			err = error as ProtocolError;
-		}
-
-		assert.deepStrictEqual({
-			code: err?.code,
-			data: err?.data,
-			gitCalls: gitService.calls,
-			completionCalls: copilotUtilityModelService.calls.length,
-		}, {
-			code: AHP_AUTH_REQUIRED,
-			data: [GITHUB_COPILOT_PROTECTED_RESOURCE],
-			gitCalls: ['hasUncommittedChanges', 'computeSessionFileDiffs'],
-			completionCalls: 1,
-		});
-	});
-
-	test('fails without committing when the Copilot account has no utility model', async () => {
-		const gitService = new TestGitService();
-		const copilotUtilityModelService = new TestCopilotUtilityModelService();
-		copilotUtilityModelService.error = new AgentUtilityModelUnavailableError('The Copilot account has no utility model.');
-		const { handler, session } = setup(disposables, gitService, copilotUtilityModelService);
+		const utilityModelService = new TestUtilityModelService();
+		utilityModelService.error = new AgentHostUtilityModelUnavailableError(AgentHostUtilityModelUnavailableReason.NotConfigured);
+		const { handler, session } = setup(disposables, gitService, utilityModelService);
 
 		const err = await handler.invoke({ channel: buildUncommittedChangesetUri(session.toString()), operationId: AgentHostCommitOperationHandler.OPERATION_COMMIT }, CancellationToken.None).then(() => undefined, error => error as ProtocolError);
 
 		assert.deepStrictEqual({
+			code: err?.code,
 			message: err?.message,
 			gitCalls: gitService.calls,
+			completionCalls: utilityModelService.calls.length,
 		}, {
-			message: 'Your Copilot account has no model to generate a commit message.',
+			code: JsonRpcErrorCodes.InternalError,
+			message: 'No utility model is configured to generate a commit message. Configure chat.utilitySmallModel or chat.byokUtilityModelDefault, or write the message yourself.',
 			gitCalls: ['hasUncommittedChanges', 'computeSessionFileDiffs'],
+			completionCalls: 1,
 		});
 	});
 });

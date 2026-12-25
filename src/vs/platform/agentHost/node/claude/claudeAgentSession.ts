@@ -54,12 +54,7 @@ import { hasClientPluginMcpDefaultCwds, readClientPluginMcpDefaultCwd } from '..
 import { ClaudeSdkPipeline, IRematerializer, type ISdkResolvedCustomizations } from './claudeSdkPipeline.js';
 import { SubagentRegistry } from './claudeSubagentRegistry.js';
 import { getSdkMcpServerEnablement, isCustomizationSdkEligible, resolveCustomizationEnablement } from '../shared/customizationEnablementGate.js';
-import { McpServerType, type IMcpServerConfiguration } from '../../../mcp/common/mcpPlatformTypes.js';
-import { AgentHostAutoApprovePolicyRestrictedConfigKey, AgentHostGitHubMcpServerEnabledConfigKey, platformRootSchema } from '../../common/agentHostSchema.js';
-import { GITHUB_MCP_SERVER_NAME, resolveGitHubMcpServerConfiguration } from '../shared/githubMcpServer.js';
-import { ICopilotApiService } from '../shared/copilotApiService.js';
-import { IAgentHostAuthenticationService } from '../agentHostAuthenticationService.js';
-import { IAgentHostGitHubEndpointService } from '../agentHostGitHubEndpointService.js';
+import { AgentHostAutoApprovePolicyRestrictedConfigKey, platformRootSchema } from '../../common/agentHostSchema.js';
 import { AGENT_MERGE_GITHUB_TOOL_RESTRICTION, getAgentMergeGitHubToolRestriction, isAgentMergeRestrictedMcpServer } from '../shared/agentMergeToolRestrictions.js';
 
 /**
@@ -124,12 +119,6 @@ function resolveCurrentPermissionMode(
 	permissionModeFallback: ClaudePermissionMode,
 ): ClaudePermissionMode {
 	return restrictClaudePermissionMode(configurationService, readClaudePermissionMode(configurationService, resource, chat) ?? inheritedPermissionMode ?? permissionModeFallback);
-}
-
-function isGitHubMcpServerDefinition(definition: IMcpServerDefinition, gitHubMcpServerConfiguration: IMcpServerConfiguration): boolean {
-	return definition.configuration.type === McpServerType.REMOTE
-		&& gitHubMcpServerConfiguration.type === McpServerType.REMOTE
-		&& isEqual(URI.parse(definition.configuration.url), URI.parse(gitHubMcpServerConfiguration.url));
 }
 
 function toClaudeDeniedMcpServer(definition: IMcpServerDefinition): ClaudeDeniedMcpServerSpec {
@@ -466,29 +455,10 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		@IFileService private readonly _fileService: IFileService,
 		@INativeEnvironmentService private readonly _environmentService: INativeEnvironmentService,
 		@IAgentHostCustomizationEnablementService private readonly _customizationEnablementService: IAgentHostCustomizationEnablementService,
-		@ICopilotApiService private readonly _copilotApiService: ICopilotApiService,
-		@IAgentHostAuthenticationService private readonly _authenticationService: IAgentHostAuthenticationService,
-		@IAgentHostGitHubEndpointService private readonly _gitHubEndpointService: IAgentHostGitHubEndpointService,
 	) {
 		super();
 		this._chatChannelUri = chatChannelUri;
 		this.project = project;
-		// `onDidRootConfigChange` fires for every root-config key, including transient status values other providers
-		// publish (e.g. Copilot's model catalog status). Only rebuild the SDK for the root inputs of the GitHub MCP server.
-		let gitHubMcpServerEnabled = this._isGitHubMcpServerEnabled();
-		this._register(this._configurationService.onDidRootConfigChange(() => {
-			const enabled = this._isGitHubMcpServerEnabled();
-			if (enabled !== gitHubMcpServerEnabled) {
-				gitHubMcpServerEnabled = enabled;
-				this.markMcpConfigurationDirty();
-			}
-		}));
-		this._register(this._gitHubEndpointService.onDidChange(() => this.markMcpConfigurationDirty()));
-		this._register(this._authenticationService.onDidChangeAuthToken(event => {
-			if (event.resource === this._gitHubEndpointService.getCopilotResource().resource) {
-				this.markMcpConfigurationDirty();
-			}
-		}));
 		this._provisionalModel = model;
 		this._provisionalAgent = agent;
 		this.provisionalConfig = config;
@@ -514,12 +484,6 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 
 	setHostCustomizations(customizations: readonly Customization[]): void {
 		this._hostCustomizations = customizations;
-	}
-
-	markMcpConfigurationDirty(): void {
-		if (this._pipeline) {
-			this.clientCustomizationsDiff.markDirty();
-		}
 	}
 
 	private _watchCustomizations(directories: readonly URI[] | undefined): void {
@@ -878,7 +842,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		owner: URI,
 		serverToolHost: IAgentServerToolHost | undefined,
 	): Promise<{ mcpServers: Record<string, McpServerConfig> | undefined; deniedMcpServers: readonly ClaudeDeniedMcpServerSpec[]; allowedTools: readonly string[] | undefined; agentMergeRestrictedMcpServerNames: ReadonlySet<string> }> {
-		const externalServers = await this._buildExternalMcpServers(await this._getGitHubMcpServerConfiguration(), owner);
+		const externalServers = await this._buildExternalMcpServers(owner);
 		const clientServers = await buildClientMcpServers(this.toolDiff, this._pendingClientToolCalls, this._sdkService);
 		const serverToolDefinitions = serverToolHost?.getDefinitionsForSession(owner.toString());
 		const serverToolServer = serverToolHost && serverToolDefinitions?.length
@@ -909,32 +873,11 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		};
 	}
 
-	private _isGitHubMcpServerEnabled(): boolean {
-		return this._configurationService.getRootValue(platformRootSchema, AgentHostGitHubMcpServerEnabledConfigKey) !== false;
-	}
-
 	private _isAutoApprovePolicyRestricted(): boolean {
 		return this._configurationService.getRootValue(platformRootSchema, AgentHostAutoApprovePolicyRestrictedConfigKey) === true;
 	}
 
-	private async _getGitHubMcpServerConfiguration(): Promise<IMcpServerConfiguration | undefined> {
-		const resource = this._gitHubEndpointService.getCopilotResource();
-		const token = this._authenticationService.getAuthToken({
-			resource: resource.resource,
-			scopes: resource.scopes_supported,
-		});
-		if (!token || !this._isGitHubMcpServerEnabled()) {
-			return undefined;
-		}
-		try {
-			return await resolveGitHubMcpServerConfiguration(this._copilotApiService, token);
-		} catch (error) {
-			this._logService.warn(`[Claude:${this.sessionId}] Failed to resolve the GitHub MCP server endpoint: ${error instanceof Error ? error.message : String(error)}`);
-			return undefined;
-		}
-	}
-
-	private async _buildExternalMcpServers(gitHubMcpServerConfiguration: IMcpServerConfiguration | undefined, owner: URI): Promise<{ readonly servers: Record<string, McpServerConfig>; readonly deniedServers: readonly ClaudeDeniedMcpServerSpec[]; readonly agentMergeRestrictedServerNames: ReadonlySet<string> }> {
+	private async _buildExternalMcpServers(owner: URI): Promise<{ readonly servers: Record<string, McpServerConfig>; readonly deniedServers: readonly ClaudeDeniedMcpServerSpec[]; readonly agentMergeRestrictedServerNames: ReadonlySet<string> }> {
 		const primaryCwd = this.workingDirectory;
 		if (!primaryCwd) {
 			return { servers: {}, deniedServers: [], agentMergeRestrictedServerNames: new Set() };
@@ -942,9 +885,6 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		const definitions = new Map<string, IMcpServerDefinition>();
 		const nativeWorkspaceDefinitions: IMcpServerDefinition[] = [];
 		const discoveredDefinitions = await this._mcpDiscovery?.refresh() ?? [];
-		let hasGitHubMcpServer = gitHubMcpServerConfiguration
-			? discoveredDefinitions.some(definition => isGitHubMcpServerDefinition(definition, gitHubMcpServerConfiguration))
-			: false;
 		const discoveredCandidates = discoveredDefinitions.map(definition => definition.customization);
 		const discoveredResolution = resolveCustomizationEnablement(this._customizationEnablementService, owner, discoveredCandidates);
 		const discoveredEnablement = getSdkMcpServerEnablement(discoveredResolution);
@@ -968,9 +908,6 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 			}
 			try {
 				const parsed = await parsePlugin(synced.pluginDir, this._fileService, primaryCwd, this._environmentService.userHome, synced.pluginDir);
-				if (gitHubMcpServerConfiguration && parsed.mcpServers.some(definition => isGitHubMcpServerDefinition(definition, gitHubMcpServerConfiguration))) {
-					hasGitHubMcpServer = true;
-				}
 				const candidate = { ...synced.customization, children: parsed.mcpServers.map(definition => definition.customization) };
 				const resolved = resolveCustomizationEnablement(this._customizationEnablementService, owner, [candidate], this._clientChildEnablement, this._clientPluginEnablement);
 				if (!isCustomizationSdkEligible(resolved, candidate)) {
@@ -993,21 +930,6 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 				}
 			} catch (error) {
 				this._logService.warn(`[Claude:${this.sessionId}] Failed to parse MCP servers from '${synced.customization.uri}': ${error instanceof Error ? error.message : String(error)}`);
-			}
-		}
-		if (gitHubMcpServerConfiguration && !hasGitHubMcpServer) {
-			const customization = createClaudeInternalMcpServerCustomization(GITHUB_MCP_SERVER_NAME);
-			const definition: IMcpServerDefinition = {
-				name: GITHUB_MCP_SERVER_NAME,
-				configuration: gitHubMcpServerConfiguration,
-				uri: URI.parse(customization.uri),
-				customization,
-			};
-			const resolution = resolveCustomizationEnablement(this._customizationEnablementService, owner, [customization]);
-			if (getSdkMcpServerEnablement(resolution).get(customization.id) === true) {
-				definitions.set(GITHUB_MCP_SERVER_NAME, definition);
-			} else {
-				deniedServers.push(toClaudeDeniedMcpServer(definition));
 			}
 		}
 		const converted = toClaudeMcpServers([...definitions.values()], primaryCwd);

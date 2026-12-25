@@ -45,8 +45,8 @@ export interface IChatUtilityModelService {
 	/**
 	 * The model for small, fast utility requests, or `undefined` when none is available. That's the model the
 	 * connected agent host recommends for utility requests, unless the user chose a model of their own with
-	 * `chat.utilitySmallModel` or `chat.byokUtilityModelDefault`. Otherwise it's Copilot's `copilot-utility-small`,
-	 * which applies those settings.
+	 * `chat.utilitySmallModel` or turned the default off with `chat.byokUtilityModelDefault`. Otherwise it's the
+	 * window's own small utility model, which applies those settings.
 	 */
 	selectSmallModel(): Promise<ChatUtilityModel | undefined>;
 
@@ -99,15 +99,14 @@ export class ChatUtilityModelService extends Disposable implements IChatUtilityM
 
 	/**
 	 * The connected agent host's recommended utility model, when utility requests may run on it. A model of the user's
-	 * own, from `chat.utilitySmallModel` or, for a chat on a BYOK model, `chat.byokUtilityModelDefault`, never moves to
-	 * the host: the window can't tell which main agent model Copilot's `copilot-utility-small` resolves against, so it
-	 * leaves those settings to it.
+	 * own, from `chat.utilitySmallModel`, or the `none` choice of `chat.byokUtilityModelDefault`, never moves to the
+	 * host: the window keeps those requests on a model it resolves against the user's own settings.
 	 */
 	private _getAgentHostSmallModel(): IAgentHostUtilityModel | undefined {
 		// While the host restarts or reconnects, its last catalog is still there, but a model response would fail.
 		if (!this._agentHostService.createModelResponse || this._agentHostService.connectionAvailable?.get() === false
 			|| this._configurationService.getValue<string>(ChatConfiguration.UtilitySmallModel)
-			|| (this._configurationService.getValue<string>(ChatConfiguration.BYOKUtilityModelDefault) ?? BYOKUtilityModelDefault.Copilot) !== BYOKUtilityModelDefault.Copilot) {
+			|| this._configurationService.getValue<string>(ChatConfiguration.BYOKUtilityModelDefault) === BYOKUtilityModelDefault.None) {
 			return undefined;
 		}
 		const rootState = this._agentHostService.rootState.value;

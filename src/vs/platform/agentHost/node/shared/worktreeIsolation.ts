@@ -604,7 +604,6 @@ export interface IResolveWorkingDirectoryRequest {
 	readonly workingDirectory: URI | undefined;
 	readonly config: Record<string, unknown> | undefined;
 	readonly prompt?: string;
-	readonly githubToken?: string;
 	/**
 	 * The agent session a detached worktree is created for, used to attribute
 	 * its branch-name model call in telemetry. A detached worktree's
@@ -1272,7 +1271,7 @@ export class WorktreeIsolation extends Disposable implements IAgentHostWorktreeI
 	 * returned. Otherwise returns the requested working directory unchanged.
 	 */
 	async resolveWorkingDirectory(request: IResolveWorkingDirectoryRequest): Promise<URI | undefined> {
-		const { config, workingDirectory, sessionId, prompt, githubToken, onProgress } = request;
+		const { config, workingDirectory, sessionId, prompt, onProgress } = request;
 		if (workingDirectory && workingDirectory.scheme !== Schemas.file) {
 			return workingDirectory;
 		}
@@ -1331,7 +1330,7 @@ export class WorktreeIsolation extends Disposable implements IAgentHostWorktreeI
 				sessionId,
 				agentSessionId: telemetrySession ? AgentSession.id(telemetrySession) : undefined,
 				message: prompt,
-				githubToken,
+				session: telemetrySession?.toString(),
 				branchPrefix: worktreeBranchPrefix,
 				branchNameCollides: candidate => this._branchNameCollides(repositoryRoot, candidate, worktreeBranchPrefix),
 			});

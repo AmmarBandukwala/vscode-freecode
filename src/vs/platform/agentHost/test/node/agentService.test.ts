@@ -134,7 +134,7 @@ import { getWorkingDirectoryKey, getWorkingDirectoryScopeId } from '../../common
 import { withSessionRepositories } from '../../common/meta/agentSessionRepositoriesMeta.js';
 import { AGENT_MERGE_CHANGESET_ID, buildBranchChangesetUri, buildCompareTurnsChangesetUri, buildSessionChangesetUri, buildTurnChangesetUri, buildUncommittedChangesetUri, buildFolderChangesetOwnerUri } from '../../common/changesetUri.js';
 import { type ICopilotApiService, type ICopilotApiServiceRequestOptions } from '../../node/shared/copilotApiService.js';
-import { type ICopilotUtilityChatCompletionRequest, type ICopilotUtilityModelService } from '../../node/shared/copilotUtilityModelService.js';
+import { type IAgentHostUtilityModelContext, type IAgentHostUtilityModelRequestOptions, type IAgentHostUtilityModelService, type IUtilityModelChatCompletionRequest } from '../../node/agentHostUtilityModelService.js';
 import { getWorktreesRoot, type IWorktreeMetadata, SessionWorkingDirectoryMissingError, WorktreeIsolation, WORKTREE_META_PATH, WORKTREE_META_REPOSITORY_ROOT } from '../../node/shared/worktreeIsolation.js';
 import { OLDER_BUILD_WORKTREE_WITHHELD_KEY } from '../../node/agentHostSessionStateMirror.js';
 import { parseSessionWorktreeFolders, WORKTREE_FOLDERS_KEY } from '../../node/shared/sessionWorktreeFolders.js';
@@ -451,11 +451,11 @@ async function loadFixtureMessages(fixtureName: string, session: URI) {
 	return mapSessionEventsToHistoryRecords(session, undefined, events);
 }
 
-/** Fakes the Copilot API and the Copilot utility model, which runs the host's titles. */
-class TestCopilotApiService implements ICopilotApiService, ICopilotUtilityModelService {
+/** Fakes the Copilot API and the utility model, which runs the host's titles. */
+class TestCopilotApiService implements ICopilotApiService, IAgentHostUtilityModelService {
 	declare readonly _serviceBrand: undefined;
 
-	readonly utilityCalls: { token: string; request: ICopilotUtilityChatCompletionRequest; cancellationToken?: CancellationToken }[] = [];
+	readonly utilityCalls: { context: IAgentHostUtilityModelContext; request: IUtilityModelChatCompletionRequest; options?: IAgentHostUtilityModelRequestOptions }[] = [];
 	private readonly _onDidRequestUtility = new Emitter<void>();
 	/** Fires after each recorded utility request. */
 	readonly onDidRequestUtility = this._onDidRequestUtility.event;
@@ -473,8 +473,8 @@ class TestCopilotApiService implements ICopilotApiService, ICopilotUtilityModelS
 	async responses(): Promise<Response> { throw new Error('not used'); }
 	async resolveRestrictedTelemetryContext() { return { restrictedTelemetryEnabled: false, trackingId: undefined, telemetryEndpoint: undefined }; }
 	async resolveApiEndpoint() { return undefined; }
-	async chatCompletion(githubToken: string, request: ICopilotUtilityChatCompletionRequest, cancellationToken?: CancellationToken): Promise<string> {
-		this.utilityCalls.push({ token: githubToken, request, cancellationToken });
+	async chatCompletion(context: IAgentHostUtilityModelContext, request: IUtilityModelChatCompletionRequest, options?: IAgentHostUtilityModelRequestOptions): Promise<string> {
+		this.utilityCalls.push({ context, request, options });
 		this._onDidRequestUtility.fire();
 		if (this.error) {
 			throw this.error;
@@ -9301,12 +9301,12 @@ suite('AgentService (node dispatcher)', () => {
 
 			assert.deepStrictEqual({
 				titles: titleActions,
-				token: copilotApiService.utilityCalls[0]?.token,
+				contextSession: copilotApiService.utilityCalls[0]?.context.session,
 				promptIncludesUserText: copilotApiService.utilityCalls[0]?.request.messages.some(message => message.content.includes('Please help me fix the TypeScript compile errors')),
 				persistedTitle: await db.getMetadata('customTitle'),
 			}, {
 				titles: ['Please help me fix the TypeScript compile...', 'Fix TypeScript compile errors'],
-				token: 'gh-token',
+				contextSession: session.toString(),
 				promptIncludesUserText: true,
 				persistedTitle: 'Fix TypeScript compile errors',
 			});
@@ -9510,7 +9510,7 @@ suite('AgentService (node dispatcher)', () => {
 			await Promise.resolve();
 
 			assert.deepStrictEqual({
-				aborted: copilotApiService.utilityCalls[0].cancellationToken?.isCancellationRequested,
+				aborted: copilotApiService.utilityCalls[0].options?.cancellationToken?.isCancellationRequested,
 				state: getStateManager(svc).getSessionState(session.toString()),
 				persistedTitle: await db.getMetadata('customTitle'),
 			}, {

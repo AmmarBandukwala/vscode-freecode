@@ -17,14 +17,11 @@ import type { IRequestService } from '../../../../request/common/request.js';
 import { NullTelemetryService } from '../../../../telemetry/common/telemetryUtils.js';
 import { LOCAL_MODEL_STATUS_KEY } from '../../../common/localModel.js';
 import { AgentConfigurationService } from '../../../node/agentConfigurationService.js';
-import type { IAgentHostAuthenticationService } from '../../../node/agentHostAuthenticationService.js';
-import type { IAgentHostGitHubEndpointService } from '../../../node/agentHostGitHubEndpointService.js';
 import { IAgentHostProxyResolver } from '../../../node/agentHostProxyResolver.js';
 import { AgentHostStateManager } from '../../../node/agentHostStateManager.js';
 import type { IAgentHostStorageService } from '../../../node/agentHostStorageService.js';
 import { LocalModelSetupService, NullLocalModelSetupService } from '../../../node/localModels/localModelSetupService.js';
 import { ShimLocalModelProvider } from '../../../node/localModels/shim/shimLocalModelProvider.js';
-import type { ICopilotApiService } from '../../../node/shared/copilotApiService.js';
 
 suite('LocalModelSetupService', () => {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
@@ -62,9 +59,6 @@ suite('LocalModelSetupService', () => {
 			upcastPartial<IAgentHostStorageService>({ get: () => undefined, set: () => { } }),
 			NullTelemetryService,
 			upcastPartial<INativeEnvironmentService>({ userHome: URI.file('/home/user'), userDataPath: URI.file('/user-data').fsPath, tmpDir: URI.file('/temp') }),
-			upcastPartial<ICopilotApiService>({}),
-			upcastPartial<IAgentHostAuthenticationService>({ onDidChangeAuthToken: Event.None }),
-			upcastPartial<IAgentHostGitHubEndpointService>({}),
 			upcastPartial<IProductService>({ version: '1.2.3' }),
 			new TestCopilotHomeService(URI.file('/home/user')),
 		));

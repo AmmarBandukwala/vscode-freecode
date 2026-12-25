@@ -13,12 +13,9 @@ import { IProductService } from '../../../product/common/productService.js';
 import { IRequestService } from '../../../request/common/request.js';
 import { ITelemetryService } from '../../../telemetry/common/telemetry.js';
 import { IAgentConfigurationService } from '../agentConfigurationService.js';
-import { IAgentHostAuthenticationService } from '../agentHostAuthenticationService.js';
-import { IAgentHostGitHubEndpointService } from '../agentHostGitHubEndpointService.js';
 import { IAgentHostProxyResolver } from '../agentHostProxyResolver.js';
 import { IAgentHostStorageService } from '../agentHostStorageService.js';
 import { LocalModelSetupChannel } from '../localModelSetupChannel.js';
-import { ICopilotApiService } from '../shared/copilotApiService.js';
 import type { ILocalModelProvider, LocalModelProviderSelection } from './localModelProvider.js';
 import type { IServingAccess } from './shim/servingAccess.js';
 import { resolveLocalModelCapiBaseUrls } from './shim/requestRouter.js';
@@ -81,9 +78,6 @@ export class LocalModelSetupService extends Disposable implements ILocalModelSet
 		@IAgentHostStorageService private readonly _storageService: IAgentHostStorageService,
 		@ITelemetryService private readonly _telemetryService: ITelemetryService,
 		@INativeEnvironmentService private readonly _environmentService: INativeEnvironmentService,
-		@ICopilotApiService private readonly _copilotApiService: ICopilotApiService,
-		@IAgentHostAuthenticationService private readonly _authenticationService: IAgentHostAuthenticationService,
-		@IAgentHostGitHubEndpointService private readonly _gitHubEndpointService: IAgentHostGitHubEndpointService,
 		@IProductService private readonly _productService: IProductService,
 		@ICopilotHomeService private readonly _copilotHomeService: ICopilotHomeService,
 	) {
@@ -123,13 +117,7 @@ export class LocalModelSetupService extends Disposable implements ILocalModelSet
 	}
 
 	private _createHost(): IShimLocalModelProviderHost {
-		const authentication = this._authenticationService;
-		const endpoints = this._gitHubEndpointService;
 		const environment = this._environmentService;
-		const githubTokens = () => {
-			const token = authentication.getAuthToken({ resource: endpoints.getCopilotResource().resource });
-			return token ? [token] : [];
-		};
 		return createNodeShimLocalModelProviderHost({
 			requestService: this._requestService,
 			storage: this._storageService,
@@ -139,8 +127,8 @@ export class LocalModelSetupService extends Disposable implements ILocalModelSet
 			userDataPath: environment.userDataPath,
 			homeDir: environment.userHome.fsPath,
 			tempDir: environment.tmpDir.fsPath,
-			resolveCapiBaseUrls: () => resolveLocalModelCapiBaseUrls(this._copilotApiService, githubTokens(), process.env['VSCODE_AGENT_HOST_CAPI_URL_OVERRIDE']),
-			onDidChangeCapiAccounts: Event.signal(Event.filter(authentication.onDidChangeAuthToken, event => event.resource === endpoints.getCopilotResource().resource)),
+			resolveCapiBaseUrls: () => resolveLocalModelCapiBaseUrls(process.env['VSCODE_AGENT_HOST_CAPI_URL_OVERRIDE']),
+			onDidChangeCapiAccounts: Event.None,
 			productVersion: this._productService.version,
 		});
 	}

@@ -516,7 +516,7 @@ export const AgentHostUtilitySmallModelConfigKey = 'utilitySmallModel';
 export const AgentHostByokUtilityModelDefaultConfigKey = 'byokUtilityModelDefault';
 
 /** Values of {@link AgentHostByokUtilityModelDefaultConfigKey}; keep in sync with `BYOKUtilityModelDefault` in the chat contribution. */
-export const AgentHostByokUtilityModelDefaults = ['none', 'mainAgent', 'copilot'] as const;
+export const AgentHostByokUtilityModelDefaults = ['none', 'mainAgent'] as const;
 export type AgentHostByokUtilityModelDefault = typeof AgentHostByokUtilityModelDefaults[number];
 
 /**
@@ -1009,7 +1009,6 @@ export const platformRootSchema = createSchema({
 		enumDescriptions: [
 			localize('agentHost.config.byokUtilityModelDefault.none', "Do not use a default utility model."),
 			localize('agentHost.config.byokUtilityModelDefault.mainAgent', "Use the selected BYOK main agent model, or the first BYOK model when the chat is not on a BYOK model."),
-			localize('agentHost.config.byokUtilityModelDefault.copilot', "Use the default GitHub Copilot utility model."),
 		],
 		default: 'mainAgent',
 	}),

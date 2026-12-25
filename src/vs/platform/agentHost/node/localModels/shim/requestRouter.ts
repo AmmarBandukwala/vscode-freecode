@@ -4,7 +4,6 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { CopilotRequestContext } from '@microsoft/copilot-sdk';
-import type { ICopilotApiService } from '../../shared/copilotApiService.js';
 import { toChatTemplateKwargs, type LocalModelThinkingSupport } from '../localModelThinking.js';
 import { CHAT_TEMPLATE_RESERVE_TOKENS, DEFAULT_CAPI_ORIGIN, KNOWN_AUTO_LOCAL_IDS, LOCAL_CAPI_ID_SUFFIX, SENTINEL_ORIGIN } from './constants.js';
 import type { ILocalModelFamilyLimits, ILocalModelLiveGates, ILocalModelServerProps, IServingSnapshot } from './servingAccess.js';
@@ -107,25 +106,13 @@ export function createLocalModelRouterEnv(capiBaseUrls: readonly (string | undef
 }
 
 /**
- * Resolves the CAPI endpoints of the signed-in accounts (covering Enterprise and proxies) plus an optional
- * `VSCODE_AGENT_HOST_CAPI_URL_OVERRIDE`; failed resolutions are skipped. Call it again on sign-in changes.
+ * Resolves the additional CAPI endpoints beyond {@link DEFAULT_CAPI_BASE_URLS}: only the optional
+ * `VSCODE_AGENT_HOST_CAPI_URL_OVERRIDE`. Per-account endpoint resolution went with the Copilot
+ * cloud path, so the router classifies against the default family plus the override.
  */
-export async function resolveLocalModelCapiBaseUrls(copilotApiService: Pick<ICopilotApiService, 'resolveApiEndpoint'>, githubTokens: readonly string[], capiUrlOverride?: string): Promise<string[]> {
-	const resolved = await Promise.all(githubTokens.map(async token => {
-		try {
-			return await copilotApiService.resolveApiEndpoint(token);
-		} catch {
-			return undefined;
-		}
-	}));
-	const result: string[] = [];
-	for (const value of [capiUrlOverride, ...resolved]) {
-		const normalized = normalizeCapiBaseUrl(value);
-		if (normalized && !result.includes(normalized)) {
-			result.push(normalized);
-		}
-	}
-	return result;
+export async function resolveLocalModelCapiBaseUrls(capiUrlOverride?: string): Promise<string[]> {
+	const normalized = normalizeCapiBaseUrl(capiUrlOverride);
+	return normalized ? [normalized] : [];
 }
 
 // #endregion

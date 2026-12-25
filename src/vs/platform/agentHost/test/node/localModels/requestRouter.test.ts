@@ -116,16 +116,8 @@ suite('LocalModel requestRouter', () => {
 		]);
 	});
 
-	test('resolves CAPI base URLs for the signed-in accounts plus the default family', async () => {
-		const service = {
-			resolveApiEndpoint: async (token: string) => {
-				if (token === 'broken') {
-					throw new Error('offline');
-				}
-				return token === 'enterprise' ? 'https://api.acme.ghe.com/' : undefined;
-			},
-		};
-		const resolved = await resolveLocalModelCapiBaseUrls(service, ['enterprise', 'broken', 'none'], 'http://on-device.vscode.invalid');
+	test('resolves CAPI base URLs from the override plus the default family', async () => {
+		const resolved = await resolveLocalModelCapiBaseUrls('https://api.acme.ghe.com/');
 		assert.deepStrictEqual({ resolved, env: createLocalModelRouterEnv(resolved).capiBaseUrls }, {
 			resolved: ['https://api.acme.ghe.com'],
 			env: [
@@ -136,6 +128,11 @@ suite('LocalModel requestRouter', () => {
 				'https://api.acme.ghe.com',
 			],
 		});
+	});
+
+	test('drops a sentinel override and resolves nothing', async () => {
+		const resolved = await resolveLocalModelCapiBaseUrls('http://on-device.vscode.invalid');
+		assert.deepStrictEqual(resolved, []);
 	});
 
 	test('decides /auto injection, re-reading every gate', () => {

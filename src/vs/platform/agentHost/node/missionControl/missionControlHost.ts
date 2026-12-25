@@ -53,7 +53,6 @@ import { IAgentHostChatOwnershipService } from '../agentHostChatOwnershipService
 import { IAgentConfigurationService } from '../agentConfigurationService.js';
 import { AgentHostAhpJsonlLoggingEnabledConfigKey, platformRootSchema } from '../../common/agentHostSchema.js';
 import { localProcessPathStyle } from '../../common/agentHostPathStyle.js';
-import { ICopilotApiService } from '../shared/copilotApiService.js';
 
 interface IMissionControlHostOptions {
 	readonly hostLaunchKind: AgentHostLaunchKind;
@@ -321,7 +320,6 @@ export class MissionControlHost extends Disposable {
 		@IAgentConfigurationService private readonly _configurationService: IAgentConfigurationService,
 		@IAgentHostAuthenticationService private readonly _authenticationService: IAgentHostAuthenticationService,
 		@IAgentHostCompletions private readonly _completions: IAgentHostCompletions,
-		@ICopilotApiService private readonly _copilotApiService: ICopilotApiService,
 	) {
 		super();
 		const configurationService = this._configurationService;
@@ -407,22 +405,6 @@ export class MissionControlHost extends Disposable {
 		this._register(this._gitHubEndpoints.onDidChange(() => {
 			void this.refreshAdvertisedPolicy();
 		}));
-		if (this._copilotApiService.onDidRefreshCopilotUser) {
-			this._register(this._copilotApiService.onDidRefreshCopilotUser(event => {
-				const currentToken = this._getCurrentCopilotToken();
-				if (!currentToken || event.githubToken !== currentToken) {
-					return;
-				}
-				if (event.context === undefined) {
-					// Invalidation (e.g. 401/403): clear advertised state and supersede pending refreshes without refetching.
-					this._policyRefreshGeneration++;
-					this._policyRefreshCts.clear();
-					this._publishPolicy(undefined);
-					return;
-				}
-				void this.refreshAdvertisedPolicy();
-			}));
-		}
 		if (this._getCurrentCopilotToken()) {
 			void this.refreshAdvertisedPolicy();
 		}
@@ -495,11 +477,10 @@ export class MissionControlHost extends Disposable {
 		return this._authenticationService.getAuthToken({ resource: copilotResource.resource, scopes: copilotResource.scopes_supported });
 	}
 
-	private async _readRemoteControlAuth(credential: string): Promise<IRemoteControlAuthContext> {
+	private async _readRemoteControlAuth(_credential: string): Promise<IRemoteControlAuthContext> {
 		const enterpriseHost = this._gitHubEndpoints.getEnterpriseHost?.();
-		const organizations = enterpriseHost ? undefined : await this._copilotApiService.resolveOrganizationLogins?.(credential);
 		return {
-			organizations,
+			organizations: undefined,
 			enterpriseHost,
 		};
 	}

@@ -66,7 +66,6 @@ export { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSe
 export const enum BYOKUtilityModelDefault {
 	None = 'none',
 	MainAgent = 'mainAgent',
-	Copilot = 'copilot',
 }
 
 /** Where a session opens when selected in the sessions of the Chat view: {@link ChatConfiguration.ChatViewSessionsOpenChatIn}. */

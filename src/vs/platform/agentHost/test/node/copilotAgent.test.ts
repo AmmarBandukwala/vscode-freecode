@@ -186,7 +186,7 @@ import { ShimLocalModelProvider } from '../../node/localModels/shim/shimLocalMod
 import { readLocalModelRowMeta } from '../../common/meta/localModelStatus.js';
 import { createIdleShimLocalModelProviderHost, createSentinelContribution, FakeLocalModelProvider, MAI_ROW } from './localModels/fakeLocalModelProvider.js';
 import { CopilotApiError, CopilotApiService, ICopilotApiService, type ICopilotApiServiceRequestOptions, type IRestrictedTelemetryContext } from '../../node/shared/copilotApiService.js';
-import { type ICopilotUtilityChatCompletionRequest, type ICopilotUtilityModelService } from '../../node/shared/copilotUtilityModelService.js';
+import { type IAgentHostUtilityModelContext, type IAgentHostUtilityModelRequestOptions, type IAgentHostUtilityModelService, type IUtilityModelChatCompletionRequest } from '../../node/agentHostUtilityModelService.js';
 import { AgentHostRestrictedTelemetrySender, type IAgentHostInternalTelemetryContext, type IAgentHostRestrictedTelemetryContext } from '../../node/agentHostRestrictedTelemetry.js';
 import { MockAgent, ScriptedMockAgent } from './mockAgent.js';
 import { requireMintedTestChatOwner } from '../common/mintedChatUri.js';
@@ -530,13 +530,13 @@ class TestAgentHostTerminalManager implements IAgentHostTerminalManager {
 	finalizeOutputTerminal(): void { }
 }
 
-/** Fakes the Copilot API and the Copilot utility model, which names branches. */
-class TestCopilotApiService implements ICopilotApiService, ICopilotUtilityModelService {
+/** Fakes the Copilot API and the utility model service, which names branches. */
+class TestCopilotApiService implements ICopilotApiService, IAgentHostUtilityModelService {
 	declare readonly _serviceBrand: undefined;
 
 	readonly onDidRefreshCopilotUserEmitter = new Emitter<{ readonly githubToken: string; readonly context: IRestrictedTelemetryContext }>();
 	readonly onDidRefreshCopilotUser = this.onDidRefreshCopilotUserEmitter.event;
-	readonly utilityCalls: { token: string; request: ICopilotUtilityChatCompletionRequest; cancellationToken?: CancellationToken }[] = [];
+	readonly utilityCalls: { context: IAgentHostUtilityModelContext; request: IUtilityModelChatCompletionRequest; options?: IAgentHostUtilityModelRequestOptions }[] = [];
 	response = 'generated-branch-name';
 	error: Error | undefined;
 	apiEndpoint: string | undefined;
@@ -567,8 +567,8 @@ class TestCopilotApiService implements ICopilotApiService, ICopilotUtilityModelS
 	async resolveApiEndpoint() { return this.apiEndpoint; }
 	async resolveUserLogin() { return this.userLogin; }
 	async resolveCopilotSku(githubToken: string): Promise<string | undefined> { return this.resolveCopilotSkuHandler(githubToken); }
-	async chatCompletion(githubToken: string, request: ICopilotUtilityChatCompletionRequest, cancellationToken?: CancellationToken): Promise<string> {
-		this.utilityCalls.push({ token: githubToken, request, cancellationToken });
+	async chatCompletion(context: IAgentHostUtilityModelContext, request: IUtilityModelChatCompletionRequest, options?: IAgentHostUtilityModelRequestOptions): Promise<string> {
+		this.utilityCalls.push({ context, request, options });
 		if (this.error) {
 			throw this.error;
 		}
@@ -9865,14 +9865,14 @@ suite('CopilotAgent', () => {
 		const generator = new AgentBranchNameGenerator(copilotApiService, new NullLogService());
 
 		assert.deepStrictEqual({
-			generated: await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', githubToken: 'token' }),
+			generated: await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', session: 'agent:/session' }),
 			fallback: await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config' }),
-			token: copilotApiService.utilityCalls[0]?.token,
+			session: copilotApiService.utilityCalls[0]?.context.session,
 			promptIncludesUserText: copilotApiService.utilityCalls[0]?.request.messages.some(message => message.content.includes('Add agent host config')),
 		}, {
 			generated: 'agents/add-agent-host-config',
 			fallback: 'agents/add-agent-host-config',
-			token: 'token',
+			session: 'agent:/session',
 			promptIncludesUserText: true,
 		});
 	});
@@ -9901,9 +9901,9 @@ suite('CopilotAgent', () => {
 		}
 
 		assert.deepStrictEqual({
-			unique: await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', githubToken: 'token', branchNameCollides: async () => false }),
-			collision: await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', githubToken: 'token', branchNameCollides: async name => name === 'agents/add-agent-host-config' }),
-			repeatedCollision: await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', githubToken: 'token', branchNameCollides: async name => collisions.has(name) }),
+			unique: await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', session: 'agent:/session', branchNameCollides: async () => false }),
+			collision: await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', session: 'agent:/session', branchNameCollides: async name => name === 'agents/add-agent-host-config' }),
+			repeatedCollision: await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', session: 'agent:/session', branchNameCollides: async name => collisions.has(name) }),
 			fallbackCollision: await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', branchNameCollides: async name => collisions.has(name) }),
 			exhaustion: {
 				error: exhaustionError,
@@ -9931,8 +9931,8 @@ suite('CopilotAgent', () => {
 		const generator = new AgentBranchNameGenerator(copilotApiService, new NullLogService());
 
 		assert.deepStrictEqual({
-			withPrefix: await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', githubToken: 'token', branchPrefix: 'users/alice/' }),
-			emptyPrefix: await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', githubToken: 'token', branchPrefix: '' }),
+			withPrefix: await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', session: 'agent:/session', branchPrefix: 'users/alice/' }),
+			emptyPrefix: await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', session: 'agent:/session', branchPrefix: '' }),
 			fallbackWithPrefix: await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', branchPrefix: 'users/alice/' }),
 		}, {
 			withPrefix: 'users/alice/agents/add-agent-host-config',
@@ -9947,7 +9947,7 @@ suite('CopilotAgent', () => {
 		const generator = new AgentBranchNameGenerator(copilotApiService, new NullLogService());
 
 		assert.strictEqual(
-			(await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', githubToken: 'token' })).length,
+			(await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', session: 'agent:/session' })).length,
 			'agents/'.length + 48,
 		);
 	});
@@ -9992,7 +9992,7 @@ suite('CopilotAgent', () => {
 		const generator = new AgentBranchNameGenerator(copilotApiService, new NullLogService());
 
 		assert.strictEqual(
-			await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', githubToken: 'token' }),
+			await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', session: 'agent:/session' }),
 			'agents/add-agent-host-config',
 		);
 	});
@@ -10003,7 +10003,7 @@ suite('CopilotAgent', () => {
 		const generator = new AgentBranchNameGenerator(copilotApiService, new NullLogService());
 
 		assert.strictEqual(
-			await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', githubToken: 'token' }),
+			await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: 'Add agent host config', session: 'agent:/session' }),
 			'agents/add-agent-host-config',
 		);
 	});
@@ -10014,7 +10014,7 @@ suite('CopilotAgent', () => {
 		const generator = new AgentBranchNameGenerator(copilotApiService, new NullLogService());
 
 		assert.strictEqual(
-			await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: '!!! ??? ...', githubToken: 'token' }),
+			await generator.generateBranchName({ sessionId: '12345678-aaaa-bbbb-cccc-123456789abc', message: '!!! ??? ...', session: 'agent:/session' }),
 			'agents/12345678-aaaa-bbbb-cccc-123456789abc',
 		);
 	});
@@ -10440,7 +10440,7 @@ suite('CopilotAgent', () => {
 		});
 	});
 
-	test('keeps Codex SKU telemetry independent of concurrent Copilot authentication and clearing', async () => {
+	test('never reports Copilot SKU telemetry for Codex while Copilot authenticates and clears', async () => {
 		const copilotDiscoveryStarted = new DeferredPromise<void>();
 		const copilotDiscovery = new DeferredPromise<Response>();
 		const endpoints = createTestGitHubEndpointService();
@@ -10502,12 +10502,14 @@ suite('CopilotAgent', () => {
 			event: { kind: 'response.success', properties: {}, metrics: {}, exp_assignment_context: '' },
 		});
 
+		// Codex never resolves the Copilot user, so its reports never carry a
+		// Copilot SKU or tracking id, whatever the Copilot account does.
 		assert.deepStrictEqual({ events, sdkContexts: sdkEvents.map(event => ({ copilotSku: event.copilotSku, trackingId: event['common.copilotTrackingId'] })) }, {
 			events: [
-				{ provider: 'codex', copilotSku: 'codex-sku', trackingId: 'codex-analytics' },
-				{ provider: 'codex', copilotSku: 'codex-sku', trackingId: 'codex-analytics' },
+				{ provider: 'codex', copilotSku: undefined, trackingId: undefined },
+				{ provider: 'codex', copilotSku: undefined, trackingId: undefined },
 				{ provider: 'copilotcli', copilotSku: 'copilot-sku', trackingId: 'copilot-analytics' },
-				{ provider: 'codex', copilotSku: 'codex-sku', trackingId: 'codex-analytics' },
+				{ provider: 'codex', copilotSku: undefined, trackingId: undefined },
 				{ provider: 'codex', copilotSku: undefined, trackingId: undefined },
 			],
 			sdkContexts: [{ copilotSku: undefined, trackingId: undefined }],

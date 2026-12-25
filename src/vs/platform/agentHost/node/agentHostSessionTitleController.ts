@@ -21,8 +21,7 @@ import { IAgentHostChatOwnershipService } from './agentHostChatOwnershipService.
 import type { IAgentHostGitHubService } from './agentHostGitHubService.js';
 import type { IAgentHostPeerChatPersistenceService } from './agentHostPeerChatStore.js';
 import { AgentHostStateManager } from './agentHostStateManager.js';
-import { AgentHostUtilityModelUnavailableError, type IAgentHostUtilityModelContext, type IAgentHostUtilityModelService } from './agentHostUtilityModelService.js';
-import { type ICopilotUtilityChatMessage } from './shared/copilotUtilityModelService.js';
+import { AgentHostUtilityModelUnavailableError, type IAgentHostUtilityModelContext, type IAgentHostUtilityModelService, type IUtilityModelChatMessage } from './agentHostUtilityModelService.js';
 import { AGENT_HOST_TITLE_SOURCE_AGENT, AGENT_HOST_TITLE_SOURCE_AUTO, AGENT_HOST_TITLE_SOURCE_USER, SESSION_CUSTOM_TITLE_KEY, SESSION_CUSTOM_TITLE_SOURCE_KEY, customChatTitleMetadataKey, customChatTitleSourceMetadataKey } from './shared/persistSessionMetadata.js';
 
 const MAX_TITLE_LENGTH = 200;
@@ -105,6 +104,8 @@ interface ITitlePromptContext {
 	readonly currentTitle?: string;
 	/** The session and chat whose selected model determines the utility model. */
 	readonly modelContext: IAgentHostUtilityModelContext;
+	/** The client's credential source, used only for GitHub link enrichment. */
+	readonly credentialSource?: IAgentHostCredentialSource;
 }
 
 export interface IAgentHostSessionTitleControllerOptions {
@@ -760,7 +761,7 @@ export class AgentHostSessionTitleController extends Disposable implements IAgen
 		try {
 			const titlePromptContent = prompt.gitHubReferenceSource === undefined
 				? prompt.content
-				: await this._appendGitHubContext(prompt.content, prompt.gitHubReferenceSource, token, prompt.modelContext);
+				: await this._appendGitHubContext(prompt.content, prompt.gitHubReferenceSource, token, prompt.modelContext, prompt.credentialSource);
 			if (token.isCancellationRequested) {
 				return undefined;
 			}
@@ -793,9 +794,9 @@ export class AgentHostSessionTitleController extends Disposable implements IAgen
 	 * `promptContent`, whose middle is dropped so the request at its head and
 	 * the response tail both survive.
 	 */
-	private async _appendGitHubContext(promptContent: string, referenceSource: string, token: CancellationToken, context: IAgentHostUtilityModelContext): Promise<string> {
+	private async _appendGitHubContext(promptContent: string, referenceSource: string, token: CancellationToken, context: IAgentHostUtilityModelContext, credentialSource: IAgentHostCredentialSource | undefined): Promise<string> {
 		const references = this._parseGitHubReferences(referenceSource);
-		const githubToken = this._options.getGitHubToken?.(context.session, context.chat, context.credentialSource);
+		const githubToken = this._options.getGitHubToken?.(context.session, context.chat, credentialSource);
 		const gitHubService = this._options.gitHubService;
 		if (references.length === 0 || !githubToken || !gitHubService) {
 			return promptContent;
@@ -806,7 +807,7 @@ export class AgentHostSessionTitleController extends Disposable implements IAgen
 		store.add(disposableTimeout(() => timeout.cancel(), this._options.gitHubContextRequestTimeout ?? GITHUB_CONTEXT_REQUEST_TIMEOUT));
 		const requestToken = CancellationToken.any([token, timeout.token], store);
 		try {
-			const client = store.add(gitHubService.acquireRepositoryApiClient(requestToken, context.credentialSource, context.chat ?? context.session));
+			const client = store.add(gitHubService.acquireRepositoryApiClient(requestToken, credentialSource, context.chat ?? context.session));
 			const contexts = await Promise.all(references.map(async reference => {
 				try {
 					const issue = await client.issues.get(reference, reference.number, requestToken, {
@@ -903,7 +904,7 @@ export class AgentHostSessionTitleController extends Disposable implements IAgen
 		].join('\n');
 	}
 
-	private _buildTitlePrompt(promptContent: string, prompt: ITitlePromptContext): ICopilotUtilityChatMessage[] {
+	private _buildTitlePrompt(promptContent: string, prompt: ITitlePromptContext): IUtilityModelChatMessage[] {
 		const request = prompt.isConversation
 			? `Please write a brief title for the following conversation:\n\n${promptContent}`
 			: `Please write a brief title for the following request:\n\n${promptContent}`;

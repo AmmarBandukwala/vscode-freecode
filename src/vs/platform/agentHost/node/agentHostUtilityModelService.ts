@@ -7,12 +7,11 @@ import { raceCancellationError } from '../../../base/common/async.js';
 import { CancellationToken } from '../../../base/common/cancellation.js';
 import { Lazy } from '../../../base/common/lazy.js';
 import { isDefined } from '../../../base/common/types.js';
-import { captureCredentialSource, isAuthRequiredError, type IAgentHostCredentialSource } from '../common/agentHostCredentials.js';
 import { URI } from '../../../base/common/uri.js';
 import { createDecorator } from '../../instantiation/common/instantiation.js';
 import { ILogService } from '../../log/common/log.js';
 import { ITelemetryService } from '../../telemetry/common/telemetry.js';
-import { AgentModelSourceUnavailableError, AgentSession, AgentUtilityModelUnavailableError, COPILOT_CLI_AGENT_PROVIDER_ID, type IAgent, type IAgentModelInfo } from '../common/agent.js';
+import { AgentModelSourceUnavailableError, AgentSession, COPILOT_CLI_AGENT_PROVIDER_ID, type IAgent, type IAgentCompletionRequest, type IAgentModelInfo } from '../common/agent.js';
 import { getByokLmAgentModelId, getByokLmSelectionModelId, IByokLmChatRequest, IByokLmChatResult, IByokLmModelInfo, isByokLmAgentModelId, resolveByokLmEnablement } from '../common/agentHostByokLm.js';
 import { AgentHostByokModelsEnabledConfigKey, AgentHostByokUtilityModelDefault, AgentHostByokUtilityModelDefaultConfigKey, AgentHostUtilitySmallModelConfigKey, platformRootSchema } from '../common/agentHostSchema.js';
 import { readAgentModelByokIdentifier } from '../common/agentModelByokMeta.js';
@@ -24,24 +23,67 @@ import { IAgentHostSessionStateStore } from '../common/agentHostSessionStateStor
 import { createAgentChatContext } from './agentChatContext.js';
 import { IAgentConfigurationService } from './agentConfigurationService.js';
 import { IAgentHostAuthenticationService } from './agentHostAuthenticationService.js';
-import { IAgentHostGitHubEndpointService } from './agentHostGitHubEndpointService.js';
 import { IAgentHostProviderService } from './agentHostProviderService.js';
 import { AgentHostStateManager, IAgentHostStateManager } from './agentHostStateManager.js';
 import { IByokLmBridgeRegistry } from './byokLmBridgeRegistry.js';
 import { isModelSourceModelId } from './copilot/copilotModelSources.js';
-import { ICopilotApiService } from './shared/copilotApiService.js';
-import { ICopilotUtilityModelService, toUtilityCompletionRequest, UTILITY_DEFAULT_TEMPERATURE, UTILITY_DEFAULT_TOP_P, type ICopilotUtilityChatCompletionRequest } from './shared/copilotUtilityModelService.js';
-import { getUtilityModelCallFailureOutcome, reportUtilityModelCall, toUtilityModelCallGitHubTelemetry, type IAgentHostUtilityModelCallReport } from './shared/utilityModelCallTelemetry.js';
-import type { IAgentHostGitHubTelemetryContext } from './agentHostRestrictedTelemetry.js';
+import { getUtilityModelCallFailureOutcome, reportUtilityModelCall, type IAgentHostUtilityModelCallReport, type IAgentHostUtilityModelCallTelemetryContext } from './shared/utilityModelCallTelemetry.js';
 import { IAgentHostChatOwnershipService } from './agentHostChatOwnershipService.js';
 
 /** LM API vendor of Copilot models; an override naming it is not a BYOK model. */
 const COPILOT_VENDOR = 'copilot';
 
+/** One chat message of a {@link IUtilityModelChatCompletionRequest}. */
+export interface IUtilityModelChatMessage {
+	readonly role: 'system' | 'user' | 'assistant';
+	readonly content: string;
+}
+
+/**
+ * A utility request: system messages with the rules, then one user message.
+ * Callers own the prompt; the service returns the assistant text.
+ *
+ * `temperature` and `maxTokens` apply only to BYOK models on the renderer
+ * bridge: the runtime chooses the temperature of a session's requests, and a
+ * model source's endpoint has no output cap.
+ *
+ * `telemetry` attributes the call in the `agentHost.utilityModelCall` event.
+ */
+export interface IUtilityModelChatCompletionRequest {
+	readonly messages: readonly IUtilityModelChatMessage[];
+	readonly temperature?: number;
+	readonly maxTokens?: number;
+	readonly telemetry: IAgentHostUtilityModelCallTelemetryContext;
+}
+
+/**
+ * Default `temperature` of utility requests on the BYOK bridge, matching the
+ * small, fast utility requests' usual low temperature.
+ */
+export const UTILITY_DEFAULT_TEMPERATURE = 0.1;
+
+/** Default `top_p` of utility requests on the BYOK bridge. */
+export const UTILITY_DEFAULT_TOP_P = 1;
+
+/**
+ * A utility request as a completion takes it: one user message after the system messages, or `undefined` for any
+ * other shape. A completion can't replay an assistant message, which no utility request sends.
+ */
+export function toUtilityCompletionRequest(request: IUtilityModelChatCompletionRequest): IAgentCompletionRequest | undefined {
+	const prompts = request.messages.filter(message => message.role !== 'system');
+	if (prompts.length !== 1 || prompts[0].role !== 'user') {
+		return undefined;
+	}
+	return {
+		system: request.messages.filter(message => message.role === 'system').map(message => message.content).join('\n\n'),
+		prompt: prompts[0].content,
+		...(request.maxTokens !== undefined ? { maxOutputTokens: request.maxTokens } : {}),
+	};
+}
+
 /** The session, and optionally the chat, whose selected main agent model a utility request serves. */
 export interface IAgentHostUtilityModelContext {
 	readonly session: ProtocolURI;
-	readonly credentialSource?: IAgentHostCredentialSource;
 	/** Defaults to the session's default chat. */
 	readonly chat?: ProtocolURI;
 	/**
@@ -52,11 +94,7 @@ export interface IAgentHostUtilityModelContext {
 }
 
 export const enum AgentHostUtilityModelUnavailableReason {
-	/** The Copilot utility model is selected but no Copilot token is available. */
-	CopilotSignInRequired = 'copilotSignInRequired',
-	/** The Copilot utility model is selected but the Copilot account offers none. */
-	CopilotUtilityModelUnavailable = 'copilotUtilityModelUnavailable',
-	/** The main agent model is BYOK and the BYOK default is `none`. */
+	/** No utility model is configured or served. */
 	NotConfigured = 'notConfigured',
 	/**
 	 * A BYOK model is selected (as the main agent model or the utility model
@@ -82,19 +120,13 @@ export interface IAgentHostUtilityModelRequestOptions {
 
 /**
  * Runs the host's small utility completions (titles, pull request text) on the
- * model the user configured, matching the Copilot Chat extension's
- * `copilot-utility-small` resolution:
+ * model the user configured:
  *
  * 1. A resolvable BYOK `utilitySmallModel` override.
  * 2. When the chat's selected main agent model is BYOK or comes from a registered
- *    model source, `byokUtilityModelDefault`: the main agent model, no model, or
- *    the Copilot default.
+ *    model source, `byokUtilityModelDefault`: the main agent model, or no model.
  * 3. With the `mainAgent` default (the default), the first BYOK model a renderer
  *    serves, so utility work stays on the user's own models.
- * 4. The Copilot default utility model: the first utility model the Copilot
- *    account lists, in a short-lived runtime session (see
- *    {@link ICopilotUtilityModelService}). This is the last resort and disappears
- *    with the Copilot route.
  *
  * A BYOK model that a registered model source serves is called directly, in
  * a short-lived runtime session on the source's endpoint (see
@@ -104,16 +136,12 @@ export interface IAgentHostUtilityModelRequestOptions {
  *
  * Only an agent host with a renderer BYOK bridge (the local utility-process
  * host) honors step 1, and step 2 for bridged models. Remote hosts ignore the
- * utility model root config, even when a client writes it, and use the Copilot
- * default unless the chat's main agent model comes from a registered model
- * source, where step 2 applies.
+ * utility model root config, even when a client writes it, unless the chat's
+ * main agent model comes from a registered model source, where step 2 applies.
  *
- * BYOK selections fail closed: while neither a model source nor a renderer
- * serves a BYOK override or BYOK main agent model, the request fails instead
- * of falling back to Copilot, even when `byokUtilityModelDefault` is
- * `copilot`. The user chose to keep that chat's content on their own model,
- * and the Copilot route must not be reached only because their model is
- * unavailable.
+ * When no route resolves, the request fails with
+ * {@link AgentHostUtilityModelUnavailableReason.NotConfigured}: utility work
+ * never reaches a cloud account.
  */
 export interface IAgentHostUtilityModelService {
 	readonly _serviceBrand: undefined;
@@ -123,7 +151,7 @@ export interface IAgentHostUtilityModelService {
 	 *
 	 * @throws {@link AgentHostUtilityModelUnavailableError} when no utility model is available.
 	 */
-	chatCompletion(context: IAgentHostUtilityModelContext, request: ICopilotUtilityChatCompletionRequest, options?: IAgentHostUtilityModelRequestOptions): Promise<string>;
+	chatCompletion(context: IAgentHostUtilityModelContext, request: IUtilityModelChatCompletionRequest, options?: IAgentHostUtilityModelRequestOptions): Promise<string>;
 }
 
 /** A BYOK model as the renderer BYOK bridge addresses it. */
@@ -141,8 +169,7 @@ type UtilityModelRoute =
 		readonly modelId: string;
 		/** The same model on the bridge, which serves it while its source can't. */
 		readonly bridgeModel: IBridgeModel | undefined;
-	}
-	| { readonly kind: 'copilot'; readonly githubToken: string };
+	};
 
 /** The agent's model of a registered model source and the window language model it is a copy of. */
 interface IModelSourceModel {
@@ -167,54 +194,42 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 	constructor(
 		private readonly _byokUtilityModelsSupported: boolean,
 		@IAgentConfigurationService private readonly _configurationService: IAgentConfigurationService,
-		@ICopilotApiService private readonly _copilotApiService: ICopilotApiService,
-		@ICopilotUtilityModelService private readonly _copilotUtilityModelService: ICopilotUtilityModelService,
 		@IByokLmBridgeRegistry private readonly _byokBridgeRegistry: IByokLmBridgeRegistry,
 		@IAgentHostProviderService private readonly _providerService: IAgentHostProviderService,
 		@IAgentHostStateManager private readonly _stateManager: AgentHostStateManager,
 		@IAgentHostAuthenticationService private readonly _authenticationService: IAgentHostAuthenticationService,
-		@IAgentHostGitHubEndpointService private readonly _gitHubEndpointService: IAgentHostGitHubEndpointService,
 		@ILogService private readonly _logService: ILogService,
 		@IAgentHostChatOwnershipService private readonly _chatOwnership: IAgentHostChatOwnershipService,
 		@IAgentHostSessionStateStore private readonly _sessionStateStore: IAgentHostSessionStateStore,
 		@ITelemetryService private readonly _telemetryService: ITelemetryService,
 	) { }
 
-	async chatCompletion(context: IAgentHostUtilityModelContext, request: ICopilotUtilityChatCompletionRequest, options?: IAgentHostUtilityModelRequestOptions): Promise<string> {
+	async chatCompletion(context: IAgentHostUtilityModelContext, request: IUtilityModelChatCompletionRequest, options?: IAgentHostUtilityModelRequestOptions): Promise<string> {
 		const { cancellationToken = CancellationToken.None } = options ?? {};
 		const route = this._resolveRoute(context);
-		const attributedRequest: ICopilotUtilityChatCompletionRequest = { ...request, telemetry: { ...request.telemetry, agentSessionId: AgentSession.id(context.session) } };
+		const attributedRequest: IUtilityModelChatCompletionRequest = { ...request, telemetry: { ...request.telemetry, agentSessionId: AgentSession.id(context.session) } };
 		if (route.kind === 'modelSource') {
 			return this._modelSourceChatCompletion(context, route, attributedRequest, cancellationToken);
-		}
-		if (route.kind === 'copilot') {
-			// The Copilot utility model service reports Copilot calls.
-			try {
-				return await this._copilotUtilityModelService.chatCompletion(route.githubToken, attributedRequest, cancellationToken);
-			} catch (error) {
-				if (error instanceof AgentUtilityModelUnavailableError) {
-					this._logService.debug(`[AgentHostUtilityModelService] Copilot utility model unavailable: ${error.message}`);
-					throw new AgentHostUtilityModelUnavailableError(AgentHostUtilityModelUnavailableReason.CopilotUtilityModelUnavailable);
-				}
-				throw error;
-			}
 		}
 		return this._byokChatCompletion(context, route.vendor, route.modelId, attributedRequest, cancellationToken);
 	}
 
 	private _resolveRoute(context: IAgentHostUtilityModelContext): UtilityModelRoute {
 		const mainAgent = new Lazy(() => this._resolveMainAgentModel(context));
-		return (this._byokUtilityModelsSupported ? this._resolveByokRoute(mainAgent) : undefined)
+		const route = (this._byokUtilityModelsSupported ? this._resolveByokRoute(mainAgent) : undefined)
 			?? this._resolveModelSourceRoute(mainAgent.value)
-			?? this._resolveByokDefaultRoute()
-			?? this._resolveCopilotRoute(context);
+			?? this._resolveByokDefaultRoute();
+		if (!route) {
+			this._logService.debug('[AgentHostUtilityModelService] No BYOK or model source utility model is served.');
+			throw new AgentHostUtilityModelUnavailableError(AgentHostUtilityModelUnavailableReason.NotConfigured);
+		}
+		return route;
 	}
 
 	/**
 	 * The default utility route for a chat whose main agent model reaches no model of its own: the first BYOK
 	 * model a renderer serves, while `byokUtilityModelDefault` is its `mainAgent` default. This keeps utility
-	 * work on the user's own models; the Copilot route is the last resort only when no BYOK model is served
-	 * or the user configured another default.
+	 * work on the user's own models.
 	 */
 	private _resolveByokDefaultRoute(): UtilityModelRoute | undefined {
 		if (!this._byokUtilityModelsSupported || this._byokUtilityModelDefault() !== 'mainAgent') {
@@ -242,8 +257,6 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 				throw new AgentHostUtilityModelUnavailableError(AgentHostUtilityModelUnavailableReason.NotConfigured);
 			case 'mainAgent':
 				return { kind: 'modelSource', agent: mainAgent.agent, modelId: mainAgent.selection.id, bridgeModel: toBridgeModel(mainAgent.model && readAgentModelByokIdentifier(mainAgent.model)) };
-			case 'copilot':
-				return undefined;
 		}
 	}
 
@@ -268,52 +281,16 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 				return { kind: 'modelSource', agent: copy.agent, modelId: copy.model.id, bridgeModel: toBridgeModel(mainAgentModel) };
 			}
 			if (!rendererConnected) {
-				this._logService.trace(`[AgentHostUtilityModelService] BYOK main agent model '${mainAgentModel}' is selected but no renderer serves BYOK models; not falling back to Copilot.`);
+				this._logService.trace(`[AgentHostUtilityModelService] BYOK main agent model '${mainAgentModel}' is selected but no renderer serves BYOK models.`);
 				throw new AgentHostUtilityModelUnavailableError(AgentHostUtilityModelUnavailableReason.ByokModelUnavailable);
 			}
-			switch (byokDefault) {
-				case 'mainAgent': {
-					const model = byokModels?.find(m => getByokLmAgentModelId(m) === mainAgentModel);
-					if (!model) {
-						throw new AgentHostUtilityModelUnavailableError(AgentHostUtilityModelUnavailableReason.ByokModelUnavailable);
-					}
-					return { kind: 'byok', vendor: model.vendor, modelId: getByokLmSelectionModelId(model) };
-				}
-				case 'copilot':
-					break;
+			const model = byokModels?.find(m => getByokLmAgentModelId(m) === mainAgentModel);
+			if (!model) {
+				throw new AgentHostUtilityModelUnavailableError(AgentHostUtilityModelUnavailableReason.ByokModelUnavailable);
 			}
+			return { kind: 'byok', vendor: model.vendor, modelId: getByokLmSelectionModelId(model) };
 		}
 		return undefined;
-	}
-
-	private _resolveCopilotRoute(context: IAgentHostUtilityModelContext): UtilityModelRoute {
-		try {
-			return this._captureCopilotRoute(context);
-		} catch (error) {
-			return this._throwUnavailableAuthentication(error);
-		}
-	}
-
-	private _throwUnavailableAuthentication(error: unknown): never {
-		if (isAuthRequiredError(error)) {
-			this._logService.debug('[AgentHostUtilityModelService] Copilot utility model unavailable: sponsor authentication required');
-			throw new AgentHostUtilityModelUnavailableError(AgentHostUtilityModelUnavailableReason.CopilotSignInRequired);
-		}
-		throw error;
-	}
-
-	private _captureCopilotRoute(context: IAgentHostUtilityModelContext): Extract<UtilityModelRoute, { readonly kind: 'copilot' }> {
-		const resource = this._gitHubEndpointService.getCopilotResource();
-		const source = context.credentialSource ?? this._authenticationService.getSessionCredentialSource(context.chat ?? context.session);
-		const captured = source ? captureCredentialSource({
-			principal: source.principal,
-			getCredential: request => source.getCredential({ ...request, session: context.session }),
-		}, [{ ...resource, required: false }]) : undefined;
-		const githubToken = this._authenticationService.getAuthToken({ resource: resource.resource, scopes: resource.scopes_supported, session: context.session }, captured);
-		if (!githubToken) {
-			throw new AgentHostUtilityModelUnavailableError(AgentHostUtilityModelUnavailableReason.CopilotSignInRequired);
-		}
-		return { kind: 'copilot', githubToken };
 	}
 
 	/** The renderer's BYOK models, or `undefined` when BYOK is disabled for the agent host. */
@@ -324,12 +301,12 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 
 	/**
 	 * Resolves a `${vendor}/${id}` override to exactly one BYOK model, which the
-	 * renderer serves or a registered model source serves directly. Like the
-	 * extension, an override that is unresolvable while the renderer serves BYOK
-	 * models, or ambiguous, falls back to the default behavior. Copilot overrides
-	 * also fall back: the host only uses the Copilot default utility model. A
-	 * BYOK override that no model source serves while no renderer serves BYOK
-	 * models fails closed.
+	 * renderer serves or a registered model source serves directly. An override
+	 * that is unresolvable while the renderer serves BYOK models, or ambiguous,
+	 * falls back to the default behavior. Overrides naming the Copilot vendor
+	 * fall back too: the host runs no Copilot utility model. A BYOK override
+	 * that no model source serves while no renderer serves BYOK models fails
+	 * closed.
 	 */
 	private _resolveOverride(byokModels: readonly IByokLmModelInfo[] | undefined, rendererConnected: boolean): UtilityModelRoute | undefined {
 		const raw = this._configurationService.getRootValue(platformRootSchema, AgentHostUtilitySmallModelConfigKey);
@@ -352,7 +329,7 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 			return group !== undefined && candidate.identifier === `${vendor}/${group}/${id}`;
 		});
 		if (!rendererConnected && !sourceModels.length) {
-			this._logService.trace(`[AgentHostUtilityModelService] Utility model override '${raw}' is a BYOK model but neither a model source nor a renderer serves it; not falling back to Copilot.`);
+			this._logService.trace(`[AgentHostUtilityModelService] Utility model override '${raw}' is a BYOK model but neither a model source nor a renderer serves it.`);
 			throw new AgentHostUtilityModelUnavailableError(AgentHostUtilityModelUnavailableReason.ByokModelUnavailable);
 		}
 		// A source's model and the bridge's copy of it share the window identifier, `<vendor>/[<group>/]<id>`.
@@ -433,7 +410,7 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 	 * Runs a utility request on a registered model source's model, at the source's endpoint. While the source can't
 	 * serve the model, or a direct completion can't take the request, the bridge serves it instead.
 	 */
-	private async _modelSourceChatCompletion(context: IAgentHostUtilityModelContext, route: Extract<UtilityModelRoute, { readonly kind: 'modelSource' }>, request: ICopilotUtilityChatCompletionRequest, cancellationToken: CancellationToken): Promise<string> {
+	private async _modelSourceChatCompletion(context: IAgentHostUtilityModelContext, route: Extract<UtilityModelRoute, { readonly kind: 'modelSource' }>, request: IUtilityModelChatCompletionRequest, cancellationToken: CancellationToken): Promise<string> {
 		const { agent, modelId } = route;
 		const completionRequest = toUtilityCompletionRequest(request);
 		if (completionRequest && agent.completeWithModelSource) {
@@ -449,12 +426,12 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 		if (route.bridgeModel && this._byokUtilityModelsSupported && this._byokModels() && this._byokBridgeRegistry.getServingConnection()) {
 			return this._byokChatCompletion(context, route.bridgeModel.vendor, route.bridgeModel.modelId, request, cancellationToken);
 		}
-		this._logService.trace(`[AgentHostUtilityModelService] Neither a model source nor a renderer serves '${modelId}'; not falling back to Copilot.`);
+		this._logService.trace(`[AgentHostUtilityModelService] Neither a model source nor a renderer serves '${modelId}'.`);
 		throw new AgentHostUtilityModelUnavailableError(AgentHostUtilityModelUnavailableReason.ByokModelUnavailable);
 	}
 
-	private async _byokChatCompletion(context: IAgentHostUtilityModelContext, vendor: string, modelId: string, request: ICopilotUtilityChatCompletionRequest, cancellationToken: CancellationToken): Promise<string> {
-		// Same keys as the Responses translation, with the Copilot Chat extension's defaults.
+	private async _byokChatCompletion(context: IAgentHostUtilityModelContext, vendor: string, modelId: string, request: IUtilityModelChatCompletionRequest, cancellationToken: CancellationToken): Promise<string> {
+		// Same keys as the Responses translation, with a low temperature for utility requests.
 		const modelOptions: Record<string, unknown> = {
 			temperature: request.temperature ?? UTILITY_DEFAULT_TEMPERATURE,
 			top_p: UTILITY_DEFAULT_TOP_P,
@@ -484,10 +461,9 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 		});
 	}
 
-	/** Runs a BYOK utility request with `complete`, and reports the call as the Copilot utility model service reports Copilot calls. */
-	private async _reportByokChatCompletion(context: IAgentHostUtilityModelContext, request: ICopilotUtilityChatCompletionRequest, model: string, cancellationToken: CancellationToken, complete: () => Promise<{ readonly text: string; readonly usage?: IByokLmChatResult['usage']; readonly error?: string }>): Promise<string> {
+	/** Runs a BYOK utility request with `complete`, and reports the call on the Microsoft telemetry stream. */
+	private async _reportByokChatCompletion(context: IAgentHostUtilityModelContext, request: IUtilityModelChatCompletionRequest, model: string, cancellationToken: CancellationToken, complete: () => Promise<{ readonly text: string; readonly usage?: IByokLmChatResult['usage']; readonly error?: string }>): Promise<string> {
 		const startTime = Date.now();
-		const gitHubTelemetry = this._resolveByokGitHubTelemetry(context);
 		const report = (outcome: IAgentHostUtilityModelCallReport['outcome'], usage?: IByokLmChatResult['usage']) => {
 			const callReport: IAgentHostUtilityModelCallReport = {
 				context: request.telemetry,
@@ -499,7 +475,7 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 				reasoningTokens: usage?.reasoningTokens,
 				timeToComplete: Date.now() - startTime,
 			};
-			void gitHubTelemetry.then(account => reportUtilityModelCall(this._telemetryService, { ...callReport, gitHubTelemetry: account }));
+			reportUtilityModelCall(this._telemetryService, callReport);
 		};
 		this._logService.debug(`[AgentHostUtilityModelService] BYOK utility request: ${model}`);
 		let result: Awaited<ReturnType<typeof complete>>;
@@ -522,30 +498,6 @@ export class AgentHostUtilityModelService implements IAgentHostUtilityModelServi
 			throw new Error(`BYOK utility request for ${model} returned no text content`);
 		}
 		return text;
-	}
-
-	/**
-	 * The account a BYOK call's GitHub telemetry event is attributed to: the
-	 * session's Copilot account, as in the Copilot Chat extension, which reports
-	 * BYOK responses under the signed-in Copilot account. The credential is
-	 * captured before the BYOK request starts and is used only to look up the
-	 * account; no request content reaches Copilot. Resolves `undefined`,
-	 * reporting the call on the Microsoft telemetry stream only, when the
-	 * session has no Copilot credential or its account cannot be resolved.
-	 */
-	private async _resolveByokGitHubTelemetry(context: IAgentHostUtilityModelContext): Promise<IAgentHostGitHubTelemetryContext | undefined> {
-		let githubToken: string;
-		try {
-			githubToken = this._captureCopilotRoute(context).githubToken;
-		} catch {
-			return undefined;
-		}
-		try {
-			return toUtilityModelCallGitHubTelemetry(await this._copilotApiService.resolveRestrictedTelemetryContext(githubToken));
-		} catch (error) {
-			this._logService.trace(`[AgentHostUtilityModelService] Copilot account unavailable for BYOK utility telemetry: ${error instanceof Error ? error.message : String(error)}`);
-			return undefined;
-		}
 	}
 }
 

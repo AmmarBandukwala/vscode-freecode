@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { CCAModel } from '@vscode/copilot-api';
 import type { ModelInfo, OnElicitation, Options, SDKSessionInfo, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import * as fs from 'fs/promises';
@@ -21,7 +20,6 @@ import { IInstantiationService } from '../../../instantiation/common/instantiati
 import { INativeEnvironmentService } from '../../../environment/common/environment.js';
 import { ILogService } from '../../../log/common/log.js';
 import { IAgentHostStartupPerformance } from '../agentHostStartupPerformance.js';
-import { IProductService } from '../../../product/common/productService.js';
 import { IAgentPluginManager, ISyncedCustomization } from '../../common/agentPluginManager.js';
 import { IAgentSdkDownloader } from '../agentSdkDownloader.js';
 import { AgentSdkSetupChannel } from '../agentSdkSetupChannel.js';
@@ -36,7 +34,7 @@ import { workspacelessChatsRoot } from '../../common/workspacelessScratchDir.js'
 import { ActionType } from '../../common/state/sessionActions.js';
 import type { ResolveSessionConfigResult, SessionConfigCompletionsResult } from '../../common/state/protocol/commands.js';
 import { AHP_AUTH_REQUIRED, ProtocolError } from '../../common/state/sessionProtocol.js';
-import { PolicyState, ProtectedResourceMetadata, type AgentSelection, type ModelSelection, type ToolDefinition } from '../../common/state/protocol/state.js';
+import { ProtectedResourceMetadata, type AgentSelection, type ModelSelection, type ToolDefinition } from '../../common/state/protocol/state.js';
 import { ChatInputResponseKind, type ClientPluginCustomization, type Customization, type ISessionFolderPickerDecision, type MessageAttachment, type PendingMessage, type ChatInputAnswer, type ToolCallResult, type Turn } from '../../common/state/sessionState.js';
 import { IFileService } from '../../../files/common/files.js';
 import { computeFolderPickerDecisionForRoots } from '../shared/folderPickerDecision.js';
@@ -47,7 +45,6 @@ import { IAgentHostGitService } from '../../common/agentHostGitService.js';
 import { IAgentHostCheckpointService } from '../../common/agentHostCheckpointService.js';
 import { PendingRequestRegistry } from '../../common/pendingRequestRegistry.js';
 import { projectFromCopilotContext } from '../shared/gitProject.js';
-import { ICopilotApiService } from '../shared/copilotApiService.js';
 import { ClaudeSdkPackage, IClaudeAgentSdkService } from './claudeAgentSdkService.js';
 import { buildModelEnumerationOptions } from './claudeSdkOptions.js';
 import { isClaudeAccountSetUp, resolveClaudeTransportMode, type ClaudeTransportMode } from './claudeTransportMode.js';
@@ -60,8 +57,6 @@ import { ClaudeAgentSession } from './claudeAgentSession.js';
 import { handleCanUseTool } from './claudeCanUseTool.js';
 import { handleElicitation } from './claudeElicitationBridge.js';
 import type { IAgentServerToolHost } from '../../common/agentServerTools.js';
-import { createPricingMetaFromBilling, normalizeCAPIBilling } from '../../common/meta/agentModelMeta.js';
-import { tryParseClaudeModelId } from './claudeModelId.js';
 import { resolvePromptToContentBlocks } from './claudePromptResolver.js';
 import { IClaudeProxyHandle, IClaudeProxyService, type ClaudeTransport } from './claudeProxyService.js';
 import { readClaudePermissionMode } from './claudeSessionPermissionMode.js';
@@ -71,79 +66,8 @@ import { IAgentHostSessionTitleSignal } from '../agentHostSessionTitleSignal.js'
 import { deriveLegacyDefaultChat } from '../../common/agentHostLegacyDefaultChat.js';
 import { IAgentHostOTelService } from '../../common/otel/agentHostOTelService.js';
 
-const USER_AGENT_PREFIX = 'vscode_claude_code';
-
 /** Where a user goes to establish Claude credentials; the workbench labels the link. */
 const CLAUDE_SETUP_DOCS_URL = 'https://code.claude.com/docs/en/third-party-integrations';
-
-/**
- * Returns true if `m` is a Claude-family model that should be advertised
- * to clients picking a model for the Claude provider.
- *
- * Combines the same surface checks the extension uses (vendor, picker
- * eligibility, tool-call support, `/v1/messages` endpoint) with a parse
- * of the model id via {@link tryParseClaudeModelId}, which excludes
- * synthetic ids like `auto` that aren't real Claude endpoints.
- */
-function isClaudeModel(m: CCAModel): boolean {
-	return (
-		m.vendor === 'Anthropic' &&
-		!!m.supported_endpoints?.includes('/v1/messages') &&
-		!!m.model_picker_enabled &&
-		!!m.capabilities?.supports?.tool_calls &&
-		tryParseClaudeModelId(m.id) !== undefined
-	);
-}
-/**
- * Augments the published `@vscode/copilot-api` `CCAModelSupports` with the
- * per-model `adaptive_thinking` / `reasoning_effort` fields the runtime
- * CAPI `/models` payload already carries but the SDK type doesn't yet
- * declare. Tracked at microsoft/vscode-capi#85; remove this when the SDK
- * catches up. Mirror of the same pattern at
- * `extensions/copilot/src/platform/endpoint/common/endpointProvider.ts`
- * (its locally-declared `IChatModelCapabilities`).
- */
-interface IClaudeModelSupports {
-	readonly adaptive_thinking?: boolean;
-	readonly reasoning_effort?: readonly string[];
-}
-
-/**
- * Project a {@link CCAModel} into the agent host's
- * {@link IAgentModelInfo} surface. The returned `provider` defaults to the
- * agent's id (`'claude'`), NOT the upstream `vendor: 'Anthropic'` field — the
- * chat model picker *groups* (does not filter) the model list by `provider`, so
- * a single, un-merged catalog buckets under the harness. When per-session
- * provider selection is on, {@link mergeClaudeModelCatalogs} re-stamps each model
- * with its transport provider (`copilot`/`anthropic`) to split the picker into a
- * Copilot group and an Anthropic group.
- */
-function toAgentModelInfo(m: CCAModel, provider: AgentProvider): IAgentModelInfo {
-	const supports = m.capabilities?.supports;
-	const supportedEfforts = ((supports as IClaudeModelSupports | undefined)?.reasoning_effort ?? []).filter(isClaudeEffortLevel);
-	const configSchema = createClaudeThinkingLevelSchema(supportedEfforts);
-	const policyState = m.policy?.state as PolicyState | undefined;
-	const billing = normalizeCAPIBilling(m.billing);
-	// priceCategory may appear as a top-level model field depending on the CAPI version.
-	const priceCategory = typeof m.model_picker_price_category === 'string'
-		? m.model_picker_price_category
-		: undefined;
-	return {
-		provider,
-		// CAPI/endpoint format, dotted version (e.g. `claude-haiku-4.5`) — the
-		// canonical id through `ModelSelection.id`. Convert to SDK format at SDK
-		// seams via `toSdkModelId`.
-		id: m.id,
-		name: m.name,
-		maxContextWindow: m.capabilities?.limits?.max_context_window_tokens,
-		maxOutputTokens: m.capabilities?.limits?.max_output_tokens,
-		maxPromptTokens: m.capabilities?.limits?.max_prompt_tokens,
-		supportsVision: !!supports?.vision,
-		...(configSchema ? { configSchema } : {}),
-		...(policyState ? { policyState } : {}),
-		_meta: createPricingMetaFromBilling(billing, priceCategory),
-	};
-}
 
 /**
  * The SDK's synthetic "use whatever the CLI is configured to use" row:
@@ -402,8 +326,7 @@ export class ClaudeAgent extends Disposable implements IAgent {
 
 	private readonly _models = observableValue<readonly IAgentModelInfo[]>(this, []);
 	readonly models: IObservable<readonly IAgentModelInfo[]> = this._models;
-	/** Last fetched halves of the merged catalog; kept so a failed refresh keeps publishing the last known-good rows. */
-	private _proxyModels: readonly IAgentModelInfo[] = [];
+	/** Last fetched native half; kept so a failed refresh keeps publishing the last known-good rows. */
 	private _nativeModels: readonly IAgentModelInfo[] = [];
 	/** Unified local+BYOK rows, republished whenever the catalog observable moves. */
 	private _catalogModels: readonly IAgentModelInfo[] = [];
@@ -666,7 +589,6 @@ export class ClaudeAgent extends Disposable implements IAgent {
 
 	constructor(
 		@ILogService private readonly _logService: ILogService,
-		@ICopilotApiService private readonly _copilotApiService: ICopilotApiService,
 		@IClaudeProxyService private readonly _claudeProxyService: IClaudeProxyService,
 		@IClaudeAgentSdkService private readonly _sdkService: IClaudeAgentSdkService,
 		@IAgentSdkDownloader private readonly _agentSdkDownloader: IAgentSdkDownloader,
@@ -678,7 +600,6 @@ export class ClaudeAgent extends Disposable implements IAgent {
 		@IAgentHostGitHubEndpointService private readonly _gitHubEndpointService: IAgentHostGitHubEndpointService,
 		@IInstantiationService private readonly _instantiationService: IInstantiationService,
 		@IAgentPluginManager private readonly _pluginManager: IAgentPluginManager,
-		@IProductService private readonly _productService: IProductService,
 		@INativeEnvironmentService private readonly _environmentService: INativeEnvironmentService,
 		@IFileService private readonly _fileService: IFileService,
 		@IAgentHostStartupPerformance private readonly _startupPerformance: IAgentHostStartupPerformance,
@@ -946,84 +867,54 @@ export class ClaudeAgent extends Disposable implements IAgent {
 		return refresh;
 	}
 
+	/** Publishes the merged picker catalog: the fetched native half, then the unified local+BYOK rows. */
+	private _publishModels(): void {
+		this._models.set([...mergeClaudeModelCatalogs([], this._nativeModels), ...this._catalogModels], undefined);
+	}
+
+	/** Withdraws the fetched (cloud) native half, keeping the unified local+BYOK rows a sign-out can never take away. */
+	private _clearFetchedModels(): void {
+		this._nativeModels = [];
+		this._publishModels();
+	}
+
 	/**
-	 * Enumerate both providers' catalogs in parallel and publish them as one
-	 * provider-qualified list via {@link mergeClaudeModelCatalogs}. Each source is
-	 * optional — the proxy catalog needs a GitHub token, the native catalog needs the
-	 * SDK on disk — so a source we can't attempt contributes an empty list rather
-	 * than failing the whole refresh. {@link Promise.allSettled} tolerates one source
-	 * erroring; only when *every* source we attempted fails do we keep the last
-	 * known-good catalog instead of blanking, so a transient double failure never
-	 * wipes the picker.
+	 * Enumerate the native catalog and publish it with the unified local+BYOK rows.
+	 * The native half needs the SDK on disk — asking it anything costs a
+	 * multi-hundred-megabyte download, and that download is the user's explicit
+	 * choice to make, so a missing SDK contributes an empty list rather than
+	 * failing the refresh. A failed fetch keeps the last known-good native half
+	 * instead of blanking, so a transient failure never wipes the picker.
 	 *
 	 * Gating the native half on the SDK's own account report is deliberate and
 	 * load-bearing, not just an optimization. `supportedModels()` returns a *static*
 	 * list of models the SDK understands — it is not an entitlement or credential
 	 * check, and it answers even with no `ANTHROPIC_API_KEY`, no
 	 * `CLAUDE_CODE_OAUTH_TOKEN` and an empty `HOME`. Publishing it unconditionally
-	 * would advertise models for an agent that cannot serve a single request, which
-	 * reads downstream as "usable without GitHub" and would hold the Agents window
-	 * open on an agent that fails on its first turn. An empty catalog is the honest
-	 * signal: it surfaces as "no models" (`SessionTypeAuthRequirement.Unusable`)
-	 * rather than a sign-in prompt that would not help. The empty list is also what
-	 * the window reads account state *from*, so it must never be a guess.
-	 *
-	 * The native attempt is skipped while the SDK is not on disk: asking it anything
-	 * costs a multi-hundred-megabyte download, and that download is the user's
-	 * explicit choice to make.
+	 * would advertise models for an agent that cannot serve a single request. An
+	 * empty catalog is the honest signal: it surfaces as "no models"
+	 * (`SessionTypeAuthRequirement.Unusable`) rather than a sign-in prompt that
+	 * would not help. The empty list is also what the window reads account state
+	 * *from*, so it must never be a guess.
 	 */
-	/** Publishes the merged picker catalog: the fetched provider-qualified halves, then the unified local+BYOK rows. */
-	private _publishModels(): void {
-		this._models.set([...mergeClaudeModelCatalogs(this._proxyModels, this._nativeModels), ...this._catalogModels], undefined);
-	}
-
-	/** Withdraws the fetched (cloud) halves, keeping the unified local+BYOK rows a sign-out can never take away. */
-	private _clearFetchedModels(): void {
-		this._proxyModels = [];
-		this._nativeModels = [];
-		this._publishModels();
-	}
-
 	private async _refreshModels(): Promise<void> {
-		const tokenAtStart = this._githubToken;
 		// True only for a dev override, a dev bare import, or an already-cached SDK.
 		const canAttemptNative = await this._sdkService.canLoadWithoutDownload();
 		if (!canAttemptNative) {
 			// No SDK, so no evidence of an account — say so rather than retaining a stale `true`.
 			this._nativeAccountSetUp = false;
-		}
-		const [proxyOutcome, nativeOutcome] = await Promise.allSettled([
-			tokenAtStart ? this._fetchProxyModels(tokenAtStart) : Promise.resolve<readonly IAgentModelInfo[]>([]),
-			canAttemptNative ? this._fetchNativeModels() : Promise.resolve<readonly IAgentModelInfo[]>([]),
-		]);
-		// Stale-write guard: a newer refresh superseded this one while we were
-		// awaiting — the proxy token rotated (sign-in / sign-out). A merged write
-		// here would clobber the catalog that newer refresh published.
-		if (this._githubToken !== tokenAtStart) {
-			return;
-		}
-		const attempted = (tokenAtStart ? 1 : 0) + (canAttemptNative ? 1 : 0);
-		const failed = (proxyOutcome.status === 'rejected' ? 1 : 0) + (nativeOutcome.status === 'rejected' ? 1 : 0);
-		if (attempted > 0 && failed === attempted) {
-			// Every source we attempted failed — keep the last known-good catalog
-			// rather than blanking. Sources we didn't attempt resolve fulfilled-empty
-			// and are not counted as failures.
-			this._logService.error('[Claude] All attempted model sources failed (merged refresh); keeping last known-good catalog');
-		} else {
-			// Unwrap each settled fetch: its models on success, or an empty list on
-			// rejection (logged) so the other provider's catalog still publishes.
-			const settledCatalog = (outcome: PromiseSettledResult<readonly IAgentModelInfo[]>, label: string): readonly IAgentModelInfo[] => {
-				if (outcome.status === 'fulfilled') {
-					return outcome.value;
-				}
-				this._logService.error(outcome.reason, `[Claude] Failed to fetch ${label} models (merged refresh); keeping the other provider`);
-				return [];
-			};
-			this._proxyModels = settledCatalog(proxyOutcome, 'proxy');
-			this._nativeModels = settledCatalog(nativeOutcome, 'native');
+			this._nativeModels = [];
 			this._publishModels();
-			const published = this._models.get();
-			this._logService.info(`[Claude] Models refreshed (merged). Count: ${published.length}, ${published.map(m => m.name).join(', ')}`);
+		} else {
+			try {
+				this._nativeModels = await this._fetchNativeModels();
+				this._publishModels();
+				const published = this._models.get();
+				this._logService.info(`[Claude] Models refreshed. Count: ${published.length}, ${published.map(m => m.name).join(', ')}`);
+			} catch (error) {
+				// The only fetched source failed — keep the last known-good catalog rather than blanking.
+				this._logService.error(error, '[Claude] Failed to fetch native models; keeping last known-good catalog');
+			}
 		}
 		// Last, never first: announcing `ready` before the catalog lands is exactly
 		// how the window renders "no account found".
@@ -1070,23 +961,6 @@ export class ClaudeAgent extends Disposable implements IAgent {
 			query.close();
 			options.abortController?.abort();
 		}
-	}
-
-	/**
-	 * Proxied (Copilot-CAPI) model source: fetch via {@link ICopilotApiService},
-	 * keep the Claude family, and surface the CAPI-flagged chat-default first.
-	 * The picker treats `models[0]` as the de facto default (modelPicker.ts:144
-	 * — `_selectedModel ?? models[0]`) since `IAgentModelInfo` carries no
-	 * explicit `isDefault` bit; the stable comparator returns 0 for equal-
-	 * priority models so CAPI's ordering wins on ties.
-	 */
-	private async _fetchProxyModels(token: string): Promise<readonly IAgentModelInfo[]> {
-		const userAgent = `${USER_AGENT_PREFIX}/${this._productService.version}`;
-		const all = await this._copilotApiService.models(token, { headers: { 'User-Agent': userAgent }, suppressIntegrationId: true });
-		return all
-			.filter(isClaudeModel)
-			.sort((a, b) => Number(b.is_chat_default) - Number(a.is_chat_default))
-			.map(m => toAgentModelInfo(m, this.id));
 	}
 
 	// #endregion

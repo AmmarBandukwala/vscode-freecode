@@ -216,11 +216,10 @@ suite('ChatUtilityModelService', () => {
 			malformedConfig: await select({}, [recommended], { id: 'small-utility', config: { thinkingLevel: { level: 'off' } } }),
 			notServed: await select({}, [{ ...recommended, _meta: undefined }]),
 			policyDisabled: await select({}, [{ ...recommended, policyState: PolicyState.Disabled }]),
-			// Copilot's `copilot-utility-small` applies the user's own model choices.
+			// The utility model settings apply: an override or `none` keeps the request in the window.
 			override: await select({ [ChatConfiguration.UtilitySmallModel]: 'openai/my-model' }),
 			byokMainAgent: await select({ [ChatConfiguration.BYOKUtilityModelDefault]: BYOKUtilityModelDefault.MainAgent }),
 			byokNone: await select({ [ChatConfiguration.BYOKUtilityModelDefault]: BYOKUtilityModelDefault.None }),
-			byokCopilot: await select({ [ChatConfiguration.BYOKUtilityModelDefault]: BYOKUtilityModelDefault.Copilot }),
 			// A connection that can't run model responses, such as no agent host at all.
 			noAgentHost: await createService(new TestConfigurationService()).selectSmallModel(),
 			// A host that's restarting still has its last catalog, but can't run the request.
@@ -242,9 +241,8 @@ suite('ChatUtilityModelService', () => {
 				notServed: 'copilot/utility-small',
 				policyDisabled: 'copilot/utility-small',
 				override: 'copilot/utility-small',
-				byokMainAgent: 'copilot/utility-small',
+				byokMainAgent: { provider: 'copilotcli', id: 'small-utility' },
 				byokNone: 'copilot/utility-small',
-				byokCopilot: { provider: 'copilotcli', id: 'small-utility' },
 				noAgentHost: 'copilot/utility-small',
 				hostUnavailable: 'copilot/utility-small',
 				hostAvailable: { provider: 'copilotcli', id: 'small-utility' },
