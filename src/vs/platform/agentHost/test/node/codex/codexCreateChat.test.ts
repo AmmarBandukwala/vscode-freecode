@@ -311,6 +311,10 @@ async function createAgent(disposables: Pick<DisposableStore, 'add'>, options: I
 	agent['_refreshSkillHookCustomizations'] = async () => { };
 	await agent.authenticate(agent.getProtectedResources()[0].resource, 'test-token');
 	await agent.refreshModels();
+	// The authenticate-triggered provider-config read starts an app-server that the
+	// downloader stub rejects. Let that rejection settle before tests install their
+	// own `_connection`, or its late failure would reset the connection to idle.
+	await new Promise<void>(resolve => setImmediate(resolve));
 	return agent;
 }
 

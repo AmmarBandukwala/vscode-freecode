@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
@@ -26,26 +26,22 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { IInstantiationService } from '../../../instantiation/common/instantiation.js';
 import { localize } from '../../../../nls.js';
 import { ILogService } from '../../../log/common/log.js';
-import { ITelemetryService } from '../../../telemetry/common/telemetry.js';
 import { IAgentHostStartupPerformance } from '../agentHostStartupPerformance.js';
 import { createSchema, platformRootSchema, platformSessionSchema, schemaProperty, AgentHostAutoApprovePolicyRestrictedConfigKey, AgentHostMcpServersConfigKey, AgentHostWorkspaceTrustConfigKey, type ISchemaProperty, type SessionMode } from '../../common/agentHostSchema.js';
 import { isAgentHostWorkspaceTrusted } from '../../common/agentHostWorkspaceTrust.js';
-import { type ICAPIModelBilling } from '../../common/meta/agentModelMeta.js';
-import { ContextSizeConfigKey, createContextSizeConfigSchemaProperty, createContextSizeConfigSchemaPropertyFromLimits, getModelContextSize } from '../../common/agentModelConfiguration.js';
-import { CHATGPT_SUBSCRIPTION_MODEL_SOURCE_ID, createAgentModelGroupMeta, createAgentModelSourceMeta } from '../../common/agentModelSource.js';
+import { ContextSizeConfigKey, getModelContextSize } from '../../common/agentModelConfiguration.js';
 import { withCodexSessionModel } from '../../common/meta/codexSessionModel.js';
 import { AgentSystemNotificationKind, AgentSystemNotificationSeverity, toAgentSystemNotificationMeta } from '../../common/meta/agentSystemNotificationMeta.js';
 import { toToolCallMeta } from '../../common/meta/agentToolCallMeta.js';
 import { AgentSdkSetupChannel } from '../agentSdkSetupChannel.js';
-import { CODEX_ACCOUNT_META_KEY, CODEX_ACCOUNT_REFRESH_REQUEST_KEY, CODEX_ACCOUNT_SIGN_IN_REQUEST_KEY, CODEX_ACCOUNT_SIGN_OUT_REQUEST_KEY, type ICodexAccountInfo } from '../../common/codexAccount.js';
-import { getReasoningEffortDescription, getReasoningEffortLabel, resolveDefaultReasoningEffort } from '../../common/reasoningEffort.js';
+import { getReasoningEffortDescription, getReasoningEffortLabel } from '../../common/reasoningEffort.js';
 import { AgentChatMigrationDeferred, type AgentChatMigrationResult, AgentSession, fixedChatOwnerRef, resolveSessionBackedStorage, type IAgentChatOwnerRef, AgentSignal, AgentWorkingDirectoryChangedError, CODEX_AGENT_PROVIDER_ID, IActiveClient, IAgent, IAgentChatConfigCompletionsParams, IAgentChatContext, IAgentChatDataChange, IAgentChatHistoryChange, IAgentChatMetadata, type IAgentChatMetadataOptions, type IAgentChatWorkingDirectoryOptions, IAgentChats, IAgentCreateChatForkSource, IAgentCreateChatResult, IAgentCreateChatOptions, IAgentDescriptor, IAgentDiscoveredChat, IAgentListedChat, IAgentMaterializeChatEvent, IAgentModelInfo, type IAgentPermissionResponseContext, type IAgentPrepareChatResult, IAgentResolveChatConfigParams, isUserPermissionDecision, IAgentSpawnChatEvent, IMcpNotification, resolveAgentChatContext, resolveAgentHostInstructions, type AgentProvider, type AuthenticateParams } from '../../common/agent.js';
 import { AgentHostCodexAgentBinaryArgsEnvVar, AgentHostCodexAgentCodexHomeEnvVar, AgentHostCodexTurnEditsWaitMsEnvVar } from '../../common/agentService.js';
 import { SessionConfigKey } from '../../common/sessionConfigKeys.js';
 import { AHP_AUTH_REQUIRED, isMcpServerAuthenticateTarget, ProtocolError } from '../../common/state/sessionProtocol.js';
 import { ActionType, isChatAction, type SessionAction, type ChatAction } from '../../common/state/sessionActions.js';
 import { parseLeadingSlashCommand } from '../../common/agentHostSlashCommand.js';
-import type { ConfigSchema, ModelSelection, ProtectedResourceMetadata, ToolDefinition, AgentSelection } from '../../common/state/protocol/state.js';
+import type { ModelSelection, ProtectedResourceMetadata, ToolDefinition, AgentSelection } from '../../common/state/protocol/state.js';
 import type { ResolveSessionConfigResult, SessionConfigCompletionsResult } from '../../common/state/protocol/commands.js';
 import { createErrorResponsePart, withSessionWorkspaceless, CustomizationType, type ClientPluginCustomization, type DirectoryCustomization, type ISessionFolderPickerDecision, type McpServerCustomization, type MessageAttachment, type PendingMessage, type ChatInputAnswer, ChatInputResponseKind, type PluginCustomization, type ToolCallResult, type ToolResultContent, ToolResultContentType, type Turn, ResponsePartKind } from '../../common/state/sessionState.js';
 import { deriveLegacyDefaultChat } from '../../common/agentHostLegacyDefaultChat.js';
@@ -74,7 +70,6 @@ import { parsePlugin } from '../../../agentPlugins/common/pluginParsers.js';
 import { SessionMcpDiscovery } from '../shared/sessionMcpDiscovery.js';
 import { IAgentHostGitHubEndpointService } from '../agentHostGitHubEndpointService.js';
 import { IAgentHostSessionTitleSignal } from '../agentHostSessionTitleSignal.js';
-import { IAgentHostProxyResolver } from '../agentHostProxyResolver.js';
 import { AGENT_HOST_WORKSPACELESS_INSTRUCTIONS } from '../shared/workspacelessInstructions.js';
 import { ensureWorkspacelessScratchDir } from '../workspacelessScratchDir.js';
 import { IAgentHostCheckpointService } from '../../common/agentHostCheckpointService.js';
@@ -111,10 +106,6 @@ import { buildCodexLaunchConfig, buildCodexResumeParams, codexPermissionProfile,
 import { codexDelegationDisplayText } from './codexDelegation.js';
 import { THREAD_LIST_MAX_PAGES, collectThreadListPages } from './codexThreadList.js';
 import { ICodexRolloutMetadata, ICodexRolloutModel, readCodexRolloutMetadata } from './codexRolloutMetadata.js';
-import { codexAccountRateLimitsFromResponse, codexAccountStateFromResponse, type ICodexAccountState } from './codexAccountState.js';
-import { getCodexAccountTelemetryContext } from './codexAccountTelemetry.js';
-import type { IAgentProviderTurnTelemetryContext } from '../../common/agentHostTelemetry.js';
-import { CodexProfileImageStore, fetchCodexProfileImage } from './codexProfileImage.js';
 import { CodexSessionConfigKey, CODEX_DEFAULT_PERMISSIONS_PRESET, CODEX_PERMISSIONS_PRESETS, CODEX_PERMISSIONS_PRESET_LABELS, collaborationModeKind, getCodexAutonomousSessionConfig, migrateCodexPermissionValues, narrowAdditionalDirectories, narrowBoolean, narrowPersonality, narrowReasoningEffort, narrowReasoningSummary, narrowWebSearchMode, resolveCodexPermissions, restrictCodexPermissions, type CodexApprovalPolicy, type CodexPermissionsPreset, type ICodexResolvedPermissions } from './codexSessionConfigKeys.js';
 import type { ReasoningEffort } from './protocol/generated/ReasoningEffort.js';
 import type { ReasoningSummary } from './protocol/generated/ReasoningSummary.js';
@@ -138,11 +129,6 @@ import type { ToolRequestUserInputParams } from './protocol/generated/v2/ToolReq
 import type { ToolRequestUserInputQuestion } from './protocol/generated/v2/ToolRequestUserInputQuestion.js';
 import type { ToolRequestUserInputResponse } from './protocol/generated/v2/ToolRequestUserInputResponse.js';
 import type { JsonValue } from './protocol/generated/serde_json/JsonValue.js';
-import type { GetAccountResponse } from './protocol/generated/v2/GetAccountResponse.js';
-import type { GetAccountRateLimitsResponse } from './protocol/generated/v2/GetAccountRateLimitsResponse.js';
-import type { GetAuthStatusResponse } from './protocol/generated/GetAuthStatusResponse.js';
-import type { LoginAccountResponse } from './protocol/generated/v2/LoginAccountResponse.js';
-import type { ModelListResponse } from './protocol/generated/v2/ModelListResponse.js';
 import type { Thread } from './protocol/generated/v2/Thread.js';
 import type { ThreadListResponse } from './protocol/generated/v2/ThreadListResponse.js';
 import type { ThreadReadResponse } from './protocol/generated/v2/ThreadReadResponse.js';
@@ -174,7 +160,6 @@ import type { ConfigWriteResponse } from './protocol/generated/v2/ConfigWriteRes
 import { ensurePortableCodexProxyProvider } from './codexProviderConfiguration.js';
 import { CODEX_COPILOT_MODEL_PROVIDER, parseCodexModelSelection, toCodexModelSelectionId, toCodexModelProvider } from '../../common/codexModelSelection.js';
 export { parseCodexModelSelection, toCodexModelSelectionId } from '../../common/codexModelSelection.js';
-import { reportCodexProviderSwitch } from './codexProviderSwitchTelemetry.js';
 import { formatGuardianApprovalMessage, formatGuardianDenialNotification, formatGuardianReviewStatusNotification, summarizeGuardianReviewAction, toGuardianAssessmentEventJson } from './codexGuardianReview.js';
 import { CodexThreadCreationSequencer } from './codexThreadCreationSequencer.js';
 import { CODEX_COMPACT_SLASH_COMMAND } from '../codexCompactCommand.js';
@@ -229,16 +214,6 @@ function isCodexDesktopGeneratedWorkspace(cwd: string, userHome: URI): boolean {
 
 const CODEX_THINKING_LEVEL_KEY = 'thinkingLevel';
 
-/** Where a user finishes setting Codex up outside the app; the workbench labels the link. */
-const CODEX_SETUP_DOCS_URL = 'https://learn.chatgpt.com/codex/auth';
-
-/**
- * The account the in-app sign-in signs into. A proper noun rather than a
- * translatable string, so publishing it keeps user-facing text out of the host —
- * the workbench interpolates it into its own localized sentence.
- */
-const CODEX_SIGN_IN_PROVIDER_NAME = 'ChatGPT';
-
 const CODEX_REASONING_EFFORTS: readonly ReasoningEffort[] = ['minimal', 'low', 'medium', 'high'];
 
 /**
@@ -281,80 +256,6 @@ function codexApprovalMessage(reason: string | null | undefined, fallback: strin
 }
 
 const CODEX_OPENAI_MODEL_PROVIDER = 'openai';
-const CODEX_MODEL_CATALOG_TIMEOUT_MS = 15_000;
-const CODEX_MODEL_CATALOG_MAX_BUFFER = 8 * 1024 * 1024;
-
-interface ICodexModelContextWindow {
-	readonly defaultSize: number;
-	readonly maxSize: number;
-}
-
-interface ICodexRawModelCatalog {
-	readonly models?: readonly {
-		readonly slug?: string;
-		readonly context_window?: number;
-		readonly max_context_window?: number;
-	}[];
-}
-
-/** Retains only global configuration flags that another Codex subcommand can consume. */
-function codexConfigArgs(args: readonly string[]): string[] {
-	const result: string[] = [];
-	for (let index = 0; index < args.length; index++) {
-		const argument = args[index];
-		if (argument === '-c' || argument === '--config' || argument === '--enable' || argument === '--disable') {
-			const value = args[index + 1];
-			if (value !== undefined) {
-				result.push(argument, value);
-				index++;
-			}
-		} else if (argument.startsWith('--config=') || argument.startsWith('--enable=') || argument.startsWith('--disable=')) {
-			result.push(argument);
-		}
-	}
-	return result;
-}
-
-/**
- * Reads context limits from Codex's JSON view of its raw model catalog.
- *
- * App-server `model/list` remains authoritative for the models this account can
- * select, but its public response currently omits `context_window` and
- * `max_context_window`. `debug models` exposes those fields from the same Codex
- * catalog. It refreshes online only when needed; calling it after
- * `model/list` normally reuses the catalog the live app-server just refreshed.
- */
-function readCodexModelContextWindows(binaryPath: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<ReadonlyMap<string, ICodexModelContextWindow>> {
-	return new Promise((resolvePromise, rejectPromise) => {
-		execFile(binaryPath, ['debug', 'models', ...codexConfigArgs(args)], {
-			env,
-			encoding: 'utf8',
-			maxBuffer: CODEX_MODEL_CATALOG_MAX_BUFFER,
-			timeout: CODEX_MODEL_CATALOG_TIMEOUT_MS,
-			windowsHide: true,
-		}, (error, stdout) => {
-			if (error) {
-				rejectPromise(error);
-				return;
-			}
-			try {
-				const catalog = JSON.parse(stdout) as ICodexRawModelCatalog;
-				const result = new Map<string, ICodexModelContextWindow>();
-				for (const model of catalog.models ?? []) {
-					if (typeof model.slug !== 'string'
-						|| typeof model.context_window !== 'number' || !Number.isSafeInteger(model.context_window) || model.context_window <= 0
-						|| typeof model.max_context_window !== 'number' || !Number.isSafeInteger(model.max_context_window) || model.max_context_window <= 0) {
-						continue;
-					}
-					result.set(model.slug, { defaultSize: model.context_window, maxSize: model.max_context_window });
-				}
-				resolvePromise(result);
-			} catch (error) {
-				rejectPromise(error);
-			}
-		});
-	});
-}
 
 /**
  * Codex's Agent Mode schema, derived from the platform-generic Mode schema but
@@ -794,7 +695,6 @@ interface ICodexSession {
 	pendingHookTrustState: ICodexSessionHookTrust | undefined;
 	/** Model provider backing the current materialized thread. */
 	materializedModelProvider: string | undefined;
-	pendingModelProviderSwitch?: { readonly threadId: string; readonly fromProvider: string };
 	hasNativeHistory?: boolean;
 	/** True once a turn has been started on the (materialized) thread. */
 	firstTurnSent: boolean;
@@ -943,8 +843,6 @@ interface IConnectionReady {
 	readonly codexHome?: URI;
 	readonly proxyHandle: ICodexProxyHandle;
 	readonly child: ChildProcessWithoutNullStreams;
-	/** Reads context limits from the same Codex SDK and configuration as this app-server. */
-	readonly readModelContextWindows?: () => Promise<ReadonlyMap<string, ICodexModelContextWindow>>;
 	/** Event/request registrations owned by this particular persistent client. */
 	readonly subscriptions?: DisposableStore;
 }
@@ -1160,15 +1058,6 @@ export class CodexAgent extends Disposable implements IAgent {
 	private readonly _desktopThreadIds = new Set<string>();
 	private readonly _desktopRolloutPrefixLimiter = this._register(new Limiter<string | null>(CODEX_DESKTOP_ROLLOUT_PREFIX_CONCURRENCY));
 	private readonly _coldSessionReadLimiter = this._register(new Limiter<ICodexSessionRead | undefined>(CODEX_COLD_SESSION_READ_CONCURRENCY));
-	private _openAIAccountState: ICodexAccountState = { usageSource: 'openai', status: 'unknown' };
-	private readonly _accountRefreshSequencer = new Sequencer();
-	private _openAIAccountRateLimit: ICodexAccountInfo['rateLimit'];
-	private _openAIAccountRateLimits: ICodexAccountInfo['rateLimits'];
-	private _openAIAccountRateLimitUpdatedAt: number | undefined;
-	private _openAIAccountRateLimitRequest = 0;
-	private _openAIAccountProfileImage: ICodexAccountInfo['profileImage'];
-	private _openAIAccountProfileImageRequest = 0;
-	private _profileImageStore: CodexProfileImageStore | undefined;
 	private _providerConfigurationValues: Record<string, unknown> = {};
 	private _providerConfigurationWrite = Promise.resolve();
 	private _providerConfigurationReady = false;
@@ -1262,8 +1151,8 @@ export class CodexAgent extends Disposable implements IAgent {
 	/**
 	 * Whether the user has explicitly entered a Codex flow in this host process.
 	 * Provider registration, authentication replay, and ambient session listing
-	 * must not start the app-server: doing so can use a shared ChatGPT login and
-	 * contact OpenAI before the user selects Codex.
+	 * must not start the app-server: it reads ambient `~/.codex` configuration
+	 * and starts native machinery before the user selects Codex.
 	 */
 	private _activated = false;
 	private _isShuttingDown = false;
@@ -1277,8 +1166,8 @@ export class CodexAgent extends Disposable implements IAgent {
 	private readonly _chatLifecycleSequencer = new SequencerByKey<string>();
 	/** Settles when the currently-running one-off action has released its process. */
 	private _transientConnectionOperation: Promise<void> | undefined;
-	/** A deliberately short-lived connection used by an explicit account action. */
-	private _transientAccountConnection: IConnectionReady | undefined;
+	/** A deliberately short-lived connection used by an explicit one-off action. */
+	private _transientConnection: IConnectionReady | undefined;
 	/** Owns a one-off connection even while its initialize handshake is pending. */
 	private _transientConnectionCancellation: CancellationTokenSource | undefined;
 	private readonly _onDidDiscoverChats = this._register(new Emitter<readonly IAgentDiscoveredChat[]>());
@@ -1303,11 +1192,8 @@ export class CodexAgent extends Disposable implements IAgent {
 	private readonly _skillHookCustomizationRefresh = this._register(new MutableDisposable());
 	/** Invalidates refreshes that belong to an older GitHub token or endpoint. */
 	private _modelCatalogGeneration = 0;
-	private _codexModels: readonly IAgentModelInfo[] = [];
 	private _catalogModels: readonly IAgentModelInfo[] = [];
 	private readonly _metadataStore: CodexSessionMetadataStore;
-	private _lastSignInRequest: string | undefined;
-	private _lastSignOutRequest: string | undefined;
 	private readonly _worktree: IAgentHostWorktreePendingState;
 
 	/**
@@ -1329,7 +1215,6 @@ export class CodexAgent extends Disposable implements IAgent {
 		@IAgentPluginManager private readonly _pluginManager: IAgentPluginManager,
 		@IFileService private readonly _fileService: IFileService,
 		@INativeEnvironmentService private readonly _environmentService: INativeEnvironmentService,
-		@IAgentHostProxyResolver private readonly _proxyResolver: IAgentHostProxyResolver,
 		@IInstantiationService private readonly _instantiationService: IInstantiationService,
 		@IAgentHostOTelService private readonly _otelService: IAgentHostOTelService,
 		@IAgentHostCustomizationEnablementService private readonly _customizationEnablementService: IAgentHostCustomizationEnablementService,
@@ -1337,7 +1222,6 @@ export class CodexAgent extends Disposable implements IAgent {
 		@IAgentHostWorktreeIsolation worktree: IAgentHostWorktreeIsolation,
 		@ISessionDataService private readonly _sessionDataService: ISessionDataService,
 		@IAgentHostFileEditCoordinator private readonly _fileEditCoordinator: IAgentHostFileEditCoordinator,
-		@ITelemetryService private readonly _telemetryService: ITelemetryService,
 		@IAgentHostStartupPerformance private readonly _startupPerformance: IAgentHostStartupPerformance,
 		@IModelCatalogService private readonly _modelCatalog: IModelCatalogService,
 	) {
@@ -1352,7 +1236,6 @@ export class CodexAgent extends Disposable implements IAgent {
 			this._publishModels();
 		}));
 		this._autoApprovePolicyRestricted = this._isAutoApprovePolicyRestricted();
-		this._publishAccountInfo({ status: 'unknown' });
 
 		// Session titles are host-owned; Codex only observes them to correlate a
 		// rename with its conversation in OTel. The seam already filters to this
@@ -1404,36 +1287,12 @@ export class CodexAgent extends Disposable implements IAgent {
 					this._updateTurnReviewer(session);
 				}
 			}
-			const refreshRequest = this._configurationService.getRootConfigValues?.()[CODEX_ACCOUNT_REFRESH_REQUEST_KEY];
-			if (typeof refreshRequest === 'string') {
-				this._configurationService.updateRootConfig({ [CODEX_ACCOUNT_REFRESH_REQUEST_KEY]: undefined });
-				void this._refreshContinuationAccount();
-			}
-			const signInRequest = this._configurationService.getRootConfigValues?.()[CODEX_ACCOUNT_SIGN_IN_REQUEST_KEY];
-			if (typeof signInRequest === 'string' && signInRequest !== this._lastSignInRequest) {
-				this._lastSignInRequest = signInRequest;
-				this._configurationService.updateRootConfig({ [CODEX_ACCOUNT_SIGN_IN_REQUEST_KEY]: undefined });
-				void this._signInToChatGPT(signInRequest);
-			}
-			const signOutRequest = this._configurationService.getRootConfigValues?.()[CODEX_ACCOUNT_SIGN_OUT_REQUEST_KEY];
-			if (typeof signOutRequest === 'string' && signOutRequest !== this._lastSignOutRequest) {
-				this._lastSignOutRequest = signOutRequest;
-				this._configurationService.updateRootConfig({ [CODEX_ACCOUNT_SIGN_OUT_REQUEST_KEY]: undefined });
-				void this._signOutOfChatGPT();
-			}
-			this._startModelRefreshWhenSdkIsLocal();
 			this._queueProviderConfigurationWrite();
 		}));
 		this._sdkSetupChannel = this._register(new AgentSdkSetupChannel({
 			id: this.id,
 			sdkPackage: CodexSdkPackage,
-			setupInfo: {
-				setupDocsUrl: CODEX_SETUP_DOCS_URL,
-				// ChatGPT sign-in is a control request the app server answers, so the
-				// banner can start it in-window. An API key still has to be established
-				// outside — hence the docs link alongside it.
-				signInProviderName: CODEX_SIGN_IN_PROVIDER_NAME,
-			},
+			setupInfo: {},
 			isSdkLocal: () => this._isSdkResolvableWithoutDownload(),
 			downloadSdk: async () => { await this._resolveSdkRoot(); },
 			restartChatDiscovery: () => this._restartChatDiscovery(),
@@ -1444,151 +1303,9 @@ export class CodexAgent extends Disposable implements IAgent {
 	/**
 	 * Publishes whether the SDK is on disk — and nothing about the account, which
 	 * the workbench derives from the model list already flowing over AHP (`ready`
-	 * + zero models → no account). Distinct from {@link _publishAccountInfo}'s
-	 * `vscode.codexAccount` channel, which drives the ChatGPT account menu.
+	 * + zero models → no account).
 	 */
 	private readonly _sdkSetupChannel: AgentSdkSetupChannel;
-
-	private _setOpenAIAccountState(state: ICodexAccountState, _publish = true): void {
-		const previousState = this._openAIAccountState;
-		this._openAIAccountState = state;
-		const sameChatGPTAccount = previousState.status === 'signedIn'
-			&& previousState.authType === 'chatgpt'
-			&& state.status === 'signedIn'
-			&& state.authType === 'chatgpt'
-			&& previousState.email === state.email;
-		if (!sameChatGPTAccount) {
-			this._openAIAccountRateLimit = undefined;
-			this._openAIAccountRateLimits = undefined;
-			this._openAIAccountRateLimitUpdatedAt = undefined;
-			this._openAIAccountRateLimitRequest++;
-			this._openAIAccountProfileImage = undefined;
-			void this._profileImageStore?.clear();
-			this._openAIAccountProfileImageRequest++;
-		}
-		if (_publish) {
-			this._publishAccountInfo(this._toAccountInfo(state));
-		}
-	}
-
-	captureTurnTelemetryContext(): IAgentProviderTurnTelemetryContext {
-		return { codex: getCodexAccountTelemetryContext(this._openAIAccountState, this._openAIAccountRateLimit, this._openAIAccountRateLimitUpdatedAt, Date.now(), this._openAIAccountRateLimits) };
-	}
-
-	private _publishAccountInfo(account: ICodexAccountInfo): void {
-		this._configurationService.publishRootTransientValues?.({ [CODEX_ACCOUNT_META_KEY]: account });
-	}
-
-	/** Refreshes account limits without enumerating or publishing provider sessions. */
-	private async _refreshContinuationAccount(): Promise<void> {
-		try {
-			if (!(await this._isSdkResolvableWithoutDownload())) {
-				return;
-			}
-			await this._withOnDemandConnection(async client => {
-				await this._refreshAccount(client, true, true);
-			});
-		} catch (error) {
-			this._logService.warn('[Codex] Continuation account refresh failed', error);
-		}
-	}
-
-	private async _signInToChatGPT(request: string): Promise<void> {
-		const progressInterest = this._agentSdkDownloader.acquireDownloadProgressInterest(CodexSdkPackage);
-		try {
-			if (!(await this._isSdkResolvableWithoutDownload())) {
-				this._publishAccountInfo({ status: 'downloading' });
-			}
-			await this._withOnDemandConnection(async (client, transient) => {
-				const account = await this._refreshAccount(client, true, transient);
-				if (account.status === 'signedIn' && account.authType === 'chatgpt') {
-					return;
-				}
-
-				// A standalone sign-in connection lives only until this login attempt
-				// completes. A session-owned connection already has its permanent
-				// account/login/completed handler, so it can return after publishing the URL.
-				const loginCompleted = new DeferredPromise<{ readonly success: boolean; readonly error: string | null }>();
-				let loginId: string | undefined;
-				let earlyLoginCompletions: Array<{ readonly loginId: string | null; readonly success: boolean; readonly error: string | null }> = [];
-				const completionListener = transient ? client.onNotification('account/login/completed', params => {
-					if (loginId === undefined) {
-						earlyLoginCompletions.push(params);
-						return;
-					}
-					if (params.loginId !== loginId) {
-						return;
-					}
-					void loginCompleted.complete(params);
-				}) : undefined;
-				try {
-					const response = await client.request<'account/login/start', LoginAccountResponse>('account/login/start', { type: 'chatgpt' });
-					if (response.type !== 'chatgpt') {
-						return;
-					}
-					loginId = response.loginId;
-					const earlyCompletion = earlyLoginCompletions.find(completion => completion.loginId === loginId);
-					earlyLoginCompletions = [];
-					if (earlyCompletion) {
-						await loginCompleted.complete(earlyCompletion);
-					}
-					// A persistent connection's global completion handler can finish its
-					// account refresh before login/start returns. Do not put the obsolete
-					// authorization URL back onto an account that is already signed in.
-					if (this._openAIAccountState.status === 'signedIn' && this._openAIAccountState.authType === 'chatgpt') {
-						this._publishAccountInfo(this._toAccountInfo(this._openAIAccountState));
-						return;
-					}
-					this._publishAccountInfo({ ...this._toAccountInfo(this._openAIAccountState), authUrl: response.authUrl, authUrlNonce: request });
-					if (transient) {
-						const result = await Promise.race([
-							loginCompleted.p,
-							Event.toPromise(client.onExit).then(event => { throw new Error(`Codex app-server exited during ChatGPT sign-in (code=${event.code}, signal=${event.signal})`); }),
-						]);
-						if (!result.success) {
-							throw new Error(result.error ?? 'ChatGPT sign-in failed');
-						}
-						await this._refreshAccount(client, true, true);
-					}
-				} finally {
-					completionListener?.dispose();
-				}
-			});
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			this._setOpenAIAccountState({ usageSource: 'openai', status: 'error', error: message });
-		} finally {
-			progressInterest.dispose();
-		}
-	}
-
-	private async _signOutOfChatGPT(): Promise<void> {
-		try {
-			await this._withOnDemandConnection(async (client, transient) => {
-				await client.request<'account/logout'>('account/logout', undefined);
-				await this._refreshAccount(client, true, transient);
-				if (!transient) {
-					this._queueModelRefresh();
-				}
-			});
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			this._setOpenAIAccountState({ usageSource: 'openai', status: 'error', error: message });
-		}
-	}
-
-	private _toAccountInfo(state: ICodexAccountState): ICodexAccountInfo {
-		return {
-			status: state.status,
-			email: state.authType === 'chatgpt' ? state.email : undefined,
-			planType: state.authType === 'chatgpt' ? state.planType : undefined,
-			profileImage: state.authType === 'chatgpt' ? this._openAIAccountProfileImage : undefined,
-			requiresOpenaiAuth: state.requiresOpenaiAuth,
-			rateLimit: state.authType === 'chatgpt' ? this._openAIAccountRateLimit : undefined,
-			rateLimits: state.authType === 'chatgpt' ? this._openAIAccountRateLimits : undefined,
-			observedAt: state.authType === 'chatgpt' ? this._openAIAccountRateLimitUpdatedAt : undefined,
-		};
-	}
 
 	// #region Auth
 
@@ -1818,12 +1535,6 @@ export class CodexAgent extends Disposable implements IAgent {
 		}
 	}
 
-	private _imageGenerationEnabledForModelProvider(modelProvider: string): boolean {
-		return modelProvider === CODEX_OPENAI_MODEL_PROVIDER
-			&& this._openAIAccountState.status === 'signedIn'
-			&& this._openAIAccountState.authType === 'chatgpt';
-	}
-
 	private _defaultModel(): ModelSelection | undefined {
 		const models = this._models.get();
 		const chosen = models[0];
@@ -1885,35 +1596,6 @@ export class CodexAgent extends Disposable implements IAgent {
 			return selected;
 		}
 		throw new Error('Codex has no available models.');
-	}
-
-	private _createModelConfigSchema(
-		supportedEfforts: readonly { readonly reasoningEffort: string; readonly description?: string }[] | undefined,
-		declaredDefault?: string,
-		modelId?: string,
-		billing?: ICAPIModelBilling,
-		contextWindow?: ICodexModelContextWindow,
-	): ConfigSchema | undefined {
-		const properties: ConfigSchema['properties'] = {};
-		if (supportedEfforts?.length) {
-			const efforts = supportedEfforts.map(option => option.reasoningEffort);
-			properties[CODEX_THINKING_LEVEL_KEY] = {
-				type: 'string',
-				title: localize('codex.modelThinkingLevel.title', "Effort Level"),
-				description: localize('codex.modelThinkingLevel.description', "Controls how much reasoning effort Codex uses."),
-				default: resolveDefaultReasoningEffort(efforts, declaredDefault, modelId),
-				enum: efforts,
-				enumLabels: efforts.map(getReasoningEffortLabel),
-				enumDescriptions: supportedEfforts.map(option => option.description || getReasoningEffortDescription(option.reasoningEffort) || ''),
-			};
-		}
-		const contextSize = contextWindow
-			? createContextSizeConfigSchemaPropertyFromLimits(contextWindow.defaultSize, contextWindow.maxSize)
-			: createContextSizeConfigSchemaProperty(billing);
-		if (contextSize) {
-			properties[ContextSizeConfigKey] = contextSize;
-		}
-		return Object.keys(properties).length > 0 ? { type: 'object', properties } : undefined;
 	}
 
 	private _getReasoningEffort(session: ICodexSession, configResource: URI): ReasoningEffort | undefined {
@@ -2270,127 +1952,19 @@ export class CodexAgent extends Disposable implements IAgent {
 		return { plugins, candidates, resolution };
 	}
 
-	/** Publishes the merged picker catalog: native codex rows, then unified local+BYOK rows. */
+	/** Publishes the picker catalog: unified local+BYOK rows. */
 	private _publishModels(): void {
-		this._models.set([...this._codexModels, ...this._catalogModels], undefined);
+		this._models.set([...this._catalogModels], undefined);
 	}
 
 	private async _refreshModels(generation = this._modelCatalogGeneration): Promise<void> {
-		if (this._isShuttingDown || this._store.isDisposed) {
-			return;
-		}
-		await this._refreshCodexModels();
-		if (generation !== this._modelCatalogGeneration || this._isShuttingDown || this._store.isDisposed) {
+		if (this._isShuttingDown || this._store.isDisposed || generation !== this._modelCatalogGeneration) {
 			return;
 		}
 		this._publishModels();
 		// Last, never first: announcing `ready` before the catalog lands is how the
 		// window renders "no account found".
 		this._sdkSetupChannel.refresh();
-	}
-
-	/**
-	 * Re-read the authoritative catalog after an activated Codex provider's root
-	 * configuration changes, but only when asking is free — i.e. the SDK is
-	 * already on disk.
-	 *
-	 * Replaces a `~/.codex/auth.json` sniff that was wrong in both directions: it
-	 * missed API-key setups established through the environment, and claimed a
-	 * setup from a stale token file. Only the app server can answer whether this
-	 * user can run Codex without GitHub. The activation guard is the consent
-	 * boundary: authentication replay and ambient configuration changes alone do
-	 * not start the app-server.
-	 */
-	private _startModelRefreshWhenSdkIsLocal(): void {
-		if (this._isShuttingDown || this._store.isDisposed || !this._activated || this._codexModels.length > 0) {
-			return;
-		}
-		queueMicrotask(async () => {
-			if (this._isShuttingDown || this._store.isDisposed || !(await this._isSdkResolvableWithoutDownload()) || this._isShuttingDown || this._store.isDisposed) {
-				return;
-			}
-			await this.refreshModels();
-		});
-	}
-
-	private async _refreshCodexModels(): Promise<void> {
-		try {
-			// A refresh must never be what pulls the SDK down — the download is an
-			// explicit gesture now — so with no local SDK this reports the honest
-			// empty catalog and the banner offers it. A live connection already
-			// proves the SDK is on disk, so it short-circuits the stat.
-			const sdkReady = this._connection.kind !== 'idle' || await this._isSdkResolvableWithoutDownload();
-			if (!sdkReady) {
-				this._codexModels = [];
-				return;
-			}
-			// Ambient refreshes may publish Copilot models but must not activate the native app-server.
-			if (!this._activated && this._connection.kind === 'idle') {
-				this._codexModels = [];
-				return;
-			}
-			const connection = await this._ensureConnection();
-			const account = await this._refreshAccount(connection.client, false);
-			if (!this._isCurrentConnection(connection)) {
-				return;
-			}
-			if (account.status === 'signedOut' || account.status === 'error') {
-				this._codexModels = [];
-				return;
-			}
-			const configResponse = await connection.client.request<'config/read', ConfigReadResponse>('config/read', { includeLayers: false });
-			if (!this._isCurrentConnection(connection)) {
-				return;
-			}
-			const modelProvider = configResponse.config.model_provider ?? CODEX_OPENAI_MODEL_PROVIDER;
-			const usesChatGPTSubscription = modelProvider === CODEX_OPENAI_MODEL_PROVIDER && account.status === 'signedIn' && account.authType === 'chatgpt';
-			const pickerProvider = usesChatGPTSubscription ? 'chatgpt' : modelProvider;
-			const data = [] as ModelListResponse['data'];
-			let cursor: string | null = null;
-			do {
-				const response: ModelListResponse = await connection.client.request<'model/list', ModelListResponse>('model/list', { cursor, limit: 100, includeHidden: false });
-				if (!this._isCurrentConnection(connection)) {
-					return;
-				}
-				data.push(...response.data);
-				cursor = response.nextCursor;
-			} while (cursor !== null);
-			let contextWindows: ReadonlyMap<string, ICodexModelContextWindow> | undefined;
-			if (usesChatGPTSubscription && connection.readModelContextWindows) {
-				try {
-					contextWindows = await connection.readModelContextWindows();
-					if (!this._isCurrentConnection(connection)) {
-						return;
-					}
-				} catch (error) {
-					this._logService.warn(`[Codex] Failed to read ChatGPT model context limits: ${error instanceof Error ? error.message : String(error)}`);
-				}
-			}
-			const models = data
-				.sort((left, right) => Number(right.isDefault) - Number(left.isDefault))
-				.map((model): IAgentModelInfo => {
-					const contextWindow = contextWindows?.get(model.model);
-					return {
-						provider: CODEX_AGENT_PROVIDER_ID,
-						id: toCodexModelSelectionId(modelProvider, model.model),
-						name: model.displayName,
-						maxContextWindow: contextWindow?.maxSize,
-						supportsVision: model.inputModalities.includes('image'),
-						configSchema: this._createModelConfigSchema(model.supportedReasoningEfforts, model.defaultReasoningEffort, model.model, undefined, contextWindow),
-						_meta: {
-							...createAgentModelSourceMeta(usesChatGPTSubscription ? CHATGPT_SUBSCRIPTION_MODEL_SOURCE_ID : undefined),
-							...createAgentModelGroupMeta(pickerProvider),
-						},
-					};
-				});
-			if (this._isCurrentConnection(connection)) {
-				this._codexModels = models;
-			}
-		} catch (err) {
-			this._logService.warn(`[Codex] Failed to refresh OpenAI models: ${err instanceof Error ? err.message : String(err)}`);
-			// Keep the last known-good catalog; a transient periodic failure must
-			// not make every model disappear.
-		}
 	}
 
 	// #endregion
@@ -2444,11 +2018,11 @@ export class CodexAgent extends Disposable implements IAgent {
 			let connection: IConnectionReady | undefined;
 			try {
 				connection = await this._startRawConnection(this._onDemandConnectionTimeoutMs, cancellation.token);
-				this._transientAccountConnection = connection;
+				this._transientConnection = connection;
 				return await operation(connection.client, true);
 			} finally {
-				if (connection && this._transientAccountConnection === connection) {
-					this._transientAccountConnection = undefined;
+				if (connection && this._transientConnection === connection) {
+					this._transientConnection = undefined;
 					this._disposeConnectionResources(connection);
 				}
 				if (this._transientConnectionCancellation === cancellation) {
@@ -2498,7 +2072,6 @@ export class CodexAgent extends Disposable implements IAgent {
 			// Authentication can complete while the connection is starting; apply the latest token before publishing ready.
 			ready.proxyHandle.setToken(this._githubToken ?? '');
 			this._connection = { kind: 'ready', ...ready };
-			void this._refreshAccount(ready.client);
 			void this._refreshMcpInventory(ready.client, null);
 			return ready;
 		}).catch(err => {
@@ -2648,7 +2221,6 @@ export class CodexAgent extends Disposable implements IAgent {
 				codexHome: URI.file(initialized.codexHome),
 				proxyHandle,
 				child,
-				readModelContextWindows: () => readCodexModelContextWindows(binaryPath, args, env),
 			};
 		} catch (err) {
 			client?.dispose();
@@ -2691,20 +2263,6 @@ export class CodexAgent extends Disposable implements IAgent {
 		// Wire global notification → SessionAction dispatch.
 		this._registerIgnoredNotifications(client, subscriptions);
 		this._registerWorkingDirectoryNotifications(client, subscriptions);
-		subscriptions.add(client.onNotification('account/login/completed', () => {
-			void this._refreshAccount(client).then(() => this._queueModelRefresh());
-		}));
-		subscriptions.add(client.onNotification('account/updated', () => {
-			if (this._connection.kind === 'ready' && this._connection.client === client) {
-				void this._refreshAccount(client);
-				this._queueModelRefresh();
-			}
-		}));
-		subscriptions.add(client.onNotification('account/rateLimits/updated', () => {
-			if (this._connection.kind === 'ready' && this._connection.client === client && this._openAIAccountState.status === 'signedIn' && this._openAIAccountState.authType === 'chatgpt') {
-				void this._refreshAccountRateLimits(client);
-			}
-		}));
 		subscriptions.add(client.onNotification('skills/changed', () => this._queueSkillHookCustomizationRefresh(client)));
 		subscriptions.add(client.onNotification('turn/started', params => {
 			this._detachedChildTurnDiffs(params.threadId, params.turn.id);
@@ -3475,133 +3033,6 @@ export class CodexAgent extends Disposable implements IAgent {
 		const session = sessionId ? this._sessions.get(sessionId) : undefined;
 		const change = session ? this._workingDirectoryMutations.get(session) : undefined;
 		return change?.requested && change.threadId === threadId ? change : undefined;
-	}
-
-	private async _refreshAccount(client: ICodexAppServerClient, publish = true, awaitDetails = false): Promise<ICodexAccountState> {
-		const state = await this._refreshAccountState(client, publish);
-		if (publish && state.status === 'signedIn' && state.authType === 'chatgpt' && this._isCurrentChatGPTAccountClient(client, state.email)) {
-			const details = Promise.all([
-				this._refreshAccountRateLimits(client, state.email),
-				this._refreshAccountProfileImage(client, state.email),
-			]);
-			if (awaitDetails) {
-				await details;
-			} else {
-				void details;
-			}
-		}
-		return state;
-	}
-
-	private _refreshAccountState(client: ICodexAppServerClient, publish: boolean): Promise<ICodexAccountState> {
-		return this._accountRefreshSequencer.queue(() => this._doRefreshAccount(client, publish));
-	}
-
-	private async _doRefreshAccount(client: ICodexAppServerClient, publish: boolean): Promise<ICodexAccountState> {
-		try {
-			const response = await client.request<'account/read', GetAccountResponse>('account/read', { refreshToken: false });
-			const state = codexAccountStateFromResponse(response);
-			if (!this._isActiveAccountClient(client)) {
-				return state;
-			}
-			this._setOpenAIAccountState(state, publish);
-			this._logService.info(`[Codex] account/read accountType=${response.account?.type ?? 'none'} requiresOpenaiAuth=${response.requiresOpenaiAuth}${state.planType ? ` planType=${state.planType}` : ''}`);
-			return state;
-		} catch (err) {
-			const message = err instanceof Error ? err.message : String(err);
-			this._logService.warn(`[Codex] account/read failed: ${message}`);
-			const state: ICodexAccountState = { usageSource: 'openai', status: 'error', error: message };
-			if (this._isActiveAccountClient(client)) {
-				this._setOpenAIAccountState(state, publish);
-			}
-			return state;
-		}
-	}
-
-	private async _refreshAccountProfileImage(client: ICodexAppServerClient, accountEmail = this._openAIAccountState.email): Promise<void> {
-		const request = ++this._openAIAccountProfileImageRequest;
-		const authentication = await this._readAccountProfileImageAuthentication(client, accountEmail, request);
-		if (authentication) {
-			await this._refreshAccountProfileImageFromAuthentication(authentication, accountEmail, request);
-		}
-	}
-
-	private async _readAccountProfileImageAuthentication(client: ICodexAppServerClient, accountEmail: string | undefined, request: number): Promise<{ readonly authToken: string | null } | undefined> {
-		try {
-			const response = await client.request<'getAuthStatus', GetAuthStatusResponse>('getAuthStatus', { includeToken: true, refreshToken: false });
-			if (request !== this._openAIAccountProfileImageRequest || !this._isCurrentChatGPTAccountClient(client, accountEmail)) {
-				return undefined;
-			}
-			return { authToken: response.authToken };
-		} catch (error) {
-			this._logService.warn(`[Codex] ChatGPT profile image authentication refresh failed: ${error instanceof Error ? error.message : String(error)}`);
-			return undefined;
-		}
-	}
-
-	private async _refreshAccountProfileImageFromAuthentication(authentication: { readonly authToken: string | null }, accountEmail: string | undefined, request: number): Promise<void> {
-		try {
-			const profileImage = authentication.authToken
-				? await fetchCodexProfileImage(authentication.authToken, (input, init) => this._proxyResolver.fetch(input, init))
-				: undefined;
-			if (request !== this._openAIAccountProfileImageRequest || !this._isCurrentChatGPTAccount(accountEmail)) {
-				return;
-			}
-			const profileImageReference = profileImage
-				? await this._getProfileImageStore().update(profileImage)
-				: undefined;
-			if (!profileImage) {
-				await this._profileImageStore?.clear();
-			}
-			if (request !== this._openAIAccountProfileImageRequest || !this._isCurrentChatGPTAccount(accountEmail)) {
-				return;
-			}
-			if (profileImageReference?.nonce === this._openAIAccountProfileImage?.nonce) {
-				return;
-			}
-			this._openAIAccountProfileImage = profileImageReference;
-			this._publishAccountInfo(this._toAccountInfo(this._openAIAccountState));
-		} catch (error) {
-			this._logService.warn(`[Codex] ChatGPT profile image refresh failed: ${error instanceof Error ? error.message : String(error)}`);
-		}
-	}
-
-	private _getProfileImageStore(): CodexProfileImageStore {
-		return this._profileImageStore ??= this._register(new CodexProfileImageStore(this._fileService));
-	}
-
-	private async _refreshAccountRateLimits(client: ICodexAppServerClient, accountEmail = this._openAIAccountState.email): Promise<void> {
-		const request = ++this._openAIAccountRateLimitRequest;
-		try {
-			const response = await client.request<'account/rateLimits/read', GetAccountRateLimitsResponse>('account/rateLimits/read', undefined);
-			if (request !== this._openAIAccountRateLimitRequest || !this._isCurrentChatGPTAccountClient(client, accountEmail)) {
-				return;
-			}
-			this._openAIAccountRateLimits = codexAccountRateLimitsFromResponse(response);
-			this._openAIAccountRateLimit = this._openAIAccountRateLimits[0];
-			this._openAIAccountRateLimitUpdatedAt = this._openAIAccountRateLimit ? Date.now() : undefined;
-			this._publishAccountInfo(this._toAccountInfo(this._openAIAccountState));
-		} catch (error) {
-			this._logService.warn(`[Codex] account/rateLimits/read failed: ${error instanceof Error ? error.message : String(error)}`);
-		}
-	}
-
-	private _isCurrentChatGPTAccountClient(client: ICodexAppServerClient, accountEmail: string | undefined): boolean {
-		return this._isActiveAccountClient(client)
-			&& this._isCurrentChatGPTAccount(accountEmail);
-	}
-
-	private _isCurrentChatGPTAccount(accountEmail: string | undefined): boolean {
-		return !this._isShuttingDown
-			&& !this._store.isDisposed
-			&& this._openAIAccountState.status === 'signedIn'
-			&& this._openAIAccountState.authType === 'chatgpt'
-			&& this._openAIAccountState.email === accountEmail;
-	}
-
-	private _isActiveAccountClient(client: ICodexAppServerClient): boolean {
-		return (this._connection.kind === 'ready' && this._connection.client === client)
-			|| this._transientAccountConnection?.client === client;
 	}
 
 	private async _readProviderConfiguration(): Promise<{ readonly connection: IConnectionReady; readonly values: Record<string, unknown> }> {
@@ -4590,11 +4021,11 @@ export class CodexAgent extends Disposable implements IAgent {
 		this._disposeConnectionResources(connection);
 	}
 
-	private _disposeTransientAccountConnection(): void {
+	private _disposeTransientConnection(): void {
 		this._transientConnectionCancellation?.dispose(true);
 		this._transientConnectionCancellation = undefined;
-		const connection = this._transientAccountConnection;
-		this._transientAccountConnection = undefined;
+		const connection = this._transientConnection;
+		this._transientConnection = undefined;
 		if (connection) {
 			this._disposeConnectionResources(connection);
 		}
@@ -5817,7 +5248,7 @@ export class CodexAgent extends Disposable implements IAgent {
 				...this._modelContextConfigOverrides(model),
 				...this._portableHistoryConfig(hasNativeHistory),
 				[CODEX_DEFAULT_MODE_REQUEST_USER_INPUT_CONFIG_KEY]: true,
-				'features.image_generation': this._imageGenerationEnabledForModelProvider(resolvedModel?.modelProvider ?? sourceRead.thread.modelProvider),
+				'features.image_generation': false,
 			};
 			const forkModelProvider = resolvedModel?.modelProvider ?? sourceRead.thread.modelProvider;
 			const forkHookTrust = await this._buildSessionHookTrustState(forkConnection.client, forkCwd);
@@ -6037,7 +5468,7 @@ export class CodexAgent extends Disposable implements IAgent {
 			...customizationLaunch.config,
 			...this._modelContextConfigOverrides(model),
 			[CODEX_DEFAULT_MODE_REQUEST_USER_INPUT_CONFIG_KEY]: true,
-			'features.image_generation': this._imageGenerationEnabledForModelProvider(resolvedModel.modelProvider),
+			'features.image_generation': false,
 		};
 		const mcpServerNames = Object.keys(mcpServers);
 		if (mcpServerNames.length > 0) {
@@ -6338,7 +5769,6 @@ export class CodexAgent extends Disposable implements IAgent {
 
 	private async _sendMessage(chat: URI, prompt: string, attachments?: readonly MessageAttachment[], turnId?: string, workingDirectories?: readonly URI[], context?: URI | IAgentChatContext): Promise<void> {
 		const operationContext = context ? resolveAgentChatContext(context, chat) : undefined;
-		const accountTelemetryContext = operationContext?.turnTelemetryContext?.codex ?? this.captureTurnTelemetryContext().codex;
 		const sessionUri = this._resolveConversationSession(chat, context);
 		if (!sessionUri) {
 			throw new Error(`Codex conversation is not bound: ${chat.toString()}`);
@@ -6536,7 +5966,6 @@ export class CodexAgent extends Disposable implements IAgent {
 			const threadId = session.threadId!;
 			const modelProvider = session.materializedModelProvider;
 			operationContext?.reportCodexModelProvider?.(toCodexModelProvider(modelProvider));
-			const providerSwitch = session.pendingModelProviderSwitch;
 			const hostInstructions = resolveAgentHostInstructions(operationContext);
 			session.lastPromptText = prompt;
 			session.currentTurnId = effectiveTurnId;
@@ -6558,12 +5987,6 @@ export class CodexAgent extends Disposable implements IAgent {
 			// The thread now has committed history; client tools are locked to
 			// what was registered at `thread/start` and won't be re-applied.
 			session.firstTurnSent = true;
-			if (session.pendingModelProviderSwitch === providerSwitch) {
-				session.pendingModelProviderSwitch = undefined;
-			}
-			if (providerSwitch?.threadId === threadId) {
-				reportCodexProviderSwitch(this._telemetryService, providerSwitch.fromProvider, modelProvider, this._desktopThreadIds.has(threadId), accountTelemetryContext, operationContext?.turnTelemetryCorrelation);
-			}
 			// We don't await turn completion here — the notification
 			// stream emits ChatTurnComplete asynchronously.
 		} catch (err) {
@@ -7446,7 +6869,7 @@ export class CodexAgent extends Disposable implements IAgent {
 									runtimeWorkspaceRoots,
 									{ ...resumeConfig, ...this._portableHistoryConfig(session.hasNativeHistory) },
 									customizationLaunch.developerInstructions,
-									this._imageGenerationEnabledForModelProvider(resolvedModel.modelProvider),
+									false,
 									{ approvalPolicy, approvalsReviewer: resolvedPermissions.approvalsReviewer, permissions },
 								),
 								cwd,
@@ -7501,10 +6924,6 @@ export class CodexAgent extends Disposable implements IAgent {
 				session.materializedMcpSig = mcpServersSignature(mcpServers);
 				session.materializedCustomizationsSig = customizationLaunch.signature;
 				session.materializedHookTrustSig = hookTrustSignature(sessionHookTrust);
-				if (session.firstTurnSent && session.materializedModelProvider !== undefined && session.materializedModelProvider !== resolvedModel.modelProvider
-					&& session.pendingModelProviderSwitch?.threadId !== threadId) {
-					session.pendingModelProviderSwitch = { threadId, fromProvider: session.materializedModelProvider };
-				}
 				session.materializedModelProvider = resolvedModel.modelProvider;
 				void this._refreshMcpInventory(conn.client, threadId);
 			})().catch(err => {
@@ -9169,7 +8588,7 @@ export class CodexAgent extends Disposable implements IAgent {
 		this._chatHistoryWatches.clearAndDisposeAll();
 		this._discoveredCodexChats.clear();
 		this._codexChatMetadata.clear();
-		this._disposeTransientAccountConnection();
+		this._disposeTransientConnection();
 		this._disposeConnection();
 		this._clearRuntimeState();
 	}

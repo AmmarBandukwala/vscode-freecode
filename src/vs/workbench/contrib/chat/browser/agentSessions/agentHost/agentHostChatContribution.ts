@@ -12,7 +12,6 @@ import { equals } from '../../../../../../base/common/objects.js';
 import { autorun, constObservable, derived, IObservable, observableFromEvent, observableSignalFromEvent, runOnChange } from '../../../../../../base/common/observable.js';
 import { mark } from '../../../../../../base/common/performance.js';
 import { ThemeIcon } from '../../../../../../base/common/themables.js';
-import { localize } from '../../../../../../nls.js';
 import { isWeb } from '../../../../../../base/common/platform.js';
 import { affectsAgentHostProviderPreference, COPILOT_CLI_AGENT_PROVIDER_ID, getPolicyUnavailableLocalAgentHostProviders, IAgentHostService, protectedResourcesRequireGitHubCopilotSignIn, shouldSurfaceLocalAgentHostProvider, type AgentProvider } from '../../../../../../platform/agentHost/common/agentService.js';
 import { IAgentHostEnablementService } from '../../../../../../platform/agentHost/common/agentHostEnablementService.js';
@@ -20,7 +19,6 @@ import { AGENT_HOST_SCHEME, agentHostAuthority, createAgentHostResourceUriMapper
 import { type ProtectedResourceMetadata } from '../../../../../../platform/agentHost/common/state/protocol/state.js';
 import { AuthRequiredReason, NotificationType } from '../../../../../../platform/agentHost/common/state/sessionActions.js';
 import { type AgentInfo, type RootState } from '../../../../../../platform/agentHost/common/state/sessionState.js';
-import { CHATGPT_SUBSCRIPTION_MODEL_SOURCE_ID } from '../../../../../../platform/agentHost/common/agentModelSource.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { IContextKey, IContextKeyService } from '../../../../../../platform/contextkey/common/contextkey.js';
 import { IDefaultAccountService } from '../../../../../../platform/defaultAccount/common/defaultAccount.js';
@@ -39,7 +37,6 @@ import { ChatAgentLocation } from '../../../common/constants.js';
 import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
 import { ICustomizationHarnessService } from '../../../common/customizationHarnessService.js';
 import { ILanguageModelsService } from '../../../common/languageModels.js';
-import { languageModelSourcePresentationRegistry } from '../../../common/languageModelSourcePresentation.js';
 import { PromptsType, Target } from '../../../common/promptSyntax/promptTypes.js';
 import { AgentCustomizationItemProvider } from './agentCustomizationItemProvider.js';
 import { agentHostProviderHasBuiltInGitHubMcpServer, COPILOT_CHAT_GITHUB_MCP_COLLECTION_ID } from './agentHostMcpServerSupport.js';
@@ -66,14 +63,6 @@ import { BrowserRemoteProxyEnabledSettingId } from '../../../../browserView/comm
 import { IChatViewSessionsListService } from '../../../common/chatViewSessionsListService.js';
 
 const LOCAL_AGENT_HOST_SESSION_TYPE_PREFIX = 'agent-host-';
-
-languageModelSourcePresentationRegistry.register({
-	ownerVendor: 'agent-host-codex',
-	sourceId: CHATGPT_SUBSCRIPTION_MODEL_SOURCE_ID,
-	label: localize('agentHostModelSource.chatGPT.label', "ChatGPT"),
-	icon: Codicon.openai,
-	description: localize('agentHostModelSource.chatGPT.description', "Models provided by your ChatGPT subscription"),
-});
 
 /**
  * Lets the chat sessions service wait for a local agent host's provider of a session type before it resolves its chats

@@ -18,7 +18,7 @@ import { AgentHostClientType } from '../common/agentHostClientInfo.js';
 import { IAgentHostClientConnectionService } from './agentHostClientConnectionService.js';
 import { ILogService, LogLevel } from '../../log/common/log.js';
 import type { AutomaticTitleGenerationStrategy } from './agentHostSessionTitleController.js';
-import { captureProviderTurnTelemetryContext, getModelTelemetryContext } from './agentHostTurnTelemetryContext.js';
+import { getModelTelemetryContext } from './agentHostTurnTelemetryContext.js';
 import { canRefineContributor, toolSourceKindFromContributor } from './shared/toolCallContributor.js';
 import type { McpServerSource } from '../common/meta/mcpCustomizationMeta.js';
 import { SessionInputRequestKind } from '../common/state/protocol/state.js';
@@ -220,7 +220,6 @@ export interface IAgentHostTurnTracker extends IDisposable {
 	markPrewarmedSession(session: string, turnId: string, discardReason: string | undefined, claim?: IAgentPrewarmClaim): void;
 	/** Records why the turn's send found no pre-warmed provider session to claim or discard. */
 	markPrewarmSkipped(session: string, turnId: string, reason: AgentHostPrewarmSkipReason): void;
-	getProviderTelemetryContext(session: string, turnId: string): IAgentProviderTurnTelemetryContext | undefined;
 	getSubagentKind(session: string, turnId: string): AgentSubagentKind | undefined;
 	getMessageOriginKind(session: string, turnId: string): AgentHostMessageOriginTelemetryKind | undefined;
 	getInitiatorClientId(session: string, turnId: string): string | undefined;
@@ -323,7 +322,7 @@ export class AgentHostTurnTracker extends Disposable implements IAgentHostTurnTr
 			subagentKind: subagentKind ?? (parentToolCallId !== undefined ? 'task' : undefined),
 			clientContext,
 			telemetryContext: agent.getTelemetryContext?.(),
-			providerTelemetryContext: captureProviderTurnTelemetryContext(agent),
+			providerTelemetryContext: undefined,
 			initiatorClientId,
 			completedModelCallIds: new Set(),
 			finishedModelCallIds: new Set(),
@@ -787,10 +786,6 @@ export class AgentHostTurnTracker extends Disposable implements IAgentHostTurnTr
 				prewarmSkipReason: reason,
 			});
 		}
-	}
-
-	getProviderTelemetryContext(session: string, turnId: string): IAgentProviderTurnTelemetryContext | undefined {
-		return this._turnTimings.get(this._key(session, turnId))?.providerTelemetryContext;
 	}
 
 	getSubagentKind(session: string, turnId: string): AgentSubagentKind | undefined {

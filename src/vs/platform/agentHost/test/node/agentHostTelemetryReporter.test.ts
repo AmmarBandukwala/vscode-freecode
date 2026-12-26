@@ -18,8 +18,7 @@ import { toAgentMergeMessageMeta } from '../../common/meta/agentMergeMessageMeta
 import { SessionInputRequestKind, type Message, type ToolDefinition } from '../../common/state/protocol/state.js';
 import { buildChatUri, buildDefaultChatUri, buildSubagentChatUri, buildSubagentSessionUri, MessageKind } from '../../common/state/sessionState.js';
 import { IAgentHostInternalTelemetryContext, IAgentHostRestrictedTelemetry, IAgentHostRestrictedTelemetryContext, TelemetryMeasurements, TelemetryProps } from '../../node/agentHostRestrictedTelemetry.js';
-import { AgentHostTelemetryReporter, toTelemetryModel, type IAgentHostTurnCompletedReport, type IAgentHostTurnHungReport } from '../../node/agentHostTelemetryReporter.js';
-import { getCodexAccountTelemetryContext } from '../../node/codex/codexAccountTelemetry.js';
+import { AgentHostTelemetryReporter, toTelemetryModel, type IAgentHostTurnCompletedReport } from '../../node/agentHostTelemetryReporter.js';
 import { AgentHostClientType } from '../../common/agentHostClientInfo.js';
 import { ActionType } from '../../common/state/sessionActions.js';
 import { AgentHostProviderTiming, type IAgentHostProviderTiming } from '../../common/agentHostProviderTiming.js';
@@ -140,30 +139,13 @@ suite('AgentHostTelemetryReporter', () => {
 		]);
 	});
 
-	test('limits turn context to schema fields on Codex completion and hang events', () => {
+	test('a selected model ID cannot determine the Codex dispatch route on turn events', () => {
 		const service = new TestRestrictedTelemetryService();
 		const reporter = new AgentHostTelemetryReporter(service);
-		const snapshot = getCodexAccountTelemetryContext({ usageSource: 'openai', status: 'signedIn', authType: 'chatgpt', planType: 'plus' }, undefined, undefined);
-		const providerTelemetryContext = { codex: { ...snapshot, email: 'person@example.com', usedPercent: 42.4, resetsAt: 1000 } };
 		for (const provider of ['codex', 'copilot', 'claude']) {
 			const completion = createTurnCompletedReport(provider);
-			const hang: IAgentHostTurnHungReport = {
-				provider, session, owner: session, turnId: 'turn', messageOriginKind: undefined, hangReason: 'noProgress', hadAnyProgress: false,
-				lastActivityKind: 'none', currentStage: 'provider', providerDiagnosticState: 'unsupported', providerDiagnosticSnapshot: undefined,
-				initiatorClientConnectionState: 'unknown', blockedOn: undefined, toolId: undefined, toolSourceKind: undefined,
-				inFlightToolCallCount: 0, quietTimeMs: 300000, turnElapsedMs: 300000,
-				model: undefined, modelTelemetryKind: undefined, modelSelectionKind: 'default', permissionLevel: undefined,
-			};
-			reporter.turnCompleted(completion);
-			reporter.turnHung(hang);
-			const baseline = service.standardEvents.splice(0);
-			reporter.turnCompleted({ ...completion, providerTelemetryContext });
-			reporter.turnHung({ ...hang, providerTelemetryContext });
-			assert.deepStrictEqual(service.standardEvents.splice(0), baseline.map(event => ({
-				...event, data: { ...event.data, ...(provider === 'codex' ? snapshot : {}) },
-			})));
-			// A legacy/selected model ID cannot determine the dispatch route. The
-			// provider-owned snapshot wins, and only Codex reports this field.
+			// A legacy/selected model ID cannot determine the dispatch route; only
+			// the Codex provider reports the field at all.
 			reporter.turnCompleted({ ...completion, model: 'legacy-model', codexModelProvider: 'openai' });
 			assert.strictEqual(service.standardEvents.splice(0)[0].data?.codexModelProvider, provider === 'codex' ? 'openai' : undefined);
 		}

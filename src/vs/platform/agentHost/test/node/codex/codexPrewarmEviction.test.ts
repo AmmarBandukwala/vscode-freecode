@@ -342,6 +342,10 @@ async function createAgent(disposables: Pick<DisposableStore, 'add'>, options: I
 	agent['_activated'] = true;
 	await agent.authenticate(agent.getProtectedResources()[0].resource, 'test-token');
 	await agent.refreshModels();
+	// The authenticate-triggered provider-config read starts an app-server that the
+	// downloader stub rejects. Let that rejection settle before tests install their
+	// own `_connection`, or its late failure would reset the connection to idle.
+	await new Promise<void>(resolve => setImmediate(resolve));
 	return agent;
 }
 
@@ -3116,10 +3120,7 @@ suite('CodexAgent prewarm eviction', () => {
 					events: telemetryService.events,
 				}, {
 					turnAttempts: 3,
-					events: [{
-						name: 'agentHost.codexProviderSwitch',
-						data: { fromProvider: 'openai', toProvider: 'copilot', isDesktopThread: false, chatgptAccountState: 'unknown', chatgptWeeklyQuotaState: 'unavailable', chatgptFiveHourQuotaState: 'unavailable' },
-					}],
+					events: [],
 				});
 			} finally {
 				peer.outbound.off('data', respond);
@@ -3128,16 +3129,14 @@ suite('CodexAgent prewarm eviction', () => {
 		});
 	}
 
-	test('preserves the native thread when switching from ChatGPT to Copilot', async () => {
-		const telemetryService = new TestCodexTelemetryService();
-		const agent = await createAgent(disposables, { telemetryService });
+	test('preserves the native thread when switching from the OpenAI provider to the proxy', async () => {
+		const agent = await createAgent(disposables);
 		agent['_schedulePrewarm'] = () => { };
 		agent['_refreshSkillHookCustomizations'] = async () => { };
 		const peer = disposables.add(createTestPeer());
-		const client = new CodexAppServerClient(peer.transport);
 		agent['_connection'] = {
 			kind: 'ready',
-			client,
+			client: new CodexAppServerClient(peer.transport),
 			usageSource: 'github',
 			child: { kill: () => true },
 		} as never;
@@ -3156,19 +3155,10 @@ suite('CodexAgent prewarm eviction', () => {
 		entry.firstTurnSent = true;
 		entry.hostTurnIdByAppTurnId.set('previous-codex-turn', 'previous-host-turn');
 		entry.codexTurnIdByHostTurnId.set('previous-host-turn', 'previous-codex-turn');
-		const weeklyRateLimit = { usedPercent: 97.5, windowDurationMins: 7 * 24 * 60, resetsAt: Math.floor(Date.now() / 1000) + 3600 };
-		agent['_setOpenAIAccountState']({ usageSource: 'openai', status: 'signedIn', authType: 'chatgpt', email: 'person@example.com' });
 		const requests: ITestWireRequest[] = [];
 		const respond = (chunk: Buffer) => {
 			const request = JSON.parse(chunk.toString('utf8')) as ITestWireRequest;
 			requests.push(request);
-			if (request.method === 'account/rateLimits/read') {
-				queueMicrotask(() => peer.push({ id: request.id, result: { rateLimits: { primary: null, secondary: weeklyRateLimit }, rateLimitsByLimitId: null, rateLimitResetCredits: null } }));
-				return;
-			}
-			if (request.method === 'turn/start') {
-				agent['_openAIAccountRateLimit'] = { ...weeklyRateLimit, usedPercent: 12 };
-			}
 			const result = request.method === 'config/read'
 				? { layers: [{ name: { type: 'user', profile: null, file: '/custom-codex/config.toml' }, version: 'original-version', config: {} }] }
 				: request.method === 'thread/start'
@@ -3182,9 +3172,7 @@ suite('CodexAgent prewarm eviction', () => {
 		};
 		peer.outbound.on('data', respond);
 		try {
-			await agent['_refreshAccountRateLimits'](client);
 			await agent.chats.changeModel(chat, { id: COPILOT_TEST_MODEL }, chatContext(created.session, chat));
-			assert.deepStrictEqual(telemetryService.events, []);
 			await agent.chats.sendMessage(chat, 'continue through Copilot', [URI.file('/repo/switch-provider')], undefined, 'next-host-turn', undefined, undefined, chatContext(created.session, chat));
 		} finally {
 			peer.outbound.off('data', respond);
@@ -3224,95 +3212,9 @@ suite('CodexAgent prewarm eviction', () => {
 			previousHostTurn: 'previous-host-turn',
 			previousCodexTurn: 'previous-codex-turn',
 		});
-		assert.deepStrictEqual({
-			quotaReads: requests.filter(request => request.method === 'account/rateLimits/read').length,
-			events: telemetryService.events,
-		}, {
-			quotaReads: 1,
-			events: [{
-				name: 'agentHost.codexProviderSwitch',
-				data: { fromProvider: 'openai', toProvider: 'copilot', isDesktopThread: false, chatgptAccountState: 'signedIn', chatgptPlanTier: 'unknown', chatgptWeeklyQuotaState: 'available', chatgptWeeklyUsedPercentBucket: 90, chatgptFiveHourQuotaState: 'missing' },
-			}],
-		});
-	});
-
-	test('does not report a pending switch for a different backing thread', async () => {
-		const telemetryService = new TestCodexTelemetryService();
-		const agent = await createAgent(disposables, { telemetryService });
-		agent['_schedulePrewarm'] = () => { };
-		agent['_refreshSkillHookCustomizations'] = async () => { };
-		const peer = disposables.add(createTestPeer());
-		agent['_connection'] = {
-			kind: 'ready',
-			client: new CodexAppServerClient(peer.transport),
-			usageSource: 'github',
-			child: { kill: () => true },
-		} as never;
-		const { session } = await createSession(agent, { model: { id: COPILOT_TEST_MODEL } });
-		const entry = agent['_sessions'].get(AgentSession.id(session))!;
-		entry.pendingModelProviderSwitch = { threadId: 'old-thread', fromProvider: 'openai' };
-		const send = agent.chats.sendMessage(defaultChatOf(session), 'continue', [URI.file('/repo/replacement')], undefined, 'turn-1');
-		try {
-			const start = await readNextRequest(peer.outbound);
-			peer.push({ id: start.id, result: { thread: { id: 'new-thread' } } });
-			const turn = await readNextRequest(peer.outbound);
-			peer.push({ id: turn.id, result: {} });
-			await send;
-			assert.deepStrictEqual({
-				method: turn.method,
-				threadId: turn.params.threadId,
-				pendingSwitch: entry.pendingModelProviderSwitch,
-				events: telemetryService.events,
-			}, { method: 'turn/start', threadId: 'new-thread', pendingSwitch: undefined, events: [] });
-		} finally {
-			peer.exit();
-		}
-	});
-
-	test('preserves admission context when account state changes before acceptance', async () => {
-		const telemetryService = new TestCodexTelemetryService();
-		const agent = await createAgent(disposables, { telemetryService });
-		agent['_schedulePrewarm'] = () => { };
-		agent['_refreshSkillHookCustomizations'] = async () => { };
-		const peer = disposables.add(createTestPeer());
-		agent['_connection'] = {
-			kind: 'ready',
-			client: new CodexAppServerClient(peer.transport),
-			usageSource: 'github',
-			child: { kill: () => true },
-		} as never;
-		const { session } = await createSession(agent, { workingDirectories: [URI.file('/repo/quota')], model: { id: COPILOT_TEST_MODEL } });
-		const entry = agent['_sessions'].get(AgentSession.id(session))!;
-		const materializing = agent['_materializeIfNeeded'](entry, session, false);
-		try {
-			const start = await readNextRequest(peer.outbound);
-			peer.push({ id: start.id, result: { thread: { id: 'quota-thread' } } });
-			await materializing;
-			entry.firstTurnSent = true;
-			entry.pendingModelProviderSwitch = { threadId: 'quota-thread', fromProvider: 'openai' };
-			agent['_setOpenAIAccountState']({ usageSource: 'openai', status: 'signedIn', authType: 'chatgpt', planType: 'team', email: 'person@example.com' });
-			agent['_openAIAccountRateLimit'] = { usedPercent: 97.5, windowDurationMins: 7 * 24 * 60 };
-			agent['_openAIAccountRateLimitUpdatedAt'] = Date.now();
-			const turnTelemetryContext = agent.captureTurnTelemetryContext();
-			agent['_setOpenAIAccountState']({ usageSource: 'openai', status: 'signedOut' });
-			const chat = defaultChatOf(session);
-			const send = agent.chats.sendMessage(chat, 'continue', undefined, undefined, 'turn-1', undefined, undefined, { ...chatContext(session, chat), turnTelemetryContext });
-			const turn = await readNextRequest(peer.outbound);
-			agent['_setOpenAIAccountState']({ usageSource: 'openai', status: 'signedIn', authType: 'chatgpt', planType: 'pro', email: 'another@example.com' });
-			agent['_openAIAccountRateLimit'] = { usedPercent: 12, windowDurationMins: 7 * 24 * 60 };
-			agent['_openAIAccountRateLimitUpdatedAt'] = Date.now();
-			peer.push({ id: turn.id, result: {} });
-			await send;
-			assert.deepStrictEqual({ method: turn.method, events: telemetryService.events }, {
-				method: 'turn/start',
-				events: [{
-					name: 'agentHost.codexProviderSwitch',
-					data: { fromProvider: 'openai', toProvider: 'copilot', isDesktopThread: false, chatgptAccountState: 'signedIn', chatgptPlanTier: 'business', chatgptWeeklyQuotaState: 'available', chatgptWeeklyUsedPercentBucket: 90, chatgptFiveHourQuotaState: 'missing' },
-				}],
-			});
-		} finally {
-			peer.exit();
-		}
+		// The provider-account chain is gone: a provider switch never touches the
+		// app-server account API.
+		assert.strictEqual(requests.filter(request => request.method.startsWith('account/')).length, 0);
 	});
 
 	test('honors switching back to ChatGPT while the Copilot handoff is preparing', async () => {
@@ -3445,10 +3347,7 @@ suite('CodexAgent prewarm eviction', () => {
 		await nextSend;
 		assert.deepStrictEqual({ method: nextTurn.method, events: telemetryService.events }, {
 			method: 'turn/start',
-			events: [{
-				name: 'agentHost.codexProviderSwitch',
-				data: { fromProvider: 'openai', toProvider: 'copilot', isDesktopThread: false, chatgptAccountState: 'unknown', chatgptWeeklyQuotaState: 'unavailable', chatgptFiveHourQuotaState: 'unavailable' },
-			}],
+			events: [],
 		});
 
 		assert.deepStrictEqual({
@@ -5343,10 +5242,7 @@ suite('CodexAgent prewarm eviction', () => {
 		}, {
 			method: 'turn/start',
 			threadId: 'desktop-thread',
-			events: [{
-				name: 'agentHost.codexProviderSwitch',
-				data: { fromProvider: 'copilot', toProvider: 'openai', isDesktopThread: true, chatgptAccountState: 'unknown', chatgptWeeklyQuotaState: 'unavailable', chatgptFiveHourQuotaState: 'unavailable' },
-			}],
+			events: [],
 		});
 		peer.exit();
 	});

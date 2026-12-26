@@ -147,16 +147,6 @@ export interface IAgentHostSessionSubscribeTelemetryContext extends IAgentHostCl
 	readonly isReconnect: boolean;
 }
 
-/** Bounded account context at Codex turn admission, independent of the turn's model provider. */
-export interface ICodexAccountTelemetryContext {
-	readonly chatgptAccountState: 'signedIn' | 'signedOut' | 'unknown';
-	readonly chatgptPlanTier?: 'free' | 'go' | 'plus' | 'pro' | 'business' | 'enterprise' | 'edu' | 'unknown';
-	readonly chatgptWeeklyQuotaState: 'available' | 'unavailable' | 'missing' | 'nonWeekly' | 'stale' | 'expired' | 'invalid';
-	readonly chatgptWeeklyUsedPercentBucket?: number;
-	readonly chatgptFiveHourQuotaState: 'available' | 'unavailable' | 'missing' | 'stale' | 'expired' | 'invalid';
-	readonly chatgptFiveHourUsedPercentBucket?: number;
-}
-
 export type CodexModelProvider = 'openai' | 'copilot' | 'other' | 'unknown';
 
 export interface IAgentTurnTelemetryCorrelation {
@@ -165,9 +155,8 @@ export interface IAgentTurnTelemetryCorrelation {
 	readonly turnId: string;
 }
 
-/** Provider-owned, immutable context captured without I/O when a turn starts. */
+/** Provider-owned, immutable context about how a turn's session was pre-warmed. */
 export interface IAgentProviderTurnTelemetryContext {
-	readonly codex?: ICodexAccountTelemetryContext;
 	/**
 	 * Whether this turn used a pre-warmed provider session instead of
 	 * launching one. Captured as unknown at turn start and set by the provider

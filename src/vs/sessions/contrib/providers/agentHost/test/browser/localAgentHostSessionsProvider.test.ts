@@ -38,7 +38,6 @@ import { AgentHostCodexAgentEnabledSettingId, AgentHostPrewarmSessionsSettingId,
 import { getAgentHostExtensionInitializeResultMeta } from '../../../../../../platform/agentHost/common/agentHostExtensionProtocol.js';
 import { AgentHostAutonomousAutomationsCapabilityMetaKey, agentHostAutomationSessionOrigin } from '../../../../../../platform/agentHost/common/meta/agentHostAutomationsMeta.js';
 import { AgentHostCreateChatWorkspaceCapabilityMetaKey } from '../../../../../../platform/agentHost/common/meta/agentHostCreateChatWorkspaceMeta.js';
-import { CODEX_ACCOUNT_META_KEY } from '../../../../../../platform/agentHost/common/codexAccount.js';
 import type { IAgentSubscription } from '../../../../../../platform/agentHost/common/state/agentSubscription.js';
 import type { InitializeResult } from '../../../../../../platform/agentHost/common/state/protocol/common/commands.js';
 import { BackgroundWorkKind, type BackgroundShellWork, type BackgroundSubagentWork, type BackgroundWork } from '../../../../../../platform/agentHost/common/state/protocol/channels-chat/state.js';
@@ -1318,15 +1317,14 @@ suite('LocalAgentHostSessionsProvider', () => {
 		const configurationService = new TestConfigurationService();
 		configurationService.setUserConfiguration(AgentHostCodexAgentEnabledSettingId, true);
 		const codexAgent = { provider: CODEX_AGENT_PROVIDER_ID, displayName: 'Codex', description: '', models: [] } as AgentInfo;
-		const setup = { download: 'ready' as const, signInProviderName: 'ChatGPT' };
-		const rootState = (accountStatus: 'unknown' | 'signedIn' | 'signedOut', hasSetup = true): RootState => ({
+		const setup = { download: 'ready' as const };
+		const rootState = (hasSetup = true): RootState => ({
 			agents: [codexAgent],
 			_meta: {
 				...(hasSetup ? { [agentSdkSetupStatusKey(CODEX_AGENT_PROVIDER_ID)]: setup } : {}),
-				[CODEX_ACCOUNT_META_KEY]: { status: accountStatus },
 			},
 		});
-		agentHost.setRootState(rootState('unknown'));
+		agentHost.setRootState(rootState());
 		const provider = createProvider(disposables, agentHost, undefined, { configurationService });
 		let changes = 0;
 		disposables.add(provider.onDidChangeSessionTypes(() => changes++));
@@ -1335,25 +1333,19 @@ suite('LocalAgentHostSessionsProvider', () => {
 		const windowGate = () => resolveSignedOutWindowGate(provider.sessionTypes.map(type => type.authRequirement), initialization()?.canInitializeWithoutGitHub);
 		const states = [initialization()];
 		const windowGates = [windowGate()];
-		agentHost.setRootState(rootState('signedIn'));
-		states.push(initialization());
-		windowGates.push(windowGate());
-		agentHost.setRootState(rootState('signedOut'));
-		states.push(initialization());
-		windowGates.push(windowGate());
-		agentHost.setRootState(rootState('signedOut', false));
+		agentHost.setRootState(rootState(false));
 		states.push(initialization());
 		windowGates.push(windowGate());
 
+		// The generic shape is kept, pinned to `false`: nothing an agent reports
+		// about its own account can initialize a session without GitHub anymore.
 		assert.deepStrictEqual({ states, windowGates, changes, configRequests: agentHost.resolveSessionConfigRequests }, {
 			states: [
-				{ canInitializeWithoutGitHub: true },
-				{ canInitializeWithoutGitHub: true },
 				{ canInitializeWithoutGitHub: false },
 				undefined,
 			],
-			windowGates: [SignedOutWindowGate.Proceed, SignedOutWindowGate.Proceed, SignedOutWindowGate.ForceGitHubSignIn, SignedOutWindowGate.ForceGitHubSignIn],
-			changes: 2,
+			windowGates: [SignedOutWindowGate.ForceGitHubSignIn, SignedOutWindowGate.ForceGitHubSignIn],
+			changes: 1,
 			configRequests: [],
 		});
 	});

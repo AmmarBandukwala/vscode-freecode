@@ -41,9 +41,6 @@ import { createTestGitHubEndpointService } from '../testGitHubEndpointService.js
 import { IAgentHostOTelService } from '../../../common/otel/agentHostOTelService.js';
 import { createNoopCustomizationEnablementService } from '../testCustomizationEnablementService.js';
 import { createTestAgentHostProxyResolver } from '../agentServiceTestUtils.js';
-import { readCodexAccountInfo } from '../../../common/codexAccount.js';
-import type { GetAccountResponse } from '../../../node/codex/protocol/generated/v2/GetAccountResponse.js';
-import type { GetAccountRateLimitsResponse } from '../../../node/codex/protocol/generated/v2/GetAccountRateLimitsResponse.js';
 import { createNullSessionDataService } from '../../common/sessionTestHelpers.js';
 import { IModelCatalogService, type IModelCatalogEntry } from '../../../node/localModels/modelCatalog.js';
 
@@ -91,54 +88,19 @@ function createAgent(disposables: Pick<DisposableStore, 'add'>, sdkDownloader = 
 	return createAgentContext(disposables, sdkDownloader, catalog).agent;
 }
 
-const modelListResponse = {
-	data: [{
-		id: 'gpt-5.6-sol',
-		model: 'gpt-5.6-sol',
-		upgrade: null,
-		upgradeInfo: null,
-		availabilityNux: null,
-		displayName: 'GPT-5.6-Sol',
-		description: 'Latest frontier agentic coding model.',
-		hidden: false,
-		supportedReasoningEfforts: [
-			{ reasoningEffort: 'low', description: 'Fast responses with lighter reasoning' },
-			{ reasoningEffort: 'medium', description: 'Balances speed and reasoning depth for everyday tasks' },
-			{ reasoningEffort: 'high', description: 'Greater reasoning depth for complex problems' },
-			{ reasoningEffort: 'xhigh', description: 'Extra high reasoning depth for complex problems' },
-			{ reasoningEffort: 'max', description: 'Maximum reasoning depth for the hardest problems' },
-			{ reasoningEffort: 'ultra', description: 'Maximum reasoning with automatic task delegation' },
-		],
-		defaultReasoningEffort: 'low',
-		inputModalities: ['text', 'image'],
-		supportsPersonality: true,
-		additionalSpeedTiers: [],
-		serviceTiers: [],
-		defaultServiceTier: null,
-		isDefault: true,
-	}],
-	nextCursor: null,
-};
-
 /**
  * @param requests records every method the agent asks for, so a test can assert
  * on enumeration specifically — `config/read` shares this connection once the
  * SDK is local, so a raw "did we connect" count conflates callers.
  */
-function createChatGPTConnection(account: unknown = { type: 'chatgpt', email: 'person@example.com', planType: 'plus' }, requests: string[] = []) {
+function createAppServerConnection(requests: string[] = []) {
 	return {
 		kind: 'ready',
 		client: {
 			request: async (method: string) => {
 				requests.push(method);
-				if (method === 'account/read') {
-					return { account, requiresOpenaiAuth: true };
-				}
 				if (method === 'config/read') {
 					return { config: { model_provider: 'openai' } };
-				}
-				if (method === 'model/list') {
-					return modelListResponse;
 				}
 				if (method === 'thread/list') {
 					return { data: [], nextCursor: null };
@@ -155,21 +117,19 @@ suite('CodexAgent model refresh', () => {
 
 	const disposables = ensureNoDisposablesAreLeakedInTestSuite();
 
-	test('keeps the persistent app-server stopped until a Codex session is selected', async () => {
-		const ctx = createAgentContext(disposables);
-		const agent = ctx.agent;
+	test('keeps the persistent app-server stopped for ambient paths and catalog refreshes', async () => {
+		const agent = createAgent(disposables);
 		const requests: string[] = [];
-		const connection = createChatGPTConnection(undefined, requests);
+		const connection = createAppServerConnection(requests);
 		let connectionRequested = false;
 		let rawConnectionRequests = 0;
 		agent['_startRawConnection'] = async () => {
 			rawConnectionRequests++;
-			throw new Error('ambient startup must not probe the ChatGPT account');
+			throw new Error('ambient startup must not start an app-server');
 		};
 		agent['_ensureConnection'] = async () => {
 			connectionRequested = true;
 			agent['_connection'] = connection as never;
-			void agent['_refreshAccount'](connection.client as never);
 			return connection as never;
 		};
 		await new Promise<void>(resolve => setImmediate(resolve));
@@ -189,43 +149,36 @@ suite('CodexAgent model refresh', () => {
 			metadata,
 			migrated,
 			models: agent.models.get(),
-			account: readCodexAccountInfo(ctx.stateManager.rootState),
 		}, {
 			connectionRequested: false,
 			rawConnectionRequests: 0,
 			metadata: undefined,
 			migrated: AgentChatMigrationDeferred,
 			models: [],
-			account: { status: 'unknown', email: undefined, planType: undefined, profileImage: undefined, requiresOpenaiAuth: undefined, observedAt: undefined, rateLimit: undefined, rateLimits: undefined, authUrl: undefined, authUrlNonce: undefined },
 		});
 
 		// Even an ambient catalog refresh must not cross the session boundary.
 		await agent.refreshModels();
 		assert.strictEqual(connectionRequested, false);
 
-		// Session creation/restoration crosses the activation boundary; its catalog
-		// refresh may now retain the app-server connection.
+		// Activation does not cross it either: the picker is served from the
+		// unified catalog, with no `model/list` enumeration. The provider-config
+		// read is stubbed because it has its own suite and would otherwise start
+		// the app-server for a reason unrelated to model refresh.
+		agent['_refreshProviderConfiguration'] = async () => { };
 		agent['_activate']();
 		await agent.refreshModels();
 
 		assert.deepStrictEqual({
 			connectionRequested,
-			// One enumeration, not one per caller that happened to want the connection.
+			rawConnectionRequests,
 			enumerations: requests.filter(method => method === 'model/list').length,
-			discoveries: requests.filter(method => method === 'thread/list').length,
-			models: agent.models.get().map(model => ({ provider: model.provider, id: model.id, name: model.name, meta: model._meta })),
-			account: readCodexAccountInfo(ctx.stateManager.rootState).status,
+			models: agent.models.get(),
 		}, {
-			connectionRequested: true,
-			enumerations: 1,
-			discoveries: 0,
-			models: [{
-				provider: 'codex',
-				id: toCodexModelSelectionId('openai', 'gpt-5.6-sol'),
-				name: 'GPT-5.6-Sol',
-				meta: { modelSourceId: 'chatgptSubscription', modelGroupId: 'chatgpt' },
-			}],
-			account: 'signedIn',
+			connectionRequested: false,
+			rawConnectionRequests: 0,
+			enumerations: 0,
+			models: [],
 		});
 	});
 
@@ -235,7 +188,7 @@ suite('CodexAgent model refresh', () => {
 		const agent = createAgent(disposables);
 		agent['_refreshProviderConfiguration'] = async () => { };
 		let codexRefreshes = 0;
-		agent['_refreshCodexModels'] = async () => {
+		agent['_refreshModels'] = async () => {
 			codexRefreshes++;
 			if (codexRefreshes === 1) {
 				await firstRefreshStarted.complete();
@@ -299,6 +252,14 @@ suite('CodexAgent model refresh', () => {
 
 	test('restores an unavailable model using its provider default instead of the global default', async () => {
 		const catalog: IModelCatalogEntry[] = [{
+			selectionId: toCodexModelSelectionId('openai', 'cloud-model'),
+			label: 'Cloud Model',
+			source: 'byok',
+			maxContextWindow: undefined,
+			maxPromptTokens: undefined,
+			maxOutputTokens: undefined,
+			supportsVision: false,
+		}, {
 			selectionId: toCodexModelSelectionId('vscode-proxy', 'my-model'),
 			label: 'My Model',
 			source: 'byok',
@@ -308,14 +269,6 @@ suite('CodexAgent model refresh', () => {
 			supportsVision: false,
 		}];
 		const agent = createAgent(disposables, undefined, catalog);
-		const connection = createChatGPTConnection();
-		agent['_githubToken'] = 'token';
-		agent['_refreshProviderConfiguration'] = async () => { };
-		agent['_ensureConnection'] = async () => {
-			agent['_connection'] = connection as never;
-			return connection as never;
-		};
-		agent['_activate']();
 		const session = { model: { id: toCodexModelSelectionId('vscode-proxy', 'other-client-model'), config: { thinkingLevel: 'high' } } };
 
 		const resolved = await agent['_resolveModel'](session as never);
@@ -323,49 +276,7 @@ suite('CodexAgent model refresh', () => {
 		assert.deepStrictEqual({ resolved, sessionModel: session.model, globalDefault: agent.models.get()[0].id }, {
 			resolved: { id: toCodexModelSelectionId('vscode-proxy', 'my-model') },
 			sessionModel: { id: toCodexModelSelectionId('vscode-proxy', 'my-model') },
-			globalDefault: toCodexModelSelectionId('openai', 'gpt-5.6-sol'),
-		});
-	});
-
-	test('restored model waits for native discovery even when catalog models are already loaded', async () => {
-		const catalog: IModelCatalogEntry[] = [{
-			selectionId: toCodexModelSelectionId('vscode-proxy', 'my-model'),
-			label: 'My Model',
-			source: 'byok',
-			maxContextWindow: undefined,
-			maxPromptTokens: undefined,
-			maxOutputTokens: undefined,
-			supportsVision: false,
-		}];
-		const agent = createAgent(disposables, undefined, catalog);
-		agent['_githubToken'] = 'token';
-		agent['_isSdkResolvableWithoutDownload'] = async () => false;
-		await agent.refreshModels();
-		const selectedModel = { id: toCodexModelSelectionId('openai', 'native-model'), config: { thinkingLevel: 'high' } };
-		const refreshStarted = new DeferredPromise<void>();
-		const releaseRefresh = new DeferredPromise<void>();
-		agent['_refreshProviderConfiguration'] = async () => { };
-		agent['_refreshCodexModels'] = async () => {
-			await refreshStarted.complete();
-			await releaseRefresh.p;
-			agent['_codexModels'] = [{ ...agent.models.get()[0], id: selectedModel.id }];
-		};
-		agent['_activate']();
-		await refreshStarted.p;
-		const session = { model: selectedModel };
-		let resolved = false;
-		const resolution = agent['_resolveModel'](session as never).then(model => {
-			resolved = true;
-			return model;
-		});
-		await new Promise<void>(resolve => setImmediate(resolve));
-		const resolvedBeforeDiscovery = resolved;
-		await releaseRefresh.complete();
-
-		assert.deepStrictEqual({ resolvedBeforeDiscovery, model: await resolution, sessionModel: session.model }, {
-			resolvedBeforeDiscovery: false,
-			model: selectedModel,
-			sessionModel: selectedModel,
+			globalDefault: toCodexModelSelectionId('openai', 'cloud-model'),
 		});
 	});
 
@@ -393,7 +304,7 @@ suite('CodexAgent model refresh', () => {
 	test('starts host-requested chat discovery when Codex activates', async () => {
 		const agent = createAgent(disposables);
 		const requests: string[] = [];
-		const connection = createChatGPTConnection(undefined, requests);
+		const connection = createAppServerConnection(requests);
 		agent['_ensureConnection'] = async () => {
 			agent['_connection'] = connection as never;
 			return connection as never;
@@ -420,7 +331,7 @@ suite('CodexAgent model refresh', () => {
 		agent['_githubToken'] = 'token';
 		agent['_refreshProviderConfiguration'] = async () => { };
 		let codexRefreshes = 0;
-		agent['_refreshCodexModels'] = async () => {
+		agent['_refreshModels'] = async () => {
 			codexRefreshes++;
 			if (codexRefreshes === 1) {
 				await ambientRefreshStarted.complete();
@@ -473,177 +384,6 @@ suite('CodexAgent model refresh', () => {
 		});
 	});
 
-	test('standalone ChatGPT sign-in uses a temporary connection until login completes', async () => {
-		const ctx = createAgentContext(disposables);
-		const requests: string[] = [];
-		const disposed: string[] = [];
-		let signedIn = false;
-		let loginCompleted: ((params: { loginId: string | null; success: boolean; error: string | null }) => void) | undefined;
-		ctx.agent['_startRawConnection'] = async () => ({
-			client: {
-				onExit: Event.None,
-				request: async (method: string) => {
-					requests.push(method);
-					if (method === 'account/read') {
-						return { account: signedIn ? { type: 'chatgpt', email: 'person@example.com', planType: 'plus' } : null, requiresOpenaiAuth: true };
-					}
-					if (method === 'account/login/start') {
-						queueMicrotask(() => {
-							loginCompleted?.({ loginId: 'older-login', success: true, error: null });
-						});
-						setImmediate(() => {
-							signedIn = true;
-							loginCompleted?.({ loginId: 'login-1', success: true, error: null });
-						});
-						return { type: 'chatgpt', loginId: 'login-1', authUrl: 'https://example.com/login' };
-					}
-					if (method === 'account/rateLimits/read') {
-						return { rateLimits: { primary: null, secondary: null }, rateLimitsByLimitId: null, rateLimitResetCredits: null };
-					}
-					if (method === 'getAuthStatus') {
-						return { authMethod: 'chatgpt', authToken: null, requiresOpenaiAuth: true };
-					}
-					throw new Error(`Unexpected request: ${method}`);
-				},
-				onNotification: (_method: string, handler: typeof loginCompleted) => {
-					loginCompleted = handler;
-					return { dispose() { } };
-				},
-				dispose: () => { disposed.push('client'); },
-			},
-			proxyHandle: { dispose: () => { disposed.push('proxy'); } },
-			child: { kill: () => { disposed.push('child'); return true; } },
-		}) as never;
-
-		await ctx.agent['_signInToChatGPT']('request-1');
-
-		assert.deepStrictEqual({
-			requests,
-			disposed,
-			account: readCodexAccountInfo(ctx.stateManager.rootState),
-			connection: ctx.agent['_connection'].kind,
-		}, {
-			requests: ['account/read', 'account/login/start', 'account/read', 'account/rateLimits/read', 'getAuthStatus'],
-			disposed: ['client', 'proxy', 'child'],
-			account: { status: 'signedIn', email: 'person@example.com', planType: 'plus', profileImage: undefined, requiresOpenaiAuth: true, observedAt: undefined, rateLimit: undefined, rateLimits: [], authUrl: undefined, authUrlNonce: undefined },
-			connection: 'idle',
-		});
-	});
-
-	test('persistent sign-in does not republish an auth URL after an early login completion', async () => {
-		const ctx = createAgentContext(disposables);
-		const requests: string[] = [];
-		const client = {
-			request: async (method: string) => {
-				requests.push(method);
-				if (method === 'account/read') {
-					return { account: null, requiresOpenaiAuth: true };
-				}
-				if (method === 'account/login/start') {
-					// Model the persistent connection's global completion handler
-					// winning the race against this request's response.
-					ctx.agent['_setOpenAIAccountState']({
-						usageSource: 'openai',
-						status: 'signedIn',
-						authType: 'chatgpt',
-						email: 'person@example.com',
-						planType: 'plus',
-						requiresOpenaiAuth: true,
-					});
-					return { type: 'chatgpt', loginId: 'login-early', authUrl: 'https://example.com/obsolete-login' };
-				}
-				throw new Error(`Unexpected request: ${method}`);
-			},
-		};
-		ctx.agent['_connection'] = {
-			kind: 'ready',
-			client,
-			proxyHandle: { dispose() { } },
-			child: { kill: () => true },
-		} as never;
-
-		await ctx.agent['_signInToChatGPT']('request-early');
-
-		assert.deepStrictEqual({
-			requests,
-			account: readCodexAccountInfo(ctx.stateManager.rootState),
-		}, {
-			requests: ['account/read', 'account/login/start'],
-			account: {
-				status: 'signedIn',
-				email: 'person@example.com',
-				planType: 'plus',
-				profileImage: undefined,
-				requiresOpenaiAuth: true,
-				observedAt: undefined,
-				rateLimit: undefined,
-				rateLimits: undefined,
-				authUrl: undefined,
-				authUrlNonce: undefined,
-			},
-		});
-	});
-
-	test('shutdown cancels a one-off account connection that is still starting', async () => {
-		const agent = createAgent(disposables);
-		const started = new DeferredPromise<void>();
-		const release = new DeferredPromise<void>();
-		const cancelled = new DeferredPromise<void>();
-		const disposed: string[] = [];
-		const ready = {
-			client: { dispose: () => disposed.push('client') },
-			proxyHandle: { dispose: () => disposed.push('proxy') },
-			child: { kill: () => { disposed.push('child'); return true; } },
-		};
-		agent['_startRawConnection'] = (async (_timeout?: number, token?: CancellationToken) => {
-			const cancellationListener = token?.onCancellationRequested(() => {
-				ready.client.dispose();
-				ready.proxyHandle.dispose();
-				ready.child.kill();
-				void cancelled.complete();
-			});
-			await started.complete();
-			await (token ? Promise.race([release.p, cancelled.p]) : release.p);
-			cancellationListener?.dispose();
-			if (token?.isCancellationRequested) {
-				throw new Error('start cancelled');
-			}
-			return ready;
-		}) as never;
-
-		const operation = agent['_withOnDemandConnection'](async () => undefined);
-		const rejected = assert.rejects(operation);
-		await started.p;
-		await agent.shutdown();
-		const disposedAtShutdown = [...disposed];
-		await release.complete();
-		await rejected;
-
-		assert.deepStrictEqual(disposedAtShutdown, ['client', 'proxy', 'child']);
-	});
-
-	test('shutdown suppresses a local-SDK model refresh queued before shutdown', async () => {
-		const agent = createAgent(disposables);
-		agent['_activated'] = true;
-		const sdkCheckStarted = new DeferredPromise<void>();
-		const releaseSdkCheck = new DeferredPromise<void>();
-		let refreshes = 0;
-		agent['_isSdkResolvableWithoutDownload'] = async () => {
-			await sdkCheckStarted.complete(undefined);
-			await releaseSdkCheck.p;
-			return true;
-		};
-		agent.refreshModels = async () => { refreshes++; };
-
-		agent['_startModelRefreshWhenSdkIsLocal']();
-		await sdkCheckStarted.p;
-		await agent.shutdown();
-		await releaseSdkCheck.complete(undefined);
-		await new Promise<void>(resolve => setImmediate(resolve));
-
-		assert.strictEqual(refreshes, 0);
-	});
-
 	test('shutdown suppresses chat discovery whose SDK check was already in flight', async () => {
 		const agent = createAgent(disposables);
 		agent['_activated'] = true;
@@ -669,24 +409,6 @@ suite('CodexAgent model refresh', () => {
 		assert.strictEqual(catalogueReads, 0);
 	});
 
-	test('does not enumerate models before activation while signed out', async () => {
-		const agent = createAgent(disposables);
-		const requests: string[] = [];
-		agent['_ensureConnection'] = async () => createChatGPTConnection(undefined, requests) as never;
-
-		await new Promise<void>(resolve => setTimeout(resolve, 0));
-
-		// Reading `config.toml` may still open a connection — that is unrelated to
-		// enumeration. What must not happen is asking about the account or catalog.
-		assert.deepStrictEqual({
-			enumerationRequests: requests.filter(method => method === 'account/read' || method === 'model/list'),
-			models: agent.models.get(),
-		}, {
-			enumerationRequests: [],
-			models: [],
-		});
-	});
-
 	test('reports an empty catalog rather than downloading the SDK to enumerate', async () => {
 		const sdkDownloader = new RecordingAgentSdkDownloader(false);
 		const agent = createAgent(disposables, sdkDownloader);
@@ -694,7 +416,7 @@ suite('CodexAgent model refresh', () => {
 		agent['_isSdkResolvableWithoutDownload'] = async () => false;
 		agent['_ensureConnection'] = async () => {
 			ensureConnectionCalls++;
-			return createChatGPTConnection() as never;
+			return createAppServerConnection() as never;
 		};
 
 		await agent.refreshModels();
@@ -712,15 +434,14 @@ suite('CodexAgent model refresh', () => {
 		});
 	});
 
-	test('never requires Copilot regardless of the provider account', async () => {
+	test('never requires Copilot regardless of connection state', async () => {
 		const copilotRequired = (agent: CodexAgent) => agent.getProtectedResources()[0].required;
 		const withoutSdk = createAgent(disposables);
 		withoutSdk['_isSdkResolvableWithoutDownload'] = async () => false;
-		const withoutAccount = createAgent(disposables);
-		withoutAccount['_connection'] = createChatGPTConnection(null) as never;
-		const withAccount = createAgent(disposables);
-		withAccount['_connection'] = createChatGPTConnection() as never;
-		await Promise.all([withoutAccount.refreshModels(), withAccount.refreshModels()]);
+		const withoutConnection = createAgent(disposables);
+		const withConnection = createAgent(disposables);
+		withConnection['_connection'] = createAppServerConnection() as never;
+		await Promise.all([withoutConnection.refreshModels(), withConnection.refreshModels()]);
 
 		// `required: false` is unconditional: a `true` here from any of these
 		// combinations puts the whole Agents window behind a GitHub sign-in wall,
@@ -728,91 +449,13 @@ suite('CodexAgent model refresh', () => {
 		// session type requires GitHub.
 		assert.deepStrictEqual({
 			noLocalSdk: copilotRequired(withoutSdk),
-			noAccount: copilotRequired(withoutAccount),
-			chatGPTAccount: copilotRequired(withAccount),
+			noConnection: copilotRequired(withoutConnection),
+			connected: copilotRequired(withConnection),
 		}, {
 			noLocalSdk: false,
-			noAccount: false,
-			chatGPTAccount: false,
+			noConnection: false,
+			connected: false,
 		});
-	});
-
-	test('waits for an app-server already starting when refreshing models', async () => {
-		const agent = createAgent(disposables);
-		const connection = createChatGPTConnection();
-		let resolveConnection!: () => void;
-		const starting = new Promise<typeof connection>(resolve => { resolveConnection = () => resolve(connection); }).then(ready => {
-			agent['_connection'] = ready as never;
-			return ready;
-		});
-		agent['_connection'] = { kind: 'starting', promise: starting } as never;
-
-		const refresh = agent.refreshModels();
-		assert.deepStrictEqual(agent.models.get(), []);
-
-		resolveConnection();
-		await refresh;
-
-		assert.deepStrictEqual(agent.models.get().map(model => model.id), [toCodexModelSelectionId('openai', 'gpt-5.6-sol')]);
-	});
-
-	test('publishes no ChatGPT models when the app server reports no account', async () => {
-		const agent = createAgent(disposables);
-		agent['_connection'] = createChatGPTConnection(null) as never;
-
-		await agent.refreshModels();
-
-		assert.deepStrictEqual({
-			providers: agent.models.get().map(model => model.provider),
-			copilotRequired: agent.getProtectedResources()[0].required,
-		}, {
-			providers: [],
-			copilotRequired: false,
-		});
-	});
-
-	test('does not publish a model when authoritative discovery fails', async () => {
-		const agent = createAgent(disposables);
-		agent['_connection'] = {
-			kind: 'ready',
-			client: {
-				request: async (method: string) => {
-					if (method === 'account/read') {
-						return { account: { type: 'chatgpt', email: null, planType: 'plus' }, requiresOpenaiAuth: true };
-					}
-					throw new Error('model discovery failed');
-				},
-			},
-			proxyHandle: { dispose() { } },
-			child: { kill: () => true },
-		} as never;
-
-		await agent.refreshModels();
-		assert.deepStrictEqual(agent.models.get(), []);
-	});
-
-	test('keeps the last known-good models when a periodic refresh fails', async () => {
-		let shouldFail = false;
-		const agent = createAgent(disposables);
-		const base = createChatGPTConnection();
-		agent['_connection'] = {
-			...base,
-			client: {
-				request: async (method: string) => {
-					if (shouldFail && method !== 'account/read') {
-						throw new Error('transient failure');
-					}
-					return base.client.request(method);
-				},
-			},
-		} as never;
-		agent['_activate']();
-
-		await agent.refreshModels();
-		shouldFail = true;
-		await agent.refreshModels();
-
-		assert.deepStrictEqual(agent.models.get().map(model => model.id), [toCodexModelSelectionId('openai', 'gpt-5.6-sol')]);
 	});
 
 	test('applies authentication received while the connection is starting to the proxy', async () => {
@@ -956,45 +599,6 @@ suite('CodexAgent model refresh', () => {
 		assert.deepStrictEqual(disposed, ['client', 'proxy', 'child']);
 	});
 
-	test('drops a model catalog returned by a replaced app-server', async () => {
-		const agent = createAgent(disposables);
-		agent['_activated'] = true;
-		const modelListStarted = new DeferredPromise<void>();
-		const releaseModelList = new DeferredPromise<void>();
-		const staleConnection = {
-			kind: 'ready',
-			client: {
-				request: async (method: string) => {
-					if (method === 'account/read') {
-						return { account: { type: 'chatgpt', email: 'old@example.com', planType: 'plus' }, requiresOpenaiAuth: true };
-					}
-					if (method === 'config/read') {
-						return { config: { model_provider: 'openai' } };
-					}
-					if (method === 'model/list') {
-						await modelListStarted.complete();
-						await releaseModelList.p;
-						return modelListResponse;
-					}
-					throw new Error(`Unexpected request: ${method}`);
-				},
-			},
-			proxyHandle: { dispose() { } },
-			child: { kill: () => true },
-		};
-		agent['_connection'] = staleConnection as never;
-
-		const refreshing = agent['_refreshCodexModels']();
-		await modelListStarted.p;
-		const currentModels = [{ provider: 'chatgpt', id: toCodexModelSelectionId('openai', 'current-model'), name: 'Current Model', supportsVision: false }];
-		agent['_codexModels'] = currentModels;
-		agent['_connection'] = createChatGPTConnection() as never;
-		await releaseModelList.complete();
-		await refreshing;
-
-		assert.strictEqual(agent['_codexModels'], currentModels);
-	});
-
 	test('drops provider configuration returned by a replaced app-server', async () => {
 		const ctx = createAgentContext(disposables);
 		ctx.agent['_activated'] = true;
@@ -1019,7 +623,7 @@ suite('CodexAgent model refresh', () => {
 
 		const refreshing = ctx.agent['_refreshProviderConfiguration']();
 		await configReadStarted.p;
-		ctx.agent['_connection'] = createChatGPTConnection() as never;
+		ctx.agent['_connection'] = createAppServerConnection() as never;
 		await releaseConfigRead.complete();
 		await refreshing;
 
@@ -1029,60 +633,6 @@ suite('CodexAgent model refresh', () => {
 		}, {
 			ready: false,
 			values: {},
-		});
-	});
-
-	test('serializes account reads so later refreshes publish last', async () => {
-		const agent = createAgent(disposables);
-		const firstStarted = new DeferredPromise<void>();
-		const secondStarted = new DeferredPromise<void>();
-		const requestStarted = [firstStarted, secondStarted];
-		const firstResponse = new DeferredPromise<GetAccountResponse>();
-		const secondResponse = new DeferredPromise<GetAccountResponse>();
-		const responses = [
-			firstResponse,
-			secondResponse,
-		];
-		let requestIndex = 0;
-		const client = {
-			request: async (method: string) => {
-				assert.strictEqual(method, 'account/read');
-				const index = requestIndex++;
-				await requestStarted[index].complete();
-				return responses[index].p;
-			},
-		} as never;
-		agent['_connection'] = {
-			kind: 'ready',
-			client,
-			proxyHandle: { dispose() { } },
-			child: { kill: () => true },
-		} as never;
-
-		const first = agent['_refreshAccount'](client, false);
-		const second = agent['_refreshAccount'](client, false);
-		await firstStarted.p;
-		assert.strictEqual(requestIndex, 1);
-		await firstResponse.complete({ account: null, userId: null, requiresOpenaiAuth: true, workspaceRouting: null });
-		await first;
-
-		await secondStarted.p;
-		assert.strictEqual(requestIndex, 2);
-		await secondResponse.complete({
-			account: { type: 'chatgpt', email: 'new@example.com', planType: 'pro', workspaceName: null },
-			userId: null,
-			requiresOpenaiAuth: true,
-			workspaceRouting: null,
-		});
-		await second;
-
-		assert.deepStrictEqual(agent['_openAIAccountState'], {
-			usageSource: 'openai',
-			status: 'signedIn',
-			authType: 'chatgpt',
-			email: 'new@example.com',
-			planType: 'pro',
-			requiresOpenaiAuth: true,
 		});
 	});
 
@@ -1107,360 +657,27 @@ suite('CodexAgent model refresh', () => {
 
 		const listing = agent['_listCodexChats']('discovery');
 		await listStarted.p;
-		agent['_connection'] = createChatGPTConnection() as never;
+		agent['_connection'] = createAppServerConnection() as never;
 		await releaseList.complete();
 
 		assert.strictEqual(await listing, undefined);
-	});
-
-	test('keeps the newest rate-limit response when reads complete out of order', async () => {
-		const agent = createAgent(disposables);
-		let resolveFirst!: (value: GetAccountRateLimitsResponse) => void;
-		let resolveSecond!: (value: GetAccountRateLimitsResponse) => void;
-		const responses = [
-			new Promise<GetAccountRateLimitsResponse>(resolve => resolveFirst = resolve),
-			new Promise<GetAccountRateLimitsResponse>(resolve => resolveSecond = resolve),
-		];
-		let requestIndex = 0;
-		const client = {
-			request: async (method: string) => {
-				assert.strictEqual(method, 'account/rateLimits/read');
-				return responses[requestIndex++];
-			},
-		} as never;
-		agent['_connection'] = {
-			kind: 'ready',
-			client,
-			proxyHandle: { dispose() { } },
-			child: { kill: () => true },
-		} as never;
-		agent['_openAIAccountState'] = { usageSource: 'openai', status: 'signedIn', authType: 'chatgpt', email: 'person@example.com', planType: 'plus', requiresOpenaiAuth: true };
-
-		const first = agent['_refreshAccountRateLimits'](client, 'person@example.com');
-		const second = agent['_refreshAccountRateLimits'](client, 'person@example.com');
-		resolveSecond({
-			rateLimits: { limitId: null, limitName: null, normalModelSlug: null, primary: { usedPercent: 20, windowDurationMins: 300, resetsAt: 200 }, secondary: { usedPercent: 42, windowDurationMins: 10080, resetsAt: 300 }, credits: null, individualLimit: null, spendControlReached: null, planType: null, rateLimitReachedType: null },
-			ordinaryUsageAllowed: null,
-			rateLimitsByLimitId: null,
-			rateLimitResetCredits: null,
-			accountId: null,
-			rateLimitUpsell: null,
-		});
-		await second;
-		const latestObservedAt = agent['_openAIAccountRateLimitUpdatedAt'];
-		resolveFirst({
-			rateLimits: { limitId: null, limitName: null, normalModelSlug: null, primary: { usedPercent: 90, windowDurationMins: 300, resetsAt: 100 }, secondary: { usedPercent: 42, windowDurationMins: 10080, resetsAt: 300 }, credits: null, individualLimit: null, spendControlReached: null, planType: null, rateLimitReachedType: null },
-			ordinaryUsageAllowed: null,
-			rateLimitsByLimitId: null,
-			rateLimitResetCredits: null,
-			accountId: null,
-			rateLimitUpsell: null,
-		});
-		await first;
-
-		assert.deepStrictEqual({
-			rateLimit: agent['_openAIAccountRateLimit'],
-			rateLimits: agent['_openAIAccountRateLimits'],
-			hasObservationTime: Number.isFinite(latestObservedAt),
-			observedAt: agent['_openAIAccountRateLimitUpdatedAt'],
-		}, {
-			rateLimit: { usedPercent: 42, windowDurationMins: 10080, resetsAt: 300 },
-			rateLimits: [
-				{ usedPercent: 42, windowDurationMins: 10080, resetsAt: 300 },
-				{ usedPercent: 20, windowDurationMins: 300, resetsAt: 200 },
-			],
-			hasObservationTime: true,
-			observedAt: latestObservedAt,
-		});
-	});
-
-	for (const state of [
-		{ usageSource: 'openai', status: 'signedOut' },
-		{ usageSource: 'openai', status: 'unavailable', authType: 'apiKey' },
-		{ usageSource: 'openai', status: 'signedIn', authType: 'chatgpt', email: 'another@example.com' },
-	] as const) {
-		test(`clears quota snapshots when the ChatGPT account becomes ${state.status}`, () => {
-			const agent = createAgent(disposables);
-			agent['_setOpenAIAccountState']({ usageSource: 'openai', status: 'signedIn', authType: 'chatgpt', email: 'person@example.com' });
-			agent['_openAIAccountRateLimit'] = { usedPercent: 90, windowDurationMins: 7 * 24 * 60 };
-			agent['_openAIAccountRateLimits'] = [agent['_openAIAccountRateLimit'], { usedPercent: 20, windowDurationMins: 300 }];
-			agent['_openAIAccountRateLimitUpdatedAt'] = Date.now();
-
-			agent['_setOpenAIAccountState'](state);
-
-			assert.deepStrictEqual({ rateLimit: agent['_openAIAccountRateLimit'], rateLimits: agent['_openAIAccountRateLimits'], observedAt: agent['_openAIAccountRateLimitUpdatedAt'] }, {
-				rateLimit: undefined,
-				rateLimits: undefined,
-				observedAt: undefined,
-			});
-		});
-	}
-
-	test('surfaces current ChatGPT subscription models in the ChatGPT group', async () => {
-		const agent = createAgent(disposables);
-		agent['_connection'] = {
-			kind: 'ready',
-			client: {
-				request: async (method: string) => {
-					if (method === 'account/read') {
-						return { account: { type: 'chatgpt', email: 'person@example.com', planType: 'plus' }, requiresOpenaiAuth: true };
-					}
-					if (method === 'config/read') {
-						return { config: { model_provider: 'openai' } };
-					}
-					if (method === 'model/list') {
-						return modelListResponse;
-					}
-					throw new Error(`Unexpected request: ${method}`);
-				},
-			},
-			proxyHandle: { dispose() { } },
-			child: { kill: () => true },
-		} as never;
-
-		await agent.refreshModels();
-
-		assert.deepStrictEqual(agent.models.get().map(model => ({
-			provider: model.provider,
-			id: model.id,
-			name: model.name,
-			thinkingLevel: model.configSchema?.properties.thinkingLevel && {
-				enum: model.configSchema.properties.thinkingLevel.enum,
-				default: model.configSchema.properties.thinkingLevel.default,
-			},
-			meta: model._meta,
-		})), [{
-			provider: 'codex',
-			id: toCodexModelSelectionId('openai', 'gpt-5.6-sol'),
-			name: 'GPT-5.6-Sol',
-			thinkingLevel: {
-				enum: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-				default: 'low',
-			},
-			meta: { modelSourceId: 'chatgptSubscription', modelGroupId: 'chatgpt' },
-		}]);
-	});
-
-	test('publishes context size options for ChatGPT subscription models without Copilot models', async () => {
-		const agent = createAgent(disposables);
-		agent['_connection'] = {
-			...createChatGPTConnection(),
-			readModelContextWindows: async () => new Map([['gpt-5.6-sol', { defaultSize: 272_000, maxSize: 872_000 }]]),
-		} as never;
-
-		await agent.refreshModels();
-
-		assert.deepStrictEqual(agent.models.get().map(model => ({
-			id: model.id,
-			maxContextWindow: model.maxContextWindow,
-			contextSize: model.configSchema?.properties.contextSize && {
-				enum: model.configSchema.properties.contextSize.enum,
-				default: model.configSchema.properties.contextSize.default,
-			},
-		})), [{
-			id: toCodexModelSelectionId('openai', 'gpt-5.6-sol'),
-			maxContextWindow: 872_000,
-			contextSize: {
-				enum: [272_000, 872_000],
-				default: 272_000,
-			},
-		}]);
-	});
-
-	test('omits the thinking level when a Codex model advertises no reasoning efforts', async () => {
-		const agent = createAgent(disposables);
-		agent['_connection'] = {
-			kind: 'ready',
-			client: {
-				request: async (method: string) => {
-					if (method === 'account/read') {
-						return { account: { type: 'chatgpt', email: 'person@example.com', planType: 'plus' }, requiresOpenaiAuth: true };
-					}
-					if (method === 'config/read') {
-						return { config: { model_provider: 'openai' } };
-					}
-					if (method === 'model/list') {
-						return {
-							...modelListResponse,
-							data: modelListResponse.data.map(model => ({ ...model, supportedReasoningEfforts: [] })),
-						};
-					}
-					throw new Error(`Unexpected request: ${method}`);
-				},
-			},
-			proxyHandle: { dispose() { } },
-			child: { kill: () => true },
-		} as never;
-
-		await agent.refreshModels();
-
-		assert.strictEqual(agent.models.get()[0].configSchema, undefined);
-	});
-
-	test('removes ChatGPT models when account/read reports signed out', async () => {
-		const agent = createAgent(disposables);
-		agent['_codexModels'] = [{ provider: 'chatgpt', id: toCodexModelSelectionId('openai', 'gpt-5.6-sol'), name: 'GPT-5.6-Sol', supportsVision: true }];
-		agent['_connection'] = {
-			kind: 'ready',
-			client: {
-				request: async (method: string) => {
-					assert.strictEqual(method, 'account/read');
-					return { account: null, requiresOpenaiAuth: true };
-				},
-			},
-			proxyHandle: { dispose() { } },
-			child: { kill: () => true },
-		} as never;
-
-		await agent['_refreshCodexModels']();
-
-		assert.deepStrictEqual(agent['_codexModels'], []);
-	});
-
-	test('keeps configured non-human providers out of the ChatGPT group', async () => {
-		const agent = createAgent(disposables);
-		agent['_connection'] = {
-			kind: 'ready',
-			client: {
-				request: async (method: string) => {
-					if (method === 'account/read') {
-						return { account: { type: 'apiKey' }, requiresOpenaiAuth: true };
-					}
-					if (method === 'config/read') {
-						return { config: { model_provider: 'custom-provider' } };
-					}
-					if (method === 'model/list') {
-						return modelListResponse;
-					}
-					throw new Error(`Unexpected request: ${method}`);
-				},
-			},
-			proxyHandle: { dispose() { } },
-			child: { kill: () => true },
-		} as never;
-
-		await agent['_refreshCodexModels']();
-
-		assert.deepStrictEqual(agent['_codexModels'].map(model => ({ provider: model.provider, id: model.id, meta: model._meta })), [{
-			provider: 'codex',
-			id: toCodexModelSelectionId('custom-provider', 'gpt-5.6-sol'),
-			meta: { modelGroupId: 'custom-provider' },
-		}]);
-	});
-
-	test('does not treat a custom provider named chatgpt as a ChatGPT subscription', async () => {
-		const agent = createAgent(disposables);
-		agent['_connection'] = {
-			kind: 'ready',
-			client: {
-				request: async (method: string) => {
-					if (method === 'account/read') {
-						return { account: { type: 'apiKey' }, requiresOpenaiAuth: false };
-					}
-					if (method === 'config/read') {
-						return { config: { model_provider: 'chatgpt' } };
-					}
-					if (method === 'model/list') {
-						return modelListResponse;
-					}
-					throw new Error(`Unexpected request: ${method}`);
-				},
-			},
-			proxyHandle: { dispose() { } },
-			child: { kill: () => true },
-		} as never;
-
-		await agent['_refreshCodexModels']();
-
-		assert.deepStrictEqual(agent['_codexModels'].map(model => ({ provider: model.provider, meta: model._meta })), [{
-			provider: 'codex',
-			meta: { modelGroupId: 'chatgpt' },
-		}]);
-	});
-
-	test('does not relabel a custom provider when ChatGPT authentication is available', async () => {
-		const agent = createAgent(disposables);
-		agent['_connection'] = {
-			kind: 'ready',
-			client: {
-				request: async (method: string) => {
-					if (method === 'account/read') {
-						return { account: { type: 'chatgpt', email: 'person@example.com', planType: 'plus' }, requiresOpenaiAuth: false };
-					}
-					if (method === 'config/read') {
-						return { config: { model_provider: 'custom-provider' } };
-					}
-					if (method === 'model/list') {
-						return modelListResponse;
-					}
-					throw new Error(`Unexpected request: ${method}`);
-				},
-			},
-			proxyHandle: { dispose() { } },
-			child: { kill: () => true },
-		} as never;
-
-		await agent['_refreshCodexModels']();
-
-		assert.deepStrictEqual(agent['_codexModels'].map(model => ({ provider: model.provider, meta: model._meta })), [{
-			provider: 'codex',
-			meta: { modelGroupId: 'custom-provider' },
-		}]);
-	});
-
-	test('signs out through app-server and refreshes account state', async () => {
-		const agent = createAgent(disposables);
-		const requests: string[] = [];
-		agent['_connection'] = {
-			kind: 'ready',
-			client: {
-				request: async (method: string) => {
-					requests.push(method);
-					if (method === 'account/logout') {
-						return {};
-					}
-					if (method === 'account/read') {
-						return { account: null, requiresOpenaiAuth: true };
-					}
-					throw new Error(`Unexpected request: ${method}`);
-				},
-			},
-			proxyHandle: { dispose() { } },
-			child: { kill: () => true },
-		} as never;
-		agent['_queueModelRefresh'] = async () => { };
-
-		await agent['_signOutOfChatGPT']();
-
-		assert.deepStrictEqual({
-			// Scoped to the sign-out gesture: with the SDK local, the startup
-			// `config.toml` read lands on this same connection.
-			requests: requests.filter(method => method.startsWith('account/')),
-			accountStatus: agent['_openAIAccountState'].status,
-		}, {
-			requests: ['account/logout', 'account/read'],
-			accountStatus: 'signedOut',
-		});
 	});
 
 	test('clears proxy credentials and models when authentication is removed', async () => {
 		const agent = createAgent(disposables);
 		const appliedTokens: string[] = [];
 		agent['_githubToken'] = 'stale-token';
-		agent['_codexModels'] = [{
+		agent['_models'].set([{
 			provider: 'codex',
 			id: toCodexModelSelectionId('openai', 'gpt-5.6-sol'),
 			name: 'GPT-5.6-Sol',
 			supportsVision: false,
-		}];
-		agent['_models'].set(agent['_codexModels'], undefined);
+		}], undefined);
+		agent['_refreshProviderConfiguration'] = async () => { };
 		agent['_connection'] = {
 			kind: 'ready',
 			client: {
 				request: async (method: string) => {
-					if (method === 'account/read') {
-						return { account: null, requiresOpenaiAuth: true };
-					}
 					throw new Error(`Unexpected request: ${method}`);
 				},
 			},
@@ -1537,17 +754,16 @@ suite('CodexAgent — agent SDK setup channel', () => {
 		return sdkDownloader;
 	}
 
-	test('an SDK already on disk publishes `ready`, plus the docs URL and sign-in affordance the banner offers', async () => {
+	test('an SDK already on disk publishes `ready` and nothing else', async () => {
 		const ctx = createAgentContext(disposables);
 		await whenSetupPublished(ctx);
 
+		// The channel carries download state only: the workbench derives any
+		// account affordance from the model list already flowing over AHP.
 		assert.deepStrictEqual(readSetup(ctx), {
 			agent: 'codex',
 			download: 'ready',
-			setupDocsUrl: 'https://learn.chatgpt.com/codex/auth',
-			// Unlike Claude, ChatGPT sign-in is a control request the app server
-			// answers, so the banner can start it without the user leaving the window.
-			signInProviderName: 'ChatGPT',
+			setupDocsUrl: undefined,
 		});
 	});
 

@@ -61,12 +61,9 @@ const codexHome = URI.file('/codex-discovery/custom-home');
 
 interface ITestCodexAgent {
 	_activated: boolean;
-	_refreshAccount(): Promise<{ usageSource: string; status: string }>;
-	_refreshContinuationAccount(): Promise<void>;
 	_sessions: { readonly size: number };
 	_sessionIdByChatUri: { readonly size: number };
 	_metadataStore: { hasKnownSession(session: URI): Promise<boolean> };
-	_probeAccountAtStartup(): Promise<void>;
 	_restartChatDiscovery(): void;
 	_emitCodexChats(): Promise<boolean>;
 	_connectionGeneration: number;
@@ -192,8 +189,6 @@ function createHarness(store: DisposableStore, sessionData = createSessionDataSe
 	instantiation.stub(IAgentHostStartupPerformance, startupPerformance);
 	const agent = store.add(instantiation.createInstance(CodexAgent));
 	const internal = agent as unknown as ITestCodexAgent;
-	// Stub the native process boundary while retaining real discovery, metadata mapping and file services.
-	internal._probeAccountAtStartup = async () => { };
 	const client = new CatalogClient();
 	internal._activated = true;
 	internal._connection = {
@@ -458,24 +453,6 @@ suite('Codex chat discovery', () => {
 		} finally {
 			store.dispose();
 		}
-	}));
-
-	test('on-demand continuation refresh reads account limits without scanning or publishing threads', () => runWithFakedTimers({}, async () => {
-		const { internal, client, downloader, events } = createHarness(disposables.add(new DisposableStore()));
-		downloader.resolvableWithoutDownload = true;
-		internal._activated = false;
-		let accountRefreshes = 0;
-		internal._refreshAccount = async () => {
-			accountRefreshes++;
-			return { usageSource: 'openai', status: 'signedOut' };
-		};
-		client.threads = [{ ...thread('passive'), modelProvider: 'openai', model: 'gpt' }];
-		await internal._refreshContinuationAccount();
-		assert.deepStrictEqual({
-			accountRefreshes, listCalls: client.listCalls, runtimes: internal._sessions.size,
-			bindings: internal._sessionIdByChatUri.size, active: internal._activated,
-			reads: client.historyRequests, discovered: events.flat().length,
-		}, { accountRefreshes: 1, listCalls: 0, runtimes: 0, bindings: 0, active: false, reads: [], discovered: 0 });
 	}));
 
 	test('passive catalog publishes exact provider/model and invalidates when either changes', () => runWithFakedTimers({}, async () => {

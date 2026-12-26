@@ -18,7 +18,7 @@ import type { AgentHostClientType } from './agentHostClientInfo.js';
 import type { AgentMessageProvenance } from './agentMessageProvenance.js';
 import type { IAgentHostCredentialSource } from './agentHostCredentials.js';
 import type { IAgentHostProcessExitEvent } from './agentHostProcessExit.js';
-import type { AgentHostPrewarmSkipReason, CodexModelProvider, IAgentTurnTelemetryCorrelation, IAgentHostClientTelemetryContext, IAgentProviderSendStageRecorder, IAgentProviderTurnTelemetryContext } from './agentHostTelemetry.js';
+import type { AgentHostPrewarmSkipReason, CodexModelProvider, IAgentTurnTelemetryCorrelation, IAgentHostClientTelemetryContext, IAgentProviderSendStageRecorder } from './agentHostTelemetry.js';
 import type { IAgentChatInputResponseMeta } from './meta/agentChatInputResponseMeta.js';
 import type { AgentPermissionDecisionSource } from './meta/agentPermissionResponseMeta.js';
 import type { IChatSurfaceMeta } from './meta/agentChatSurfaceMeta.js';
@@ -1184,8 +1184,6 @@ export interface IAgentChatContext {
 	 */
 	readonly workspaceless: boolean;
 	readonly clientTelemetryContext?: IAgentHostClientTelemetryContext;
-	/** The owning turn's immutable admission snapshot, supplied only for its send. */
-	readonly turnTelemetryContext?: IAgentProviderTurnTelemetryContext;
 	readonly turnTelemetryCorrelation?: IAgentTurnTelemetryCorrelation;
 	/** Records provider-owned dispatch facts on the addressed turn, before progress can complete it. */
 	readonly reportCodexModelProvider?: (provider: CodexModelProvider) => void;
@@ -2758,9 +2756,6 @@ export interface IAgent {
 
 	/** Return bounded diagnostics for an in-flight turn when supported. */
 	getTurnDiagnosticSnapshot?(chat: URI, turnId: string): IAgentTurnDiagnosticSnapshot | undefined;
-
-	/** Capture bounded provider context from cached state without I/O. */
-	captureTurnTelemetryContext?(): IAgentProviderTurnTelemetryContext;
 
 	/** Read observed usage at terminal dispatch for this exact owning turn, excluding descendants and later delivery. */
 	getTurnTokenUsage?(chat: URI, turnId: string, parentToolCallId?: string): IAgentTurnTokenUsage | undefined;
