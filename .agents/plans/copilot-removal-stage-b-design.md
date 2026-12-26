@@ -1,6 +1,6 @@
 # Design: Stage B — Decouple the Agent Host, Local-Only Models
 
-Date: 2026-12-24 · Status: approved (rev 2, post builder-check) · Owner: rework program (see `.agents/README.md`)
+Date: 2026-12-24 · Status: **landed 2026-12-26** on `copilot-removal-stage-b` (final gate: compile-client + build-fast green, empty-allowlist `*copilot*` find-gate empty in both bundles, boot smoke completes a Codex turn on a BYOK model with zero non-loopback egress) · Owner: rework program (see `.agents/README.md`)
 Predecessor: `.agents/plans/copilot-removal-design.md` (Stage A, landed on `copilot-removal-stage-a`)
 
 ## Intent and why

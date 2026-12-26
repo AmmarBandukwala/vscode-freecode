@@ -5,6 +5,8 @@
 > Note on provenance: this repo is a clean, up-to-date clone of `microsoft/vscode` main (no fork commits). Nothing here is a fork addition. Modules from the 2025–26 Copilot/Agents era are instead marked **new/rapidly evolving upstream** in the inventory below — expect churn there. See [Provenance](#provenance--newrapidly-evolving-upstream).
 >
 > **Stage A removed (2026-12, branch `copilot-removal-stage-a`):** In the platform layer, GitHub Copilot itself is gone: `agentHostMain.ts` no longer registers the Copilot provider and `agentHost/node/copilot/copilotSandboxCertificateCli.ts` was deleted, but the rest of `agentHost/node/copilot/` (~116 files) stays as **unregistered Stage B residue**; all Copilot agent-host E2E/provider-integration suites and snapshots were deleted. `dialogs` lost the About-dialog Copilot version cleanup; `extensionManagement` lost its Copilot bundled-extension/gallery/CLI entries; `product/common/product.ts` no longer reads Copilot version metadata. Kept: `defaultAccount`, `endpoint`, `github`, `chat`, `mcp`, and every other module below — the agent host still serves claude/codex. See `.agents/plans/2026-12-23-copilot-removal-stage-a.md`.
+>
+> **Stage B removed (2026-12, branch `copilot-removal-stage-b`):** The residue above is retired: `agentHost/node/copilot/` is deleted, `@microsoft/copilot-sdk` / `@github/copilot` / `@vscode/copilot-api` left the lockfile, and `build/agentHost/` + `build/copilot.ts` are gone. The host registers only claude/codex, and local/BYOK models serve every utility and UI flow (the loopback proxies in `agentHost/node/localModels/` and `node/byokLm/` replaced CAPI). Kept for interop/external contracts: `copilotCliConfig` (legacy Copilot CLI settings interop), `copilotEntraAuthentication` + `extensions/github-authentication` (Microsoft/Copilot service sign-in), the `copilotcli` telemetry provider value, `chat.agentHost.copilot.*` setting ids, and the `CopilotOtel*`/`CopilotSessionSync` policy names. See `.agents/plans/2026-12-24-copilot-removal-stage-b.md`.
 
 ## The platform module pattern
 
@@ -196,7 +198,7 @@ All 112 directories under `src/vs/platform/`, grouped. Each row: module → one-
 
 | Module | Purpose |
 | --- | --- |
-| `agentHost` | Out-of-process agent host (largest module, ~100 common files): sessions, proxy channels, credentials/sealing, changesets/checkpoints, BYOK, policy readiness, catalog/customization management; serves claude/codex since Stage A (Copilot adapter unregistered, Stage B residue). Has its own `AGENTS.md`. |
+| `agentHost` | Out-of-process agent host (largest module, ~100 common files): sessions, proxy channels, credentials/sealing, changesets/checkpoints, BYOK, policy readiness, catalog/customization management; serves claude/codex (Copilot adapter and `node/copilot/` removed in Stage B). Has its own `AGENTS.md`. |
 | `agentPlugins` | Parsers for agent plugin (skills/plugins) manifests and contents. |
 | `artifactIntegrations` | Artifact integration registry/runtime: external artifact execution, consent, validation, notices. |
 | `customizationMarketplace` | Marketplace sources for agent customizations (plugins/skills), incl. MCP-gallery-backed provider. |

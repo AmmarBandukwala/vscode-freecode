@@ -4,12 +4,14 @@
 
 **Fork status (verified):** `origin` is `https://github.com/microsoft/vscode.git` and `HEAD` is exactly `origin/main` (0 local commits). **There are no fork-specific extensions.** The candidates flagged as possible fork additions — `copilot`, `prompt-basics`, `pdf-preview`, `mermaid-markdown-features`, `theme-modern-icons` — are all recent *upstream* microsoft/vscode additions (added via upstream PRs #249569, #346100, #352005, #352486; copilot's tree is full of upstream PR commits). They are "new relative to older VS Code releases", not fork additions.
 
+**Copilot removal (2026-12, branches `copilot-removal-stage-a` / `copilot-removal-stage-b`):** `extensions/copilot/` (GitHub Copilot Chat, publisher `GitHub`, ~46 MB with the `chat-lib` workspace sub-package) was deleted in Stage A together with its build lanes and `build/azure-pipelines/copilot/` steps; `extensions/github-authentication` and `extensions/microsoft-authentication` are kept (the agent host's Microsoft/Copilot service sign-in still uses them). See `.agents/plans/copilot-removal-design.md`.
+
 ## Workspace layout
 
 - `extensions/package.json` — workspace root `vscode-extensions`; holds dependencies *shared by all extensions*: `typescript ^6.0.3`, `esbuild 0.28.1`, `@parcel/watcher`, `minimatch`, `path-browserify`, `vscode-grammar-updater`.
-- `pnpm-workspace.yaml` (repo root) — lists `extensions` plus each *compiled* extension as a workspace package (e.g. `extensions/git`, `extensions/copilot`, `extensions/copilot/chat-lib`, `extensions/json-language-features` + `/server`, `extensions/html-language-features` + `/server`, `extensions/css-language-features` + `/server`). Grammar-only and theme extensions are **not** workspace packages (no deps). Notable settings: `hoistWorkspacePackages: false` (so workspace packages named `git`, `npm`, `gulp`, `emmet` don't shadow real npm packages), `minimumReleaseAge: 10080` with an exclude list (`@github/copilot*`, `@microsoft/copilot-sdk*`, `@openai/codex*`, …), and an override mapping `pdfjs-dist>@napi-rs/canvas` to `-` for `pdf-preview`.
+- `pnpm-workspace.yaml` (repo root) — lists `extensions` plus each *compiled* extension as a workspace package (e.g. `extensions/git`, `extensions/json-language-features` + `/server`, `extensions/html-language-features` + `/server`, `extensions/css-language-features` + `/server`). Grammar-only and theme extensions are **not** workspace packages (no deps). Notable settings: `hoistWorkspacePackages: false` (so workspace packages named `git`, `npm`, `gulp`, `emmet` don't shadow real npm packages), `minimumReleaseAge: 10080` with an exclude list (`@openai/codex*`, …), and an override mapping `pdfjs-dist>@napi-rs/canvas` to `-` for `pdf-preview`.
 - Shared build plumbing at `extensions/` root: `esbuild-common.mts`, `esbuild-extension-common.mts`, `esbuild-webview-common.mts` (+ `esbuild-common.test.mts`) — shared esbuild config used by each extension's `esbuild.mts`; `tsconfig.base.json` — base config every extension tsconfig extends; `CONTRIBUTING.md` — canonical anatomy of a built-in extension (`package.json`, `src/`, `tsconfig.json`, `esbuild.mts`, `.vscodeignore`; `out/` = dev build, `dist/` = production bundle); `cgmanifest.json`.
-- Every publisher is `vscode` except `copilot`, whose publisher is `GitHub`.
+- Every publisher is `vscode` (the `GitHub`-published `copilot` extension was removed in Stage A).
 - Extension-adjacent workspace packages *outside* `extensions/` (also in `pnpm-workspace.yaml` and the gulpfile `compilations` list): `.vscode/extensions/vscode-selfhost-import-aid`, `.vscode/extensions/vscode-selfhost-test-provider`, `.vscode/extensions/vscode-pr-pinger` — team self-host tooling extensions, not shipped.
 
 ### Quick counts
@@ -103,7 +105,6 @@ Each contributes `contributes.languages` + a TextMate grammar in `syntaxes/` and
 | `extensions/github` | GitHub integration: PR create/publish, `github://` scheme, repo detection | `out/extension.js`, `*` |
 | `extensions/github-authentication` | GitHub OAuth auth provider (`github`, `github-enterprise`) | `out/extension.js` |
 | `extensions/microsoft-authentication` | Microsoft Entra ID auth provider (uses `packageMocks/keytar` override) | `out/extension.js` |
-| `extensions/copilot` | **GitHub Copilot Chat** (publisher `GitHub`, ~46 MB): chat participant, agent mode, tools, `chat-lib/` sub-package | `dist/extension`, `onStartupFinished` — *upstream addition, now in core repo* |
 | `extensions/configuration-editing` | IntelliSense/safe edits for `settings.json`, `keybindings.json`, `settings_sync` JSON | `out/configurationEditingMain` |
 | `extensions/emmet` | Emmet abbreviation expansion (node + browser worker) | `out/node/emmetNodeMain` |
 | `extensions/npm` | npm script task provider, dependency upgrades | `out/npmMain`, `onTaskType:npm` |
@@ -174,12 +175,6 @@ Each contributes `contributes.languages` + a TextMate grammar in `syntaxes/` and
 - Lifecycle (per `src/vscode-dts/README.md`): add a `vscode.proposed.X.d.ts` → the registry `src/vs/platform/extensions/common/extensionsApiProposals.ts` is regenerated automatically by `pnpm run watch` / `pnpm run gulp compile-api-proposal-names` (checked in CI by `check-api-proposal-names`) → implementation guards access with `checkProposedApiEnabled`/`isProposedApiEnabled` → extensions opt in via `package.json#enabledApiProposals` (external devs run `npx vscode-dts dev`) → graduation means merging the declaration into `vscode.d.ts` and deleting the proposal.
 - Runtime consumption: the ExtHost assembles the `vscode` module in `src/vs/workbench/api/common/extHost.api.impl.ts` (note: **common**, not `browser/` — it runs in both node and browser ext hosts); proposal gating lives beside it in `extHost.api.impl.ts` / `extHostExtensionService`.
 
-### Inside `extensions/copilot` (the outlier)
-
-- `src/` splits into `extension/` (desktop/node host), `platform/`, `lib/`, `shared-fetch-utils/`, `util/`; `chat-lib/` is its own workspace package with its own `tsconfig`/`vitest.config.ts`.
-- Multiple tsconfigs (`tsconfig.json`, `tsconfig.base.json`, `tsconfig.worker.json`) and a `vite.config.ts` — Copilot builds with vite/esbuild on its own schedule, not the shared `esbuild-common.mts` path.
-- Has its own `build/`, `script/`, `test/`, `docs/`, `cgmanifest.json` — effectively a repo inside the repo; rework touching it should check `build/azure-pipelines/copilot/` CI steps.
-
 ## How extensions get bundled
 
 - `build/gulpfile.extensions.ts` — the driver. A hard-coded `compilations` array lists every compiled extension's `tsconfig.json` (client/server sub-projects listed separately); `createExtensionTasks()` compiles with tsgo/esbuild into `.build/extensions/<name>`; tasks `compile-extension:<name>` / `watch-extension:<name>` are what each extension's npm scripts call. Copilot is compiled separately (`compileCopilotExtensionBuildTask`, see `build/lib/copilot.ts` and `build/azure-pipelines/copilot/builtin-steps.yml`).
@@ -193,6 +188,6 @@ Each contributes `contributes.languages` + a TextMate grammar in `syntaxes/` and
 - `build/gulpfile.extensions.ts` — the `compilations` list is the source of truth for "which extensions are compiled"; adding/removing a compiled extension requires editing this array.
 - `src/vscode-dts/README.md` + `src/vs/platform/extensions/common/extensionsApiProposals.ts` — proposal lifecycle; the registry is generated, never hand-edit.
 - `src/vs/workbench/api/common/extHost.api.impl.ts` — where `vscode.d.ts` meets implementation; any API rework lands here.
-- Rework hot spots: `extensions/copilot` (46 MB, own workspace sub-package `chat-lib`, separate CI pipeline — treat as a semi-internal product); `extensions/git` (largest non-copilot feature extension, 35 proposals, version 10.0.0); the client+server triads (`json-`/`html-`/`css-language-features`) which pin external `vscode-*-languageservice` packages (see `pnpm-workspace.yaml` overrides); grammar-only extensions are cheap to regenerate via `vscode-grammar-updater`.
+- Rework hot spots: `extensions/git` (largest feature extension, 35 proposals, version 10.0.0); the client+server triads (`json-`/`html-`/`css-language-features`) which pin external `vscode-*-languageservice` packages (see `pnpm-workspace.yaml` overrides); grammar-only extensions are cheap to regenerate via `vscode-grammar-updater`.
 - NLS pattern everywhere: manifests use `%token%` strings resolved from sibling `package.nls*.json` files (e.g. `extensions/git/package.nls.json`); renaming a token without updating the nls file breaks the extension's UI strings — check both files in any edit.
 - Since this checkout is exactly `origin/main`, any rework diff will be clean against upstream — rebase strategy matters more than merge history.

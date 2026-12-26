@@ -1,6 +1,6 @@
 # Design: Remove GitHub Copilot from the Solution
 
-Date: 2026-12-23 · Status: approved (rev 3; addendum 2026-12-24 from the whole-branch review) · Owner: rework program (see `.agents/README.md`)
+Date: 2026-12-23 · Status: **landed** — Stage A shipped on `copilot-removal-stage-a`; Stage B (`.agents/plans/2026-12-24-copilot-removal-stage-b.md`, landed 2026-12-26 on `copilot-removal-stage-b`) resolved every "documented residue until Stage B" item below: `@microsoft/copilot-sdk`/`@github/copilot`/`@vscode/copilot-api` left the lockfile, `src/vs/platform/agentHost/node/copilot/` was deleted, and `build/lib/copilot.ts` + `build/agentHost/` were retired; the find-gate now runs with an empty allowlist · Owner: rework program (see `.agents/README.md`)
 
 ## Intent and why
 

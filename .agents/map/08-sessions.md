@@ -1,6 +1,6 @@
 # src/vs/sessions — Agents/Sessions App (newer upstream layer)
 
-> The "Agents Window": a full second application living inside the VS Code source tree, sitting as a top-level layer **above** `vs/workbench` (base → platform → editor → workbench → **sessions**). It is a chat-first, provider-neutral shell for running agent sessions (Copilot Chat, local Agent Host, remote Agent Host) with its own workbench topology, parts, layout controllers, and per-target bundle entries. It is spec-driven: 12 authoritative architecture documents live next to the code and each carries a "specification change gate" policy.
+> The "Agents Window": a full second application living inside the VS Code source tree, sitting as a top-level layer **above** `vs/workbench` (base → platform → editor → workbench → **sessions**). It is a chat-first, provider-neutral shell for running agent sessions (local Agent Host, remote Agent Host) with its own workbench topology, parts, layout controllers, and per-target bundle entries. It is spec-driven: 12 authoritative architecture documents live next to the code and each carries a "specification change gate" policy.
 
 This is recent, rapidly evolving **upstream** code (microsoft/vscode main), not a fork addition — check upstream history before assuming any surface is stable. It sits alongside workbench with one-way dependencies: `vs/sessions` may import from `vs/workbench` and lower layers; `vs/workbench` must never import from `vs/sessions` (enforced by the `local/code-import-patterns` ESLint rule).
 
@@ -21,10 +21,10 @@ Read these before touching code; this page only indexes them.
 | [`src/vs/sessions/MOBILE.md`](../../src/vs/sessions/MOBILE.md) | Phone layout: presentation-adapter contract (`IChatViewFactory`, `INewSessionPresentation`, `ISessionsListPresentation`, …), isolated web composition via the mobile entry. |
 | [`src/vs/sessions/AUTOMATIONS.md`](../../src/vs/sessions/AUTOMATIONS.md) | Automations: scheduled/manual agent runs via Agent Host (AHP) or GitHub cloud; ownership table from `IAutomationStore` down to the execution authorities. |
 | [`src/vs/sessions/AI_CUSTOMIZATIONS.md`](../../src/vs/sessions/AI_CUSTOMIZATIONS.md) | Discovery/management of agents, skills, instructions, prompts, hooks, MCP servers, plugins; shared code in `vs/workbench/contrib/chat`, Sessions adapters in `contrib/aiCustomizationTreeView` + `contrib/chat`. |
-| [`src/vs/sessions/copilot-customizations-spec.md`](../../src/vs/sessions/copilot-customizations-spec.md) | External-runtime snapshot: the 10 Copilot agent customization categories (instructions, skills, etc.) with file patterns and merge rules — reference for the customizations UI. |
+| [`src/vs/sessions/copilot-customizations-spec.md`](../../src/vs/sessions/copilot-customizations-spec.md) | External-runtime snapshot: the 10 agent customization categories (instructions, skills, etc.) with file patterns and merge rules — reference for the customizations UI. |
 | [`src/vs/sessions/SYSTEM_WIDE_KEYBINDING.md`](../../src/vs/sessions/SYSTEM_WIDE_KEYBINDING.md) | Agents Window ownership of system-wide keybindings (Open Agents Window, Agents Launcher, Attach Screenshot) and the default-profile boundary. |
 
-Provider specs live one layer down in workbench: `src/vs/workbench/contrib/sessions/providers/copilotChatSessions/COPILOT_CHAT_SESSIONS_PROVIDER.md`, `.../agentHost/AGENT_HOST_SESSIONS_PROVIDER.md`, `.../remoteAgentHost/REMOTE_AGENT_HOST_SESSIONS_PROVIDER.md`. Development principles and spec routing: `.github/skills/sessions/SKILL.md`; feedback inbox: `.github/learnings/sessions.md`.
+The provider spec lives one layer down in workbench: `src/vs/workbench/contrib/sessions/providers/agentHost/AGENT_HOST_SESSIONS_PROVIDER.md` (the Copilot Chat and remote-Agent-Host provider specs were retired with their providers in Stage B). Development principles and spec routing: `.github/skills/sessions/SKILL.md`; feedback inbox: `.github/learnings/sessions.md`.
 
 ## At a glance
 
@@ -117,9 +117,9 @@ Providers (`contrib/providers/`, isolated layer — only providers and entry poi
 
 | Provider | Purpose |
 |----------|---------|
-| `providers/agentHost/` | Local Copilot Agent Host backend (AHP dispatch, automations store); spec `AGENT_HOST_SESSIONS_PROVIDER.md`. |
-| `providers/copilotChatSessions/` | Copilot Chat / cloud provider incl. cloud automation stores; spec `COPILOT_CHAT_SESSIONS_PROVIDER.md`. |
-| `providers/remoteAgentHost/` | Remote Agent Host (tunnels, WSL, websocket) provider; spec `REMOTE_AGENT_HOST_SESSIONS_PROVIDER.md`. |
+| `providers/agentHost/` | Local Agent Host backend (AHP dispatch, automations store); spec `AGENT_HOST_SESSIONS_PROVIDER.md`. |
+
+Stage B (2026-12, branch `copilot-removal-stage-b`) deleted the `copilotChatSessions/` and `remoteAgentHost/` session providers (cloud Copilot sessions, cloud sandbox, and the sessions-window remote-host UI); the platform remote-agent-host connection layer stays and the sessions window still connects to hosts configured in settings.
 
 ## Skills directory
 
@@ -131,7 +131,6 @@ Providers (`contrib/providers/`, isolated layer — only providers and entry poi
 - **Shared sessions code lives in `vs/workbench`** (so editor windows can host it too) and never imports back: `src/vs/workbench/services/sessions/` (provider-neutral model, part service, host layout), `src/vs/workbench/browser/parts/sessions/` (part frame, grid widget, empty states), `src/vs/workbench/contrib/sessions/` (management/provider contracts + providers), `src/vs/workbench/contrib/sessionChanges/` (Changes editor). `vs/sessions` registers what those modules define (`sessionsServices.registration.ts`, `sessionsPartContent.registration.ts`, `*.contribution.ts`). These are mapped on the workbench map pages.
 - **Cross-references (mapped elsewhere, do not deep-dive here):**
   - `src/vs/platform/agentHost/` — platform-layer Agent Host client/service (own docs: `AGENTS.md`, `LOCAL_ENDPOINT.md`, `OTEL.md`, `PERFORMANCE.md`); the backend `contrib/providers/agentHost` talks to.
-  - `build/agentHost/` — build-time tooling for the Agent Host artifact (`copilotd-source.json`, Copilot metadata generation).
   - `build/agent-sdk/` — agent SDK packaging/production/upload scripts.
   - `scripts/code-sessions-web.sh` / `.js` — local dev server for the web/mobile Sessions entries (`--mobile`, `--mock`).
   - `scripts/code-agent-host.sh` / `.js` — launches a local Agent Host.
