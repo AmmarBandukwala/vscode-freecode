@@ -762,7 +762,7 @@ suite('SessionsLifecycleTracker', () => {
 		], [
 			{ userSessionsTotal: 1, userSessionsInWorkspace: 0, userSessionsForProvider: 6 },
 			{ userSessionsTotal: 1, userSessionsInWorkspace: 0, userSessionsForProvider: 4 },
-			{ 'remote-agent-host': 6, 'default-copilot': 4 },
+			{ 'remote-agent-host': 6, 'other': 4 },
 		]);
 	});
 

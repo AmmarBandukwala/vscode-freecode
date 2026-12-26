@@ -299,6 +299,7 @@ import '../workbench/services/policies/browser/managedSettingsUpdate.contributio
 import '../platform/agentHost/browser/nullTunnelAgentHostService.js';
 
 // Providers: agent host (mode/model configuration, debug log export, subagents)
+import './contrib/providers/agentHost/browser/remoteAgentHostSessions.contribution.js';
 import './contrib/providers/agentHost/browser/agentHostSessionConfigPicker.contribution.js';
 import './contrib/providers/agentHost/browser/agentHostPolicyContinuationPresenter.contribution.js';
 import './contrib/providers/agentHost/browser/exportDebugLogsAction.js';

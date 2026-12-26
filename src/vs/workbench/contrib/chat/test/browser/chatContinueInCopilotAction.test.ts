@@ -353,7 +353,7 @@ suite('Continue in Agent Host policy recovery', () => {
 					const error = scenario === 'import-failed' ? /Import rejected/
 						: scenario === 'cancelled' ? /Canceled/
 							: scenario === 'history-missing' || scenario === 'history-load-error' ? /didn't load the moved conversation/
-								: /Couldn't move this chat to Copilot/;
+								: /Couldn't move this chat to the Agent Host/;
 					await assert.rejects(run, error);
 					assertTelemetry(scenario === 'cancelled' ? 'cancelled' : 'failed', ({
 						'unavailable': 'targetUnavailable', 'prepare-failed': 'prepareFailed', 'import-failed': 'importFailed', 'import-missing': 'sessionNotCreated',

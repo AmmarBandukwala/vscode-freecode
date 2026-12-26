@@ -71,7 +71,7 @@ suite('SessionOpenTelemetryService', () => {
 			name: 'agents/sessionOpen',
 			outcome: 'success',
 			source: 'navigation',
-			provider: 'default-copilot',
+			provider: 'other',
 			alreadyActive: true,
 			sessionWasLoading: false,
 			modelAlreadyBound: true,

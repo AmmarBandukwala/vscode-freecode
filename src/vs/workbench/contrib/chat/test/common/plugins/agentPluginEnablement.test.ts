@@ -263,7 +263,7 @@ suite('AgentPlugin enablement', () => {
 		const copilotCliDirectUri = URI.file('/Users/test/.copilot/installed-plugins/_direct/microsoft--vscode-team-kit--model-council');
 		const discoveries: IDiscoveredAgentPlugins[] = [
 			{
-				priority: AgentPluginDiscoveryPriority.CopilotCli,
+				priority: AgentPluginDiscoveryPriority.Runtime,
 				order: 3,
 				plugins: [makePlugin(copilotCliDirectUri, 'model-council')],
 			},
@@ -305,7 +305,7 @@ suite('AgentPlugin enablement', () => {
 				plugins: [makePlugin(marketplaceUri, 'model-council', makeMarketplacePlugin())],
 			},
 			{
-				priority: AgentPluginDiscoveryPriority.CopilotCli,
+				priority: AgentPluginDiscoveryPriority.Runtime,
 				order: 3,
 				plugins: [makePlugin(copilotCliDirectUri, 'model-council')],
 			},
@@ -380,7 +380,7 @@ suite('AgentPlugin enablement', () => {
 		const marketplacePlugin = makePlugin(marketplaceUri, 'model-council', makeMarketplacePlugin());
 		const discoveries: IDiscoveredAgentPlugins[] = [
 			{
-				priority: AgentPluginDiscoveryPriority.CopilotCli,
+				priority: AgentPluginDiscoveryPriority.Runtime,
 				order: 1,
 				plugins: [makePlugin(copilotCliDirectUri, 'model-council')],
 			},
@@ -488,7 +488,7 @@ suite('AgentPlugin enablement', () => {
 				plugins: [makePlugin(sharedUri, 'model-council')],
 			},
 			{
-				priority: AgentPluginDiscoveryPriority.CopilotCli,
+				priority: AgentPluginDiscoveryPriority.Runtime,
 				order: 3,
 				plugins: [makePlugin(sharedUri, 'model-council')],
 			},

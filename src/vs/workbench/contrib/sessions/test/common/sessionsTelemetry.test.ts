@@ -40,7 +40,7 @@ suite('sessionsTelemetry helpers', () => {
 			getSessionsTelemetryProviderId('agenthost-b3BhcXVlLXR1bm5lbC1pZA'),
 			getSessionsTelemetryProviderId('extension-provider'),
 		], [
-			'default-copilot',
+			'other',
 			'local-agent-host',
 			'remote-agent-host',
 			'remote-agent-host',

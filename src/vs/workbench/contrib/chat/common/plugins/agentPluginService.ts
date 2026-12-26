@@ -177,7 +177,7 @@ export const enum AgentPluginDiscoveryPriority {
 	Configured = 10,
 	Marketplace = 20,
 	Extension = 30,
-	CopilotCli = 40,
+	Runtime = 40,
 }
 
 export function getCanonicalPluginCommandId(plugin: { readonly uri: URI; readonly label?: string }, commandName: string): string {

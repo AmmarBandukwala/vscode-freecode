@@ -22,7 +22,7 @@ import { GitHubRequestTimeoutError } from '../../../github/common/githubTypes.js
 import { RequestFetch } from '../../../github/common/types.js';
 import { ILogService, NullLogService } from '../../../log/common/log.js';
 import { NullTelemetryService } from '../../../telemetry/common/telemetryUtils.js';
-import { GITHUB_REPO_PROTECTED_RESOURCE } from '../../common/agent.js';
+import { GITHUB_COPILOT_PROTECTED_RESOURCE, GITHUB_REPO_PROTECTED_RESOURCE } from '../../common/agent.js';
 import { parseBaseBranchRef, type BaseBranch, type IComputeSessionFileDiffsOptions, type IDefaultBranch, type IGitRemote, type IPushOptions } from '../../common/agentHostGitService.js';
 import { getWorkingDirectoryKey, getWorkingDirectoryScopeId } from '../../common/agentHostWorkingDirectories.js';
 import { AgentMergeConfigKey, readAgentMergeSessionState, type AgentMergeConfiguration, type AgentMergeControllerState, type AgentMergeSessionOverrides } from '../../common/agentMerge.js';
@@ -396,7 +396,7 @@ function agentMergeFolderPatch(session: URI, state: { readonly enabled: boolean;
 suite('AgentHostPullRequestOperationHandler', () => {
 	const disposables = ensureNoDisposablesAreLeakedInTestSuite();
 
-	test('PR preparation uses the requester repository credential rather than global credentials', async () => {
+	test('PR preparation uses requester repository and Copilot sources rather than global credentials', async () => {
 		const requests: { resource: string; session: string | undefined }[] = [];
 		const { handler, session, utilityModelService } = setup(disposables, new TestGitService(), new TestGitHubClient());
 		await handler.prepare({ channel: buildSessionChangesetUri(session.toString()), operationId: PREPARE_PULL_REQUEST_OPERATION_ID }, CancellationToken.None, {
@@ -408,6 +408,7 @@ suite('AgentHostPullRequestOperationHandler', () => {
 		assert.deepStrictEqual({ requests, utilityContexts: utilityModelService.calls.map(call => call.context) }, {
 			requests: [
 				{ resource: GITHUB_REPO_PROTECTED_RESOURCE.resource, session: session.toString() },
+				{ resource: GITHUB_COPILOT_PROTECTED_RESOURCE.resource, session: session.toString() },
 			],
 			utilityContexts: [{ session: session.toString(), chat: undefined }],
 		});
