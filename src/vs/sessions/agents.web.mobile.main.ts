@@ -295,8 +295,8 @@ import './contrib/configuration/browser/configuration.contribution.js';
 import './contrib/policyBlocked/browser/policyBlocked.contribution.js';
 import '../workbench/services/policies/browser/managedSettingsUpdate.contribution.js';
 
-// Providers: Copilot chat sessions
-import './contrib/providers/copilotChatSessions/browser/copilotChatSessions.contribution.js';
+// Dev tunnels are not discovered on a phone; the actions still resolve the service
+import '../platform/agentHost/browser/nullTunnelAgentHostService.js';
 
 // Providers: agent host (mode/model configuration, debug log export, subagents)
 import './contrib/providers/agentHost/browser/agentHostSessionConfigPicker.contribution.js';
@@ -305,15 +305,6 @@ import './contrib/providers/agentHost/browser/exportDebugLogsAction.js';
 import './contrib/providers/agentHost/browser/agentSessionSettings.contribution.js';
 import './contrib/providers/agentHost/browser/agentHostSettings.contribution.js';
 import './contrib/providers/agentHost/browser/openSubagentChat.contribution.js';
-
-// Providers: remote agent hosts reachable from a phone (tunnels, WebSocket, cloud sandbox)
-import './contrib/providers/remoteAgentHost/browser/webTunnelAgentHostService.contribution.js';
-import './contrib/providers/remoteAgentHost/browser/tunnelAgentHost.contribution.js';
-import './contrib/providers/remoteAgentHost/browser/webSocketAgentHost.contribution.js';
-import './contrib/providers/remoteAgentHost/browser/remoteAgentHost.contribution.js';
-import './contrib/providers/remoteAgentHost/browser/remoteAgentHostActions.js';
-import './contrib/providers/remoteAgentHost/browser/cloudSandboxAgentHost.contribution.js';
-import './contrib/providers/remoteAgentHost/browser/mobileHostFilter.contribution.js';
 
 // Phone pickers for mode and model in the chat input
 import './contrib/providers/agentHost/browser/mobile/mobileChatInputConfigPicker.contribution.js';

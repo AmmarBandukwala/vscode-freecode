@@ -9,7 +9,6 @@ import { MobileChatInputConfigPickerAction, MobileChatInputConfigPickerContribut
 import { FixtureMenuService } from '../../../../../../workbench/test/browser/componentFixtures/chat/chatFixtureUtils.js';
 import { ComponentFixtureContext, defineComponentFixture, defineThemedFixtureGroup } from '../../../../../../workbench/test/browser/componentFixtures/fixtureUtils.js';
 import { INewChatWidgetFixtureOptions, renderNewChatWidget } from '../../../../chat/test/browser/newChatWidget.fixture.js';
-import { MobileAgentHostFilterContribution } from '../../../remoteAgentHost/browser/mobileHostFilter.contribution.js';
 import { MobileChatPhoneInputPresenterContribution } from '../../browser/mobile/mobileChatPhoneInputPresenter.js';
 
 function renderMobileWelcome(context: ComponentFixtureContext, options: INewChatWidgetFixtureOptions = {}): Promise<void> {
@@ -22,7 +21,6 @@ function renderMobileWelcome(context: ComponentFixtureContext, options: INewChat
 		configurePresentation: (instantiationService, store) => {
 			store.add(instantiationService.createInstance(MobileChatPhoneInputPresenterContribution));
 			store.add(instantiationService.createInstance(MobileChatInputConfigPickerContribution));
-			store.add(instantiationService.createInstance(MobileAgentHostFilterContribution));
 			const menuService = instantiationService.get(IMenuService) as FixtureMenuService;
 			for (const item of MenuRegistry.getMenuItems(Menus.NewSessionPlace)) {
 				if (isIMenuItem(item)) {

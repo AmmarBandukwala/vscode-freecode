@@ -159,38 +159,16 @@ import '../workbench/contrib/preferences/browser/keyboardLayoutPicker.js';
 import '../workbench/contrib/debug/browser/extensionHostDebugService.js';
 import '../workbench/contrib/welcomeBanner/browser/welcomeBanner.contribution.js';
 
-// Web tunnel agent host — discovers tunnels via Dev Tunnels REST API and connects via relay
-import './contrib/providers/remoteAgentHost/browser/webTunnelAgentHostService.contribution.js';
-
-// Tunnel agent host — reconciles discovered tunnels into session providers
-import './contrib/providers/remoteAgentHost/browser/tunnelAgentHost.contribution.js';
-
-// WSL agent host — reconciles cached WSL distros into session providers
-import './contrib/providers/remoteAgentHost/browser/wslAgentHost.contribution.js';
-
-// WebSocket agent host — reconciles configured WebSocket hosts into session providers
-import './contrib/providers/remoteAgentHost/browser/webSocketAgentHost.contribution.js';
-
-// Remote agent host terminal profiles — registers terminal profiles for connected agent hosts
-import './contrib/providers/remoteAgentHost/browser/remoteAgentHostTerminal.contribution.js';
-
-// Remote agent host session provider — discovers agents and registers sessions
-import './contrib/providers/remoteAgentHost/browser/remoteAgentHost.contribution.js';
-import './contrib/providers/remoteAgentHost/browser/remoteAgentHostActions.js';
-// Copilot cloud sandbox connections (copilot-developer-cli) over a Web PubSub AHP relay
-import './contrib/providers/remoteAgentHost/browser/cloudSandboxAgentHost.contribution.js';
-// Ports panel of the session, and the forwarded ports of cloud sandboxes
+// Dev tunnels are not discovered in the Agents window; its actions still resolve the service
+import '../platform/agentHost/browser/nullTunnelAgentHostService.js';
+// Ports panel of the session
 import './contrib/sessionPorts/browser/sessionPorts.contribution.js';
-import './contrib/providers/remoteAgentHost/browser/cloudSandboxPorts.contribution.js';
 import './contrib/providers/agentHost/browser/agentSessionSettings.contribution.js';
 import './contrib/providers/agentHost/browser/agentHostSettings.contribution.js';
 import './contrib/providers/agentHost/browser/agentHostSessionBranchActions.js';
 import './contrib/providers/agentHost/browser/agentMergeActions.js';
 import './contrib/providers/agentHost/browser/agentHostSkillButtons.contribution.js';
 import './contrib/providers/agentHost/browser/openSubagentChat.contribution.js';
-
-// Host filter dropdown in the titlebar (scopes the sessions list to a host)
-import './contrib/providers/remoteAgentHost/browser/hostFilter.contribution.js';
 
 // Mobile chat-input config picker (combined mode + model bottom sheet
 // on phone). Web-only because phones never run on the Electron desktop
@@ -221,7 +199,5 @@ import '../workbench/contrib/remote/browser/remoteStartEntry.contribution.js';
 import '../workbench/contrib/processExplorer/browser/processExplorer.web.contribution.js';
 import '../workbench/contrib/browserView/browser/browserView.contribution.js';
 import './browser/sessions.web.contribution.js';
-// Agents web links: /agents/cloud, /agents/env/<id> and /agents/tunnel/<name>, with an optional session
-import './contrib/providers/remoteAgentHost/browser/agentsWebLink.contribution.js';
 
 //#endregion

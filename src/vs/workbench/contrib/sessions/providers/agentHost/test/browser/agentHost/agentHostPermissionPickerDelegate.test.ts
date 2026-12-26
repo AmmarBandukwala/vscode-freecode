@@ -45,7 +45,7 @@ import type { RootConfigState } from '../../../../../../../../platform/agentHost
 import { ChatConfiguration, ChatPermissionLevel } from '../../../../../../chat/common/constants.js';
 import { AgentHostSessionSandbox } from '../../../browser/agentHostSessionSandbox.js';
 import { AgentHostPermissionPickerDelegate, isWellKnownAutoApproveSchema, isWellKnownClaudePermissionModeSchema, isWellKnownModeSchema, isWellKnownModeValue } from '../../../browser/agentHostPermissionPickerDelegate.js';
-import { getPermissionLevelMeta } from '../../../../copilotChatSessions/browser/permissionPicker.js';
+import { getPermissionLevelMeta } from '../../../../../browser/chat/permissionPicker.js';
 import { IAgentHostSessionsProvider } from '../../../../../common/agentHostSessionsProvider.js';
 import { ISessionsProvidersChangeEvent, ISessionsProvidersService } from '../../../../../browser/sessionsProvidersService.js';
 import { ISessionsProvider } from '../../../../../common/sessionsProvider.js';

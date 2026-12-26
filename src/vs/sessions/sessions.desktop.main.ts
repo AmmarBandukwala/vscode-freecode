@@ -267,26 +267,11 @@ import './contrib/agentsLauncher/electron-browser/agentsLauncher.contribution.js
 import '../workbench/services/agentHost/electron-browser/agentHostService.js';
 import '../platform/agentHost/electron-browser/sshRemoteAgentHostService.js';
 import '../platform/agentHost/electron-browser/wslRemoteAgentHostService.js';
-import './contrib/providers/remoteAgentHost/electron-browser/tunnelAgentHostService.js';
-import './contrib/providers/remoteAgentHost/browser/remoteAgentHost.contribution.js';
-import './contrib/providers/remoteAgentHost/browser/remoteAgentHostTerminal.contribution.js';
-import './contrib/providers/remoteAgentHost/browser/tunnelAgentHost.contribution.js';
-import './contrib/providers/remoteAgentHost/browser/wslAgentHost.contribution.js';
-import './contrib/providers/remoteAgentHost/browser/sshAgentHost.contribution.js';
-import './contrib/providers/remoteAgentHost/browser/webSocketAgentHost.contribution.js';
-import '../workbench/contrib/sessions/providers/remoteAgentHost/browser/devContainerAgentHostService.contribution.js';
-import './contrib/providers/remoteAgentHost/browser/remoteWorkspaceHandoffService.js';
-import './contrib/providers/remoteAgentHost/electron-browser/devContainerAgentHostConnector.contribution.js';
-import './contrib/providers/remoteAgentHost/electron-browser/remotes.contribution.js';
-// Change Preferred Remote Agent Location (Chat: ... command)
-import './contrib/providers/remoteAgentHost/electron-browser/remoteAgentHostLocationPreferenceCommand.js';
-import './contrib/providers/remoteAgentHost/electron-browser/forgetSSHHostKeyCommand.js';
-import './contrib/providers/remoteAgentHost/electron-browser/installAppleContainerCommand.js';
-// Copilot cloud sandbox connections (copilot-developer-cli) over a Web PubSub AHP relay
-import './contrib/providers/remoteAgentHost/browser/cloudSandboxAgentHost.contribution.js';
-// Ports panel of the session, and the forwarded ports of cloud sandboxes
+import '../workbench/contrib/sessions/browser/nullDevContainerAgentHostService.js';
+import './browser/nullRemoteWorkspaceHandoffService.js';
+import '../platform/agentHost/browser/nullTunnelAgentHostService.js';
+// Ports panel of the session
 import './contrib/sessionPorts/browser/sessionPorts.contribution.js';
-import './contrib/providers/remoteAgentHost/browser/cloudSandboxPorts.contribution.js';
 // Chat
 import './contrib/agentFeedback/browser/agentFeedback.contribution.js';
 import './contrib/chat/electron-browser/chat.contribution.js';
