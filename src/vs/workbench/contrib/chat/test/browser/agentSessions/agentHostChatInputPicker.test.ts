@@ -381,14 +381,15 @@ suite('AgentHostChatInputPicker - combined mode and permissions', () => {
 		return { ...rig, resource, fireConfigurationChange };
 	}
 
-	test('cloud drafts contribute the shared controls only in the editor with AI enabled', () => {
+	test('the shared controls are contributed only for agent host sessions with AI enabled', () => {
 		const actions = MenuRegistry.getMenuItems(MenuId.ChatInputSecondary).filter(isIMenuItem)
 			.filter(item => item.command.id === OpenAgentHostModePickerAction.ID || item.command.id === OpenAgentHostAutoApprovePickerAction.ID);
-		const visible = (enabled: boolean, sessionsWindow: boolean, type: string) => {
+		const visible = (enabled: boolean, sessionsWindow: boolean, type: string, agentHost = false) => {
 			const context = new Context(0, null);
 			context.setValue(ChatContextKeys.enabled.key, enabled);
 			context.setValue(IsSessionsWindowContext.key, sessionsWindow);
 			context.setValue(ChatContextKeys.chatSessionType.key, type);
+			context.setValue(ChatContextKeys.chatIsAgentHostSession.key, agentHost);
 			return actions.filter(action => action.when?.evaluate(context)).map(action => action.command.id);
 		};
 		assert.deepStrictEqual({
@@ -396,7 +397,8 @@ suite('AgentHostChatInputPicker - combined mode and permissions', () => {
 			sessions: visible(true, true, SessionType.CloudSandbox),
 			disabled: visible(false, false, SessionType.CloudSandbox),
 			local: visible(true, false, SessionType.Local),
-		}, { cloud: [OpenAgentHostModePickerAction.ID, OpenAgentHostAutoApprovePickerAction.ID], sessions: [], disabled: [], local: [] });
+			agentHost: visible(true, false, SessionType.AgentHostCopilot, true),
+		}, { cloud: [], sessions: [], disabled: [], local: [], agentHost: [OpenAgentHostModePickerAction.ID, OpenAgentHostAutoApprovePickerAction.ID] });
 	});
 
 	test('the folder chip of worktree support shows for a local agent host chat in a local single-folder window, also in Agents mode with the setting off, not for a remote agent host chat', () => {
@@ -511,7 +513,7 @@ suite('AgentHostChatInputPicker - combined mode and permissions', () => {
 			combinedLabel: 'Allow all',
 			separate: { combined: false, visible: '', label: 'Allow all' },
 			permissionFocusRestored: true, modeFocusRestored: true,
-			permissionHover: 'Copilot asks before running tools unless your configured settings allow the tool.',
+			permissionHover: 'The agent asks before running tools unless your configured settings allow the tool.',
 			selected: { mode: 'plan', approvalMode: 'manual' },
 		});
 	});
@@ -1525,7 +1527,7 @@ suite('AgentHostChatInputPicker - combined mode and permissions', () => {
 			assert.deepStrictEqual({ unattributed, levels, dispatches }, {
 				unattributed: ['Unavailable', 'Unavailable'],
 				levels: [
-					{ label: 'Manual permissions', disabled: false, badge: undefined, detail: undefined, ariaDescription: undefined, description: undefined, hover: 'Copilot asks before running tools unless your configured settings allow the tool.' },
+					{ label: 'Manual permissions', disabled: false, badge: undefined, detail: undefined, ariaDescription: undefined, description: undefined, hover: 'The agent asks before running tools unless your configured settings allow the tool.' },
 					{ label: 'Assisted permissions', disabled: true, badge: undefined, detail: undefined, ...policy },
 					{ label: 'Allow all', disabled: true, badge: undefined, detail: undefined, ...policy },
 				],
@@ -2174,7 +2176,7 @@ suite('AgentHostChatInputPicker - compact layout', () => {
 
 	const disposables = ensureNoDisposablesAreLeakedInTestSuite();
 
-	test('keeps the Copilot harness picker height stable and centers its compact icon', () => {
+	test('keeps the Agent Host harness picker height stable and centers its compact icon', () => {
 		const session = dom.append(document.body, dom.$('.monaco-workbench.interactive-session'));
 		disposables.add(toDisposable(() => session.remove()));
 		session.style.setProperty('--vscode-codiconFontSize-compact', '12px');
@@ -2258,7 +2260,7 @@ suite('AgentHostChatInputPicker - list options', () => {
 		});
 	});
 
-	test('resolves the Copilot Agent Host sandbox setting', () => {
+	test('resolves the Agent Host sandbox setting', () => {
 		assert.deepStrictEqual({
 			copilot: getAgentHostSandboxSettingId(SessionType.AgentHostCopilot),
 			claude: getAgentHostSandboxSettingId(SessionType.AgentHostClaude),
@@ -2369,8 +2371,8 @@ suite('AgentHostChatInputPicker - resolveConfigChipValue', () => {
 				unsandboxed: getConfigPickerTriggerHover(SessionConfigKey.AutoApprove, approvalsSchema, 'autoApprove', false),
 				sandboxed: getConfigPickerTriggerHover(SessionConfigKey.AutoApprove, approvalsSchema, 'autoApprove', false, true),
 			}, {
-				unsandboxed: 'Copilot runs all tools without asking for approval.',
-				sandboxed: 'Copilot runs all tools without asking for approval. Sandbox is on.',
+				unsandboxed: 'The agent runs all tools without asking for approval.',
+				sandboxed: 'The agent runs all tools without asking for approval. Sandbox is on.',
 			});
 		});
 
@@ -2380,7 +2382,7 @@ suite('AgentHostChatInputPicker - resolveConfigChipValue', () => {
 				bypass: getConfigPickerItemHover(SessionConfigKey.AutoApprove, { value: 'autoApprove', label: 'Allow all', description: 'Runs tool calls without asking' }, false),
 			}, {
 				auto: 'An LLM judge evaluates each tool call. Tools it doesn\'t approve require your approval.',
-				bypass: 'Copilot runs all tools without asking for approval.',
+				bypass: 'The agent runs all tools without asking for approval.',
 			});
 		});
 

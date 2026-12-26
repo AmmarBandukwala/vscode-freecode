@@ -85,8 +85,8 @@ suite('createClaudeThinkingLevelSchema (Phase 6.1 / Cycle D3)', () => {
 		// rendered, picker hides the control). Asserting them together
 		// locks (a) `enum` ordering and `enumLabels` ordering stay 1:1 with
 		// the input, and (b) `default: 'high'` is emitted iff 'high' is in
-		// the supported list (mirror of the extension's rule at
-		// extensions/copilot/.../claudeCodeModels.ts:230).
+		// the supported list (mirror of the Copilot Chat extension's
+		// rule in claudeCodeModels.ts).
 		const fullUnion: readonly ClaudeEffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 		const lowMediumHigh: readonly ClaudeEffortLevel[] = ['low', 'medium', 'high'];
 		const highOnly: readonly ClaudeEffortLevel[] = ['high'];

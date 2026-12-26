@@ -2135,8 +2135,8 @@ export const AH_META_WORKSPACE_CONVERSION_QUARANTINED_DB_KEY = 'agentHost.worksp
 /**
  * Session-database metadata key recording whether a session is archived. Written by
  * the AH orchestrator (`AgentSideEffects` on `SessionIsArchivedChanged`) and read by
- * both the orchestrator (`AgentService` restore/list) and agents (e.g. `CopilotAgent`
- * decides whether to recreate a missing worktree vs. resume read-only for history).
+ * both the orchestrator (`AgentService` restore/list) and agents (e.g. deciding
+ * whether to recreate a missing worktree vs. resume read-only for history).
  * {@link AH_META_IS_DONE_DB_KEY} is the legacy name kept for sessions persisted before
  * the rename; readers fall back to it when {@link AH_META_IS_ARCHIVED_DB_KEY} is absent.
  */

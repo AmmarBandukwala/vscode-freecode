@@ -31,7 +31,7 @@ import type { ClientPluginCustomization, CustomizationEnablement } from '../../c
 import { CustomizationType, type Customization, type ToolCallResult } from '../../common/state/sessionState.js';
 import { IClaudeAgentSdkService } from './claudeAgentSdkService.js';
 import { buildClientMcpServers, buildOptions, toClaudeMcpServers, type ClaudeDeniedMcpServerSpec } from './claudeSdkOptions.js';
-import { claudeTransportForProvider, parseClaudeModelSelection, toClaudeSdkModelId } from './claudeModelSelection.js';
+import { toClaudeSdkModelId } from './claudeModelSelection.js';
 import { buildServerToolMcpServer, CLAUDE_SERVER_TOOL_MCP_SERVER_NAME, serverToolAllowList } from './claudeServerToolMcpServer.js';
 import { convertToolCallResult } from './clientTools/claudeClientToolResult.js';
 import { readClaudePermissionMode, restrictClaudePermissionMode } from './claudeSessionPermissionMode.js';
@@ -47,7 +47,7 @@ import { isCustomizationEnabled } from '../../common/customizationEnablement.js'
 import { scanClaudeRules } from './customizations/scan/claudeRuleScan.js';
 import { discoverClaudeMultiRootCustomizations } from './customizations/claudeMultiRootCustomizationDiscovery.js';
 import { resolvePromptToContentBlocks } from './claudePromptResolver.js';
-import type { ClaudeTransport } from './claudeProxyService.js';
+import type { IClaudeProxyHandle } from './claudeProxyService.js';
 import { SessionMcpDiscovery } from '../shared/sessionMcpDiscovery.js';
 import { parsePlugin, type IMcpServerDefinition } from '../../../agentPlugins/common/pluginParsers.js';
 import { hasClientPluginMcpDefaultCwds, readClientPluginMcpDefaultCwd } from '../../common/meta/clientPluginCustomizationMeta.js';
@@ -65,14 +65,12 @@ import { AGENT_MERGE_GITHUB_TOOL_RESTRICTION, getAgentMergeGitHubToolRestriction
  */
 export interface IMaterializeContext {
 	/**
-	 * Transport (proxy vs native) the agent resolved for this session's
-	 * provisional model, pinned here at materialize. The agent owns transport
-	 * resolution (it holds the live proxy handle and the host default mode); the
-	 * session only consumes the value and never calls back to re-resolve. A later
-	 * per-session provider switch is pushed in separately through
-	 * {@link ClaudeAgentSession.send}'s `switchTransport`.
+	 * The live loopback-proxy handle the agent resolved for this session,
+	 * pinned here at materialize. The agent owns proxy-handle resolution (it
+	 * holds the live handle); the session only consumes the value and never
+	 * calls back to re-resolve. Ordinary rebuilds reuse the pinned handle.
 	 */
-	readonly transport: ClaudeTransport;
+	readonly proxy: IClaudeProxyHandle;
 	readonly canUseTool: NonNullable<Options['canUseTool']>;
 	readonly onElicitation: OnElicitation;
 	readonly isResume: boolean;
@@ -314,99 +312,17 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 	private readonly _onDidSessionProgress = this._register(new Emitter<AgentSignal>());
 	readonly onDidSessionProgress: Event<AgentSignal> = this._onDidSessionProgress.event;
 
-	/**
-	 * Real Copilot credits (in nano-AIU) billed by CAPI for the current
-	 * turn, summed across every `/v1/messages` request the SDK made
-	 * (including subagents). Fed by {@link recordTurnCredits} from the
-	 * proxy's `onDidReportCredits`, reset at the start of each {@link send},
-	 * and attached to the turn's `ChatUsage` signal by
-	 * {@link _enrichSignalWithCredits}. Unlike the SDK's `total_cost_usd`
-	 * (an Anthropic-list-price estimate), this is what CAPI actually bills.
-	 */
-	private _currentTurnNanoAiu = 0;
-
-	/**
-	 * Transport the session materialized under (Phase 19). Defaults to `proxy`
-	 * until {@link materialize} resolves it from {@link IMaterializeContext}.
-	 * Gates {@link _enrichSignalWithCredits} so native turns never carry a
-	 * Copilot credits overlay (the proxy is the only credit source).
-	 */
-	private _transportKind: ClaudeTransport['kind'] = 'proxy';
-
-	/**
-	 * Set by {@link setModel} when a model change crosses transports (Copilot ↔
-	 * native) on an already-materialized session. Rather than hot-swapping the
-	 * live subprocess (which stays on the old transport), the switch is deferred:
-	 * the flag makes the next {@link send} pre-flight rebind. The agent resolves
-	 * the new transport at send time and hands it in via `switchTransport` (kept
-	 * in {@link _pendingSwitchTransport}); the rematerializer rebuilds onto it and
-	 * clears both on success. A failed rebuild leaves them set so the following
-	 * send retries. Exposed via {@link hasPendingTransportSwitch} so the agent
-	 * resolves a transport only when one is actually pending.
-	 */
-	private _pendingTransportSwitch = false;
 	/** The owner the live SDK process was launched for; a send after the chat changed owner relaunches it. */
 	private _materializedOwner: URI | undefined;
 
 	/**
-	 * The transport the agent resolved for a pending {@link _pendingTransportSwitch},
-	 * pushed in through {@link send}'s `switchTransport` at send time (when the
-	 * live proxy handle is current and a signed-out proxy switch throws). Consumed
-	 * by the next rebuild in preference to {@link _materializedTransport}, then
-	 * cleared once the new subprocess is live. `undefined` between the deferring
-	 * {@link setModel} and the send that supplies it.
+	 * The live loopback-proxy handle backing the current subprocess, captured
+	 * the last time {@link materialize} or the rematerializer actually built
+	 * it. Ordinary rebuilds (a tool / customization diff, a resume) reuse it
+	 * verbatim so a runtime swap of the agent's handle — e.g. a Copilot
+	 * sign-in — never reroutes the live conversation.
 	 */
-	private _pendingSwitchTransport: ClaudeTransport | undefined;
-
-	/**
-	 * The full transport (kind + any live proxy handle) that backs the current
-	 * {@link _transportKind}, captured the last time {@link materialize} or the
-	 * rematerializer actually built the subprocess. Ordinary rebuilds (a tool /
-	 * customization diff, a resume) reuse it verbatim so a runtime flip of the
-	 * host default transport — e.g. a config change or a Copilot sign-in mutating
-	 * the agent's live transport mode — never reroutes the live conversation. Only
-	 * a deliberate {@link _pendingSwitchTransport} rebuilds onto a freshly
-	 * resolved transport; this pin keeps ordinary rebuilds on the transport fixed
-	 * at materialize, never re-derived.
-	 */
-	private _materializedTransport: ClaudeTransport | undefined;
-
-	/**
-	 * Accumulate proxy-reported billed credits for the in-flight turn.
-	 * Called from {@link ClaudeAgent} for every proxy `onDidReportCredits`
-	 * routed to this session. Ignores non-positive / non-finite values.
-	 */
-	recordTurnCredits(totalNanoAiu: number): void {
-		if (Number.isFinite(totalNanoAiu) && totalNanoAiu > 0) {
-			this._currentTurnNanoAiu += totalNanoAiu;
-		}
-	}
-
-	/**
-	 * Inject the turn's accumulated Copilot credits into its `ChatUsage`
-	 * signal as `_meta.copilotUsage.totalNanoAiu` — the well-known key the
-	 * workbench prefers over `_meta.cost` when rendering per-turn credits.
-	 * All other signals pass through untouched.
-	 */
-	private _enrichSignalWithCredits(signal: AgentSignal): AgentSignal {
-		if (this._transportKind !== 'proxy' || signal.kind !== 'action' || signal.action.type !== ActionType.ChatUsage || this._currentTurnNanoAiu <= 0) {
-			return signal;
-		}
-		const usage = signal.action.usage;
-		return {
-			...signal,
-			action: {
-				...signal.action,
-				usage: {
-					...usage,
-					_meta: {
-						...usage._meta,
-						copilotUsage: { totalNanoAiu: this._currentTurnNanoAiu },
-					},
-				},
-			},
-		};
-	}
+	private _materializedProxy: IClaudeProxyHandle | undefined;
 
 	/**
 	 * Stamps the MCP {@link ToolCallContributor} onto a `ChatToolCallStart` for
@@ -610,8 +526,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		if (!this.workingDirectory) {
 			throw new Error(`Cannot materialize Claude session ${this.sessionId}: workingDirectory is required`);
 		}
-		this._transportKind = ctx.transport.kind;
-		this._materializedTransport = ctx.transport;
+		this._materializedProxy = ctx.proxy;
 
 		const permissionMode = resolveCurrentPermissionMode(this._configurationService, launchOwner, this._chatChannelUri, this._inheritedPermissionMode, this._permissionModeFallback);
 		const launchPolicyRestricted = this._isAutoApprovePolicyRestricted();
@@ -645,7 +560,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 				getUserPromptAdditionalContext: () => this._hostInstructions?.join('\n\n'),
 				onPreToolUse: (toolName, input) => this._restrictAgentMergeGitHubTool(toolName, input, agentMergeRestrictedMcpServerNames),
 			},
-			ctx.transport,
+			ctx.proxy,
 			data => this._logService.error(`[Claude SDK stderr] ${data}`),
 		);
 
@@ -678,7 +593,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 			await warm[Symbol.asyncDispose]();
 			throw err;
 		}
-		this._register(pipeline.onDidProduceSignal(s => this._onDidSessionProgress.fire(this._enrichSignalWithMcpContributor(this._enrichSignalWithCredits(s)))));
+		this._register(pipeline.onDidProduceSignal(s => this._onDidSessionProgress.fire(this._enrichSignalWithMcpContributor(s))));
 		this._pipeline = pipeline;
 		this._register(this._configurationService.onDidChatConfigChange(event => {
 			if (!event.origin || event.chat !== this._chatChannelUri.toString()) {
@@ -763,10 +678,9 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		const rebuildAbort = new AbortController();
 		let rebuildWarm: WarmQuery | undefined;
 		try {
-			// Only a staged provider switch may replace the materialized transport.
-			const rebuildTransport = this._pendingSwitchTransport ?? this._materializedTransport;
-			if (!rebuildTransport) {
-				throw new Error(`Cannot rebuild Claude session ${this.sessionId}: no transport resolved`);
+			const rebuildProxy = this._materializedProxy;
+			if (!rebuildProxy) {
+				throw new Error(`Cannot rebuild Claude session ${this.sessionId}: no proxy handle resolved`);
 			}
 			this._watchCustomizations(this.workingDirectories);
 			const rebuildPlugins = this._desiredClientPluginConfigs(launchOwner);
@@ -796,7 +710,7 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 					getUserPromptAdditionalContext: () => this._hostInstructions?.join('\n\n'),
 					onPreToolUse: (toolName, input) => this._restrictAgentMergeGitHubTool(toolName, input, rebuildAgentMergeRestrictedMcpServerNames),
 				},
-				rebuildTransport,
+				rebuildProxy,
 				data => this._logService.error(`[Claude SDK stderr] ${data}`),
 			);
 			this._logService.info(`[Claude] session ${this.sessionId}: rebuild isResume=${!!rebuildOptions.resume} agent=${rebuildOptions.agent ?? '(none)'}`);
@@ -804,12 +718,6 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 			this._pendingResumeSessionAt = undefined;
 			this._appliedMcpLaunchEnablementRevision = rebuildMcpLaunchEnablementRevision;
 			this._appliedAdditionalDirectories = this._desiredAdditionalDirectories;
-			this._transportKind = rebuildTransport.kind;
-			this._materializedTransport = rebuildTransport;
-			if (this._pendingSwitchTransport) {
-				this._pendingTransportSwitch = false;
-				this._pendingSwitchTransport = undefined;
-			}
 			this._materializedOwner = launchOwner;
 			ctx.serverToolHost?.advertise(launchOwner.toString());
 			return { warm: rebuildWarm, abortController: rebuildAbort };
@@ -955,15 +863,6 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 	/** Pre-materialize model selection accessor (read by materializer to build Options). */
 	get provisionalModel(): ModelSelection | undefined { return this._provisionalModel; }
 
-	/**
-	 * Whether a per-session provider switch is staged and awaiting the next
-	 * {@link send}. The agent reads this to decide whether to resolve a fresh
-	 * transport (it owns the live proxy handle) and push it in via `switchTransport`
-	 * — resolving one only when a switch is actually pending, so ordinary sends
-	 * never trip the signed-out proxy throw.
-	 */
-	get hasPendingTransportSwitch(): boolean { return this._pendingTransportSwitch; }
-
 	private _requirePipeline(): ClaudeSdkPipeline {
 		if (!this._pipeline) {
 			throw new Error('ClaudeAgentSession is not materialized');
@@ -1000,29 +899,15 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 	 *   The pipeline's bijective cache dedupes a no-op `setPermissionMode`,
 	 *   so this is free when nothing changed.
 	 *
-	 * When {@link hasPendingTransportSwitch} is set, the agent resolves the new
-	 * transport (it owns the live proxy handle) and passes it as `switchTransport`.
-	 * It is staged for the pre-flight rebuild below, which rebinds the subprocess
-	 * onto it. The agent resolves one only when a switch is pending, so ordinary
-	 * sends never carry a transport and the session never calls back to re-resolve.
-	 *
 	 * Model / effort are not threaded through here — the pipeline's current
 	 * model / effort (set eagerly via {@link setModel}) is whatever
 	 * the SDK has been told.
 	 */
-	async send(prompt: SDKUserMessage, turnId: string, resource: URI, workingDirectories?: readonly URI[], switchTransport?: ClaudeTransport, hostInstructions?: readonly string[], clientContext?: IAgentHostClientTelemetryContext, agentMergeTurn = false): Promise<void> {
+	async send(prompt: SDKUserMessage, turnId: string, resource: URI, workingDirectories?: readonly URI[], hostInstructions?: readonly string[], clientContext?: IAgentHostClientTelemetryContext, agentMergeTurn = false): Promise<void> {
 		const pipeline = this._requirePipeline();
 		if (workingDirectories) {
 			this._replaceDesiredWorkingDirectories(workingDirectories);
 		}
-		if (switchTransport) {
-			// Stage the agent-resolved transport for the pending switch; the
-			// pre-flight rebuild below consumes it (see the rematerializer).
-			this._pendingSwitchTransport = switchTransport;
-		}
-		// New turn: reset the per-turn credit accumulator so proxy reports
-		// for this turn's `/v1/messages` calls sum from zero.
-		this._currentTurnNanoAiu = 0;
 		const rebindReason = this._getRebindReason();
 		if (rebindReason) {
 			this._logService.info(`[Claude] session ${this.sessionId}: rebinding before turn ${turnId} for changed ${rebindReason}`);
@@ -1099,9 +984,6 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 		if (!areAdditionalWorkingDirectoriesEqual(this._appliedAdditionalDirectories, this._desiredAdditionalDirectories)) {
 			return 'additional directories';
 		}
-		if (this._pendingTransportSwitch) {
-			return 'transport switch';
-		}
 		// The chat changed owner since its process launched: relaunch with the new owner at this turn boundary.
 		if (this._materializedOwner !== undefined && !isEqual(this._materializedOwner, this._owner.get())) {
 			return 'owner';
@@ -1151,51 +1033,10 @@ export class ClaudeAgentSession extends Disposable implements IRematerializer {
 	 *   unchanged — see {@link toRuntimeEffortLevel}.
 	 *
 	 * Persistence is host-owned; callers update the overlay separately.
-	 *
-	 * A change that crosses transports (Copilot ↔ native) on a live session
-	 * defers to a rebuild on the next {@link send} rather than hot-swapping.
 	 */
 	async setModel(model: ModelSelection): Promise<void> {
 		this._provisionalModel = model;
-		// A model change that crosses transports (Copilot ↔ native) on a live
-		// session can't hot-swap — the running subprocess is pinned to the old
-		// transport. Detect that here and defer to a rebuild on the next `send`.
-		// A still-provisional session or a same-transport change resolves to
-		// `false`, preserving today's hot-swap exactly.
-		// Guard on `explicitProvider`: a bare/legacy id carries no provider of its
-		// own and the parser reports the `copilot` fallback, which must NOT
-		// masquerade as a native→proxy switch on a native session (mirrors the same
-		// guard in `resolveClaudeSessionTransport`). Only a genuinely
-		// provider-qualified id can move a live session across transports.
-		const parsed = parseClaudeModelSelection(model);
-		const crossesTransport =
-			this.isPipelineReady &&
-			parsed.explicitProvider &&
-			claudeTransportForProvider(parsed.provider) !== this._transportKind;
-		if (crossesTransport) {
-			// Cross-transport switch on a live session: the running subprocess is
-			// pinned to the old transport/credential, and pushing the new model onto
-			// it may 400 on a model that transport doesn't serve. Flag the switch and
-			// skip the hot-swap — the next `send` pre-flight rebuilds on the new
-			// transport (conversation preserved via the resume rebuild), and the
-			// rematerializer clears the flag once the new subprocess is live.
-			this._pendingTransportSwitch = true;
-			// Advance the pipeline's DESIRED model/effort (without touching the
-			// doomed old-transport Query) so the rebuild's config replay re-asserts
-			// THIS selection on the new subprocess. The resume replays the pre-switch
-			// `/model`, so skipping this lets the rebuilt subprocess silently revert
-			// to the old model on the new transport (→ `model_not_supported`).
-			this._pipeline?.bufferConfigForRebind(toClaudeSdkModelId(model), toRuntimeEffortLevel(resolveClaudeEffort(model)));
-		} else if (this._pipeline) {
-			// A same-transport hot-swap supersedes any still-pending cross-transport
-			// switch: the user has now landed on a model the live subprocess can serve,
-			// so clear the flag to spare the next `send` a needless full rebuild. The
-			// `setModel`/`setEffort` calls below re-assert this selection as the
-			// pipeline's desired config, overwriting whatever the deferred path buffered.
-			this._pendingTransportSwitch = false;
-			// Drop any transport a superseded switch's `send` had already staged, so a
-			// later ordinary rebuild can't pick it up and reroute this live session.
-			this._pendingSwitchTransport = undefined;
+		if (this._pipeline) {
 			await this._pipeline.setModel(toClaudeSdkModelId(model));
 			// Always push the resolved effort, including `undefined`. Switching
 			// to a model that does not support reasoning effort (e.g. Haiku)

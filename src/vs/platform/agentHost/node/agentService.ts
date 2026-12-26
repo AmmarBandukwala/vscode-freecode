@@ -176,7 +176,7 @@ import { IAgentHostStartupPerformance, type IAgentHostStartupMetrics, type IAgen
 import { IAgentHostOTelService } from '../common/otel/agentHostOTelService.js';
 import { AgentHostAuthenticationService, SESSION_CREDENTIAL_PRINCIPAL_KEY } from './agentHostAuthenticationService.js';
 import { updateAgentHostTelemetryLevelFromConfig } from './agentHostTelemetryService.js';
-import type { IAgentHostCopilotSkuClassification, IAgentHostCopilotSkuTelemetry } from './agentHostTelemetryReporter.js';
+
 import { AgentHostArtifactToolsConfigKey, AgentHostCanvasesEnabledConfigKey, AgentHostChatResourcesConfigKey, AgentHostCodexEnabledConfigKey, AgentHostEditTelemetryEnabledConfigKey, AgentHostExternalSessionsMode, AgentHostSessionModelOptionsConfigKey, AgentHostShowExternalSessionsConfigKey, platformRootSchema } from '../common/agentHostSchema.js';
 import { supersedeTitleGenerationStrategyForLegacyUpdate } from '../common/titleGenerationConfiguration.js';
 import { IAgentHostChangesetService, CHANGES_SUMMARY_METADATA_KEYS, getChatChangesSummaryMetadataKey, META_CHANGES_SUMMARY } from '../common/agentHostChangesetService.js';
@@ -408,7 +408,7 @@ interface IDiscoveryRegistrationObservation {
 	readonly metrics?: Required<Pick<IAgentHostStartupMetrics, 'candidateSessionCount' | 'externalSessionCount' | 'registeredSessionCount' | 'filteredSessionCount' | 'failedSessionCount' | 'incompleteSessionCount'>>;
 }
 
-type AgentHostLegacyMigrationEvent = IAgentHostCopilotSkuTelemetry & {
+type AgentHostLegacyMigrationEvent = {
 	provider: string;
 	outcome: 'migrated' | 'skipped' | 'failed' | 'declined';
 	migrationSessionId: string;
@@ -443,7 +443,7 @@ type AgentHostLegacyMigrationEvent = IAgentHostCopilotSkuTelemetry & {
 	trigger: AgentHostLegacyMigrationTrigger;
 };
 
-type AgentHostLegacyMigrationClassification = IAgentHostCopilotSkuClassification & {
+type AgentHostLegacyMigrationClassification = {
 	provider: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'The agent provider id whose legacy session was migrated (e.g. copilotcli).' };
 	outcome: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Migration outcome: migrated, skipped (eligible but not adopted), declined (unregistered and not adoptable), or failed (adoption or restore threw).' };
 	migrationSessionId: { classification: 'SystemMetaData'; purpose: 'PerformanceAndHealth'; comment: 'SHA-1 of the backend session URI, shared with client probe/open diagnostics; identifies a session, not an individual retry.' };
@@ -6414,7 +6414,7 @@ export class AgentService extends Disposable implements IAgentService {
 		// `listSessions` snapshot, so renderer-side caches don't evict a
 		// live/active session (which would close the chat view holding the
 		// in-flight response bubble). Two cases need this: a provider can
-		// transiently drop a session (e.g. `CopilotAgent.listSessions` returns
+		// transiently drop a session (e.g. a provider's `listSessions` returns
 		// an empty array right after `session/turnComplete`), and a provisional
 		// session (created but not yet materialized — see `createSession`) that
 		// has had any turn activity must stay visible until it materializes.

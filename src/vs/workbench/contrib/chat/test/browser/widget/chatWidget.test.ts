@@ -2277,7 +2277,7 @@ suite('ChatWidget', () => {
 			const removed = snapshot();
 			selected.set(archived, undefined);
 			assert.deepStrictEqual({ original, unrelatedUpdateChangedBanner, away, inlineUnderPolicy, returned, archivedUnderPolicy, otherProviderWhileArchived, archivedAfterRemoval, removed, archived: snapshot(), offeredWhileHidden, offered }, {
-				original: { visible: true, text: 'This chat is read-only because your organization requires the new Copilot experience.', action: canMove ? 'Move to Copilot' : 'Continue in Copilot', atTop: true },
+				original: { visible: true, text: 'This chat is read-only because your organization requires the new agent experience.', action: canMove ? 'Move to Agent Host' : 'Continue in Agent Host', atTop: true },
 				unrelatedUpdateChangedBanner: false,
 				away: { visible: false, text: 'This chat is read-only', action: '', atTop: true },
 				inlineUnderPolicy: { visible: false, text: 'This chat is read-only', action: '', atTop: true },
@@ -2369,7 +2369,7 @@ suite('ChatWidget', () => {
 		const banner = store.add(instantiation.createInstance(ChatReadOnlyBanner));
 		const pending = new DeferredPromise<void>();
 		let calls = 0;
-		banner.setContent({ message: 'This chat is read-only', action: { label: 'Move to Copilot', run: () => { calls++; return pending.p; } } });
+		banner.setContent({ message: 'This chat is read-only', action: { label: 'Move to Agent Host', run: () => { calls++; return pending.p; } } });
 		banner.setVisible(true);
 		const link = banner.domNode.querySelector('a')!;
 		const snapshot = () => ({ calls, disabled: link.getAttribute('aria-disabled'), tabIndex: link.tabIndex });
@@ -2429,7 +2429,7 @@ suite('ChatWidget', () => {
 			_agentHostService: { get supportsConversationImport() { return supportsConversationImport; }, initializeResult },
 			configurationService,
 			policyContinuationService: { continueInCopilot: async (resource: URI, trigger: string) => { automaticCalls.push({ resource: resource.toString(), trigger }); await automaticRun(); } },
-			// The Local move runs the Move to Copilot command, which reports its trigger.
+			// The Local move runs the Move to Agent Host command, which reports its trigger.
 			commandService: { executeCommand: (_id: string, context: { trigger: string }) => moveRun(context.trigger) },
 			inputPartDisposable: { value: { inputUri: URI.parse('vscode-chat-input:automatic-migration') } },
 			logService: { error: (message: string) => errors.push(message) },
@@ -2440,10 +2440,10 @@ suite('ChatWidget', () => {
 			widget, banner, visible, policy, archived, requestInProgress, readOnly, errors, observation, automaticCalls,
 			setHasRequests: (value: boolean) => { hasRequests = value; modelChanges.fire({ kind: 'initialize' }); },
 			setAutomaticRun: (run: () => Promise<void>) => { automaticRun = run; },
-			/** Offers Move to Copilot in the banner; `run` stands in for the command, both when the user chooses it and when it runs on its own. */
+			/** Offers Move to Agent Host in the banner; `run` stands in for the command, both when the user chooses it and when it runs on its own. */
 			setMoveAction: (run: (trigger: string) => Promise<void>) => {
 				moveRun = run;
-				banner.setContent({ ...banner.content, action: { label: 'Move to Copilot', run: () => run('manual') } });
+				banner.setContent({ ...banner.content, action: { label: 'Move to Agent Host', run: () => run('manual') } });
 			},
 			setProviderDisabled: (value: boolean) => { providerDisabled = value; configurationService.onDidChangeConfigurationEmitter.fire(upcastPartial<IConfigurationChangeEvent>({ affectsConfiguration: () => true })); },
 			setSupportsConversationImport: (value: boolean) => { supportsConversationImport = value; initializeResult.set(initializeResult.get() + 1, undefined); },
@@ -2454,7 +2454,7 @@ suite('ChatWidget', () => {
 	for (const provider of ['claude', 'codex'] as const) {
 		test(`automatically migrates displayed policy-disabled ${provider} history after the active request settles`, async () => {
 			const fixture = createAutomaticMigrationFixture({ resource: URI.from({ scheme: `agent-host-${provider}`, path: '/policy-disabled' }) });
-			fixture.banner.setContent({ ...fixture.banner.content, action: { label: 'Continue in Copilot', run: async () => { } } });
+			fixture.banner.setContent({ ...fixture.banner.content, action: { label: 'Continue in Agent Host', run: async () => { } } });
 			fixture.policy.set(true, undefined);
 			fixture.requestInProgress.set(true, undefined);
 			fixture.visible.set(true, undefined);
@@ -2472,7 +2472,7 @@ suite('ChatWidget', () => {
 	for (const isSessionsWindow of [false, true]) {
 		test(`starts automatic recovery when provider policy and history arrive in the ${isSessionsWindow ? 'Agents' : 'Editor'} window`, async () => {
 			const fixture = createAutomaticMigrationFixture({ resource: URI.parse('agent-host-claude:/hot-policy'), hasRequests: false, providerDisabled: false, isSessionsWindow });
-			fixture.banner.setContent({ ...fixture.banner.content, action: { label: 'Continue in Copilot', run: async () => { } } });
+			fixture.banner.setContent({ ...fixture.banner.content, action: { label: 'Continue in Agent Host', run: async () => { } } });
 			fixture.visible.set(true, undefined);
 			fixture.policy.set(true, undefined);
 			fixture.setHasRequests(true);
@@ -2489,7 +2489,7 @@ suite('ChatWidget', () => {
 	for (const scenario of ['hidden', 'busy', 'unmanaged', 'provider-available', 'writable', 'history-not-ready', 'archived'] as const) {
 		test(`waits while the policy-disabled source is ${scenario}`, async () => {
 			const fixture = createAutomaticMigrationFixture({ resource: URI.parse('agent-host-codex:/waiting'), hasRequests: scenario !== 'history-not-ready', providerDisabled: scenario !== 'provider-available' });
-			fixture.banner.setContent({ ...fixture.banner.content, action: { label: 'Continue in Copilot', run: async () => { } } });
+			fixture.banner.setContent({ ...fixture.banner.content, action: { label: 'Continue in Agent Host', run: async () => { } } });
 			fixture.archived.set(scenario === 'archived', undefined);
 			fixture.readOnly.set(scenario !== 'writable', undefined);
 			fixture.requestInProgress.set(scenario === 'busy', undefined);
@@ -2512,7 +2512,7 @@ suite('ChatWidget', () => {
 	test('a failed Agent Host automatic continuation retains the manual banner action', async () => {
 		const fixture = createAutomaticMigrationFixture({ resource: URI.parse('agent-host-claude:/failure') });
 		let manualCalls = 0;
-		fixture.banner.setContent({ ...fixture.banner.content, action: { label: 'Continue in Copilot', run: async () => { manualCalls++; } } });
+		fixture.banner.setContent({ ...fixture.banner.content, action: { label: 'Continue in Agent Host', run: async () => { manualCalls++; } } });
 		fixture.setAutomaticRun(async () => { throw new Error('Import failed'); });
 		fixture.policy.set(true, undefined);
 		fixture.visible.set(true, undefined);
@@ -2524,7 +2524,7 @@ suite('ChatWidget', () => {
 		link.click();
 		await timeout(0);
 		assert.deepStrictEqual({ automaticCalls: fixture.automaticCalls.length, manualCalls, message: fixture.banner.domNode.querySelector('.chat-readonly-banner-text')?.textContent, disabled: link.getAttribute('aria-disabled') }, {
-			automaticCalls: 1, manualCalls: 1, message: 'Couldn\'t move this chat to Copilot. Use Continue in Copilot to try again.', disabled: 'false',
+			automaticCalls: 1, manualCalls: 1, message: 'Couldn\'t move this chat to the Agent Host. Use Continue in Agent Host to try again.', disabled: 'false',
 		});
 	});
 
@@ -2713,7 +2713,7 @@ suite('ChatWidget', () => {
 		await timeout(0);
 		assert.deepStrictEqual({ failedCalls, message, disabled, calls, errors: fixture.errors }, {
 			failedCalls: 1,
-			message: 'Couldn\'t move this chat to Copilot. Use Move to Copilot to try again.',
+			message: 'Couldn\'t move this chat to the Agent Host. Use Move to Agent Host to try again.',
 			disabled: 'false', calls: 2, errors: ['Failed to automatically move Local chat to Copilot'],
 		});
 	});
@@ -3995,7 +3995,7 @@ suite('ChatWidget - acceptInput submission', () => {
 		addParticipant(fixture);
 		fixture.policyRequiresAgentHost.set(true, undefined);
 
-		await assert.rejects(fixture.widget.acceptInput('@participant Test request', fixture.options), /Your organization requires the new Copilot experience/);
+		await assert.rejects(fixture.widget.acceptInput('@participant Test request', fixture.options), /Your organization requires the new agent experience/);
 		assert.deepStrictEqual({ created: fixture.chatService.startNewLocalSession.callCount, opened: fixture.chatWidgetService.openSession.callCount, sent: fixture.chatService.sendRequest.callCount }, { created: 0, opened: 0, sent: 0 });
 	});
 

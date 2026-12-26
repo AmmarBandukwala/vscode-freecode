@@ -70,7 +70,7 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 			type: 'boolean',
 			default: false,
 			scope: ConfigurationScope.APPLICATION,
-			description: localize('chat.planAwareness.customizationHint.enabled', "Show a line at the top of agent instructions, skill, agent and prompt files, such as CLAUDE.md or AGENTS.md, that Copilot picks them up too. The line only appears for paid Copilot plans when you have not used Copilot in the last two weeks and hardly used it in the last four weeks, until you close it."),
+			description: localize('chat.planAwareness.customizationHint.enabled', "Show a line at the top of agent instructions, skill, agent and prompt files, such as CLAUDE.md or AGENTS.md, that the agent picks them up too. The line only appears for paid Copilot plans when you have not used Copilot in the last two weeks and hardly used it in the last four weeks, until you close it."),
 			tags: ['experimental'],
 			experiment: { mode: 'auto' },
 		},

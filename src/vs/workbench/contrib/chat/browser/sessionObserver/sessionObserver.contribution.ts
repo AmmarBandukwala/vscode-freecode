@@ -17,7 +17,7 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 			type: 'boolean',
 			default: AgentHostNextActionPredictionEnabledDefault,
 			disallowConfigurationDefault: true,
-			description: localize('chat.nextActionPrediction.enabled', "Suggest the next message or a correction in Copilot agent sessions. Suggestions can draw on your other chats. When enabled, also shares with the Copilot runtime the unsent drafts of participating Copilot chats and, from other agents' chats in the same agent host updated in the last 7 days, their titles, repositories and branches and their first and last three exchanges: your messages and the agent's final replies."),
+			description: localize('chat.nextActionPrediction.enabled', "Suggest the next message or a correction in Agent Host sessions. Suggestions can draw on your other chats. When enabled, also shares with the agent runtime the unsent drafts of participating agent chats and, from other agents' chats in the same agent host updated in the last 7 days, their titles, repositories and branches and their first and last three exchanges: your messages and the agent's final replies."),
 			scope: ConfigurationScope.APPLICATION,
 			tags: ['experimental', 'advanced'],
 			agentHost: { key: AgentHostNextActionPredictionEnabledConfigKey },
@@ -40,7 +40,7 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 		},
 		[NextActionPredictionHarnessAnswerQuestionsSettingId]: {
 			type: 'boolean',
-			markdownDescription: localize('chat.nextActionPrediction.harness.answerQuestions', "In autopilot, let Next Action Prediction answer the agent's questions with the reply it predicts for you, instead of telling the agent you are away. Copilot sessions in the agent host only."),
+			markdownDescription: localize('chat.nextActionPrediction.harness.answerQuestions', "In autopilot, let Next Action Prediction answer the agent's questions with the reply it predicts for you, instead of telling the agent you are away. Agent Host sessions only."),
 			default: false,
 			scope: ConfigurationScope.APPLICATION,
 			tags: ['experimental', 'advanced'],
@@ -48,7 +48,7 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 		},
 		[NextActionPredictionHarnessApplySteersSettingId]: {
 			type: 'boolean',
-			markdownDescription: localize('chat.nextActionPrediction.harness.applySteers', "In autopilot, let Next Action Prediction send its suggested corrections to the running agent itself. Copilot sessions in the agent host only."),
+			markdownDescription: localize('chat.nextActionPrediction.harness.applySteers', "In autopilot, let Next Action Prediction send its suggested corrections to the running agent itself. Agent Host sessions only."),
 			default: false,
 			scope: ConfigurationScope.APPLICATION,
 			tags: ['experimental', 'advanced'],

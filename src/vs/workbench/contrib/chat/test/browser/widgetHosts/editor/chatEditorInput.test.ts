@@ -304,7 +304,7 @@ suite('ChatEditorInput', () => {
 				rules = policyValue;
 				ready.complete();
 				if (required) {
-					await assert.rejects(pending, /organization requires the new Copilot experience/);
+					await assert.rejects(pending, /organization requires the new agent experience/);
 				} else {
 					assert.strictEqual((await pending)?.model, model);
 				}

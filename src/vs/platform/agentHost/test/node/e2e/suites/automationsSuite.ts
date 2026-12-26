@@ -13,7 +13,6 @@ import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { GITHUB_COPILOT_PROTECTED_RESOURCE } from '../../../../common/agent.js';
 import { AGENT_HOST_AUTOMATIONS_ENABLED_CONFIG_KEY } from '../../../../common/automationConfig.js';
 import { supportsAgentHostAutonomousAutomations } from '../../../../common/meta/agentHostAutomationsMeta.js';
-import { SessionConfigKey } from '../../../../common/sessionConfigKeys.js';
 import type { FetchAutomationRunsResult, InitializeResult, ListAutomationTriggerDefinitionsResult, RunAutomationResult, SubscribeResult } from '../../../../common/state/protocol/commands.js';
 import { AutomationOperation, type AutomationDefinition, type AutomationEntry } from '../../../../common/state/protocol/state.js';
 import { AutomationRunStatus } from '../../../../common/state/protocol/channels-automation-run/state.js';
@@ -593,60 +592,4 @@ export function defineAutomationsTests(context: IAgentHostE2ETestContext): void 
 			runs: [second.resource, first.resource],
 		});
 	});
-
-	if (context.tier === 'parity' && config.provider === 'copilotcli') {
-		test('an automation run restores Mode and Approvals after host restart', async function () {
-			this.timeout(240_000);
-			const workspace = createTestDirectory(join(tmpdir(), 'ahp-automation-session-config-'));
-			context.tempDirs.push(workspace);
-			await initializeRoot('automations-session-config');
-			await openAutomationGates();
-			await subscribeCatalog();
-			const resource = automationResource('session-config');
-			const requestedConfig = {
-				[SessionConfigKey.Mode]: 'autopilot',
-				[SessionConfigKey.AutoApprove]: 'assisted',
-			};
-			await createAutomation(resource, {
-				...buildDefinition('Configured run'),
-				session: {
-					provider: config.provider,
-					workingDirectories: [URI.file(workspace).toString()],
-					config: requestedConfig,
-				},
-			});
-
-			await context.restartServer();
-			await initializeRoot('automations-session-config-verify');
-			await context.client.call('authenticate', {
-				channel: ROOT_STATE_URI,
-				resource: GITHUB_COPILOT_PROTECTED_RESOURCE.resource,
-				token: config.githubToken ?? resolveGitHubToken(),
-			}, 30_000);
-			await openAutomationGates();
-			const restored = entryFor(await subscribeCatalog(), resource);
-			const run = await context.client.call<RunAutomationResult>('runAutomation', {
-				channel: AUTOMATION_CATALOG_URI,
-				automation: resource,
-				requestId: `request-${generateUuid()}`,
-			}, 30_000);
-			const primarySession = await subscribeToPrimarySession(run.resource);
-			let createdSession = await fetchSessionWithChat(context.client, primarySession);
-			await retry(async () => {
-				createdSession = await fetchSessionWithChat(context.client, primarySession);
-				assert.strictEqual(createdSession.turns.at(-1)?.state, 'complete');
-			}, 100, 300);
-
-			assert.deepStrictEqual({
-				restoredConfig: restored?.definition.session.config,
-				sessionConfig: {
-					mode: createdSession.config?.values[SessionConfigKey.Mode],
-					autoApprove: createdSession.config?.values[SessionConfigKey.AutoApprove],
-				},
-			}, {
-				restoredConfig: requestedConfig,
-				sessionConfig: requestedConfig,
-			});
-		});
-	}
 }

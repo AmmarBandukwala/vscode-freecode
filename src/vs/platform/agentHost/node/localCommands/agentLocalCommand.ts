@@ -8,7 +8,7 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { COPILOT_CLI_AGENT_PROVIDER_ID } from '../../common/agent.js';
-import { parseCopilotAgentSlashCommand } from '../../common/copilotAgentSlashCommand.js';
+import { parseAgentSlashCommand } from '../../common/agentSlashCommand.js';
 import { getEffectiveAgents } from '../../common/customAgents.js';
 import { toCommandCompletionAttachmentMeta } from '../../common/meta/agentCompletionAttachmentMeta.js';
 import { readAgentCustomizationMeta } from '../../common/meta/agentCustomizationMeta.js';
@@ -55,7 +55,7 @@ export class AgentLocalCommand extends Disposable implements ILocalChatCommand {
 	}
 
 	tryHandle(request: ILocalChatCommandRequest): ILocalChatCommandHandling | undefined {
-		const name = parseCopilotAgentSlashCommand(request.text);
+		const name = parseAgentSlashCommand(request.text);
 		const target = name !== undefined ? getAgentCommandTarget(this._context.getState(request.turnChannel), request.turnChannel) : undefined;
 		if (name === undefined || !target) {
 			return undefined;

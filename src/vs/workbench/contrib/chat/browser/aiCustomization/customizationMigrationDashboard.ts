@@ -366,7 +366,7 @@ export class CustomizationMigrationDashboard extends Disposable {
 				? localize('migrationsCompletedDescription', "Your customizations are ready.")
 				: guidanceOnly
 					? localize('migrationsGuidanceDescription', "These customizations cannot be migrated automatically. Use Learn More for guidance on updating them.")
-					: localize('migrationsDescription', "Copilot's new agent runtime uses different formats and locations for some customizations. Review and migrate the affected items below."),
+					: localize('migrationsDescription', "The new agent runtime uses different formats and locations for some customizations. Review and migrate the affected items below."),
 			overview.hasIgnoredGroups === true,
 			supportsAgentMigration ? () => {
 				this.callbacks.actionClicked('agentMigrationClicked');
@@ -498,7 +498,7 @@ export class CustomizationMigrationDashboard extends Disposable {
 		if (item.categoryId === CustomizationMigrationCategoryId.ToolSets) {
 			return {
 				summary: localize('replaceToolSet', "Replace Tool Set"),
-				reason: localize('toolSetMigrationManualReviewReason', "Tool sets are deprecated and are not supported by the Copilot harness."),
+				reason: localize('toolSetMigrationManualReviewReason', "Tool sets are deprecated and are not supported by the Agent Host harness."),
 				guidance: item.storage === PromptsStorage.user
 					? localize('toolSetMigrationManualReviewGuidance', "Move the tool selection, not the file. Configure supported tools directly in a custom agent or the Tools tab, or use an agent plugin for a shared workflow.")
 					: localize('extensionToolSetMigrationManualReviewGuidance', "Ask the extension publisher to replace this tool set with supported tools, a custom agent, or an agent plugin."),
@@ -509,7 +509,7 @@ export class CustomizationMigrationDashboard extends Disposable {
 		}
 		return {
 			summary: localize('replaceChatParticipant', "Replace Chat Participant"),
-			reason: localize('chatParticipantMigrationManualReviewReason', "Chat participants are deprecated and are not supported by the Copilot harness."),
+			reason: localize('chatParticipantMigrationManualReviewReason', "Chat participants are deprecated and are not supported by the Agent Host harness."),
 			guidance: localize('chatParticipantMigrationManualReviewGuidance', "Ask the extension publisher whether it provides an agent plugin, MCP server, or extension tools. Use a custom agent when the integration needs an ongoing specialist role."),
 			learnMoreLabel: localize('learnHowToReplaceChatParticipants', "Learn how to replace chat participants"),
 			sourceLabel,

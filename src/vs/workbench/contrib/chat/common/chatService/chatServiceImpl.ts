@@ -716,10 +716,10 @@ export class ChatService extends Disposable implements IChatService {
 			historyStatus = derived<IChatSessionHistoryStatus | undefined>(reader => revoked.read(reader) ? {
 				kind: 'history',
 				message: policyBlocked.read(reader)
-					? localize('chat.agentHost.policyDisabled', "Your organization has disabled this agent. This conversation is read-only. Continue in Copilot to copy the conversation and keep the original.")
+					? localize('chat.agentHost.policyDisabled', "Your organization has disabled this agent. This conversation is read-only. Continue in the Agent Host to copy the conversation and keep the original.")
 					: localize('chat.agentHost.policyRemoved', "This agent is available again. This open chat is still read-only."),
 				action: {
-					label: localize('chat.agentHost.continueInCopilot', "Continue in Copilot"),
+					label: localize('chat.agentHost.continueInCopilot', "Continue in Agent Host"),
 					run: () => this.commandService.executeCommand<void>(CONTINUE_AGENT_HOST_CHAT_IN_COPILOT_ACTION_ID, sessionResource),
 				},
 			} : providedHistoryStatus?.read(reader));

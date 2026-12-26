@@ -326,7 +326,7 @@ function createChangeset(changes: readonly ISessionFileChange[], failedRepositor
 }
 
 const DOCS_URI = URI.file('/workspace/vscode-docs');
-const COPILOT_URI = URI.file('/workspace/vscode/extensions/copilot');
+const GITHUB_AUTH_URI = URI.file('/workspace/vscode/extensions/github-authentication');
 
 function createRepositoriesWorkspace(): ISessionWorkspace {
 	const workspace = createWorkspace();
@@ -336,7 +336,7 @@ function createRepositoriesWorkspace(): ISessionWorkspace {
 		folders: [...workspace.folders, { root: DOCS_URI, workingDirectory: DOCS_URI, name: 'vscode-docs', description: undefined, gitRepository: docsRepository }],
 		repositories: [
 			{ root: WORKSPACE_URI, folder: WORKSPACE_URI, kind: SessionRepositoryKind.Folder },
-			{ root: COPILOT_URI, folder: WORKSPACE_URI, kind: SessionRepositoryKind.Nested, gitRepository: { uri: COPILOT_URI, workTreeUri: undefined, branchName: 'main', baseBranchName: 'main', gitHubInfo: constObservable<IGitHubInfo | undefined>(undefined) } },
+			{ root: GITHUB_AUTH_URI, folder: WORKSPACE_URI, kind: SessionRepositoryKind.Nested, gitRepository: { uri: GITHUB_AUTH_URI, workTreeUri: undefined, branchName: 'main', baseBranchName: 'main', gitHubInfo: constObservable<IGitHubInfo | undefined>(undefined) } },
 			{ root: DOCS_URI, folder: DOCS_URI, kind: SessionRepositoryKind.Folder },
 		],
 	};
@@ -637,7 +637,7 @@ const SAMPLE_CHANGES = [
 const REPOSITORY_CHANGES = [
 	createFileChange('src/vs/workbench/contrib/sessionChanges/browser/changesView.ts', 'modified', 42, 18),
 	createFileChange('src/vs/workbench/contrib/sessionChanges/browser/changesRepositoryPicker.ts', 'added', 210, 0),
-	createFileChange('src/extension/prompts/node/agentPrompt.ts', 'modified', 8, 3, COPILOT_URI.path),
+	createFileChange('src/extension/prompts/node/agentPrompt.ts', 'modified', 8, 3, GITHUB_AUTH_URI.path),
 	createFileChange('release-notes/v1_120.md', 'modified', 24, 2, DOCS_URI.path),
 	createFileChange('docs/agents/projects.md', 'added', 96, 0, DOCS_URI.path),
 ];
@@ -745,7 +745,7 @@ export default defineThemedFixtureGroup({ path: 'sessions/changes/' }, {
 
 	Repositories_List: defineComponentFixture({
 		labels: { kind: 'screenshot' },
-		expectedVisualDescriptions: ['The changed files are grouped under three root rows, vscode, extensions/copilot and vscode-docs, each with its files listed below it with paths relative to that repository.'],
+		expectedVisualDescriptions: ['The changed files are grouped under three root rows, vscode, extensions/github-authentication and vscode-docs, each with its files listed below it with paths relative to that repository.'],
 		render: ctx => renderChangesView(ctx, {
 			viewMode: ChangesViewMode.List,
 			changes: REPOSITORY_CHANGES,

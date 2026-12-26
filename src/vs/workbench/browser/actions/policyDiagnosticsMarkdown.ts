@@ -14,7 +14,7 @@ export interface IAgentHostPolicyReadinessGap extends IAgentHostPolicyGap {
 
 export function agentHostPolicyReadiness(gaps: readonly IAgentHostPolicyReadinessGap[], managedSandboxEnforced: boolean): string {
 	let content = `## ${localize('policyReadiness.title', "Agent Host Policy Readiness")}\n\n`;
-	content += localize('policyReadiness.scope', "Only requirements from your currently applied enterprise policies are shown here. Unconfigured policies and known permissive values are excluded. This check covers Copilot Agent Host on this machine, not remote hosts, Claude, or Codex.") + '\n\n';
+	content += localize('policyReadiness.scope', "Only requirements from your currently applied enterprise policies are shown here. Unconfigured policies and known permissive values are excluded. This check covers the Agent Host on this machine, not remote hosts, Claude, or Codex.") + '\n\n';
 	const notEnforced = gaps.filter(gap => gap.status === 'notEnforced');
 	const needsVerification = gaps.filter(gap => gap.status !== 'notEnforced');
 	const gapTable = (entries: readonly IAgentHostPolicyReadinessGap[]): string => markdownTable(
@@ -38,7 +38,7 @@ export function agentHostPolicyReadiness(gaps: readonly IAgentHostPolicyReadines
 	content += (managedSandboxEnforced
 		? localize('policyReadiness.runtimeSandboxRequired', "An enterprise-required Agent Host sandbox is active. Local cannot satisfy this runtime sandbox requirement.")
 		: localize('policyReadiness.runtimeSandboxNotRequired', "No enterprise-required Agent Host sandbox is active.")) + '\n\n';
-	content += localize('policyReadiness.harnessPolicy', "ChatEditorPreferCopilotHarness controls chat.editor.preferCopilotHarness: enabling it prefers Copilot when a new chat would otherwise use Local. It is a preference, not a harness lock; disabling it does not require Local or prohibit explicit or remembered Copilot choices. Existing sessions and the enterprise-required sandbox behavior are unchanged. Requiring a particular harness needs a separate enforcement contract, not an inference from this readiness report.") + '\n\n';
+	content += localize('policyReadiness.harnessPolicy', "ChatEditorPreferCopilotHarness controls chat.editor.preferCopilotHarness: enabling it prefers the Agent Host when a new chat would otherwise use Local. It is a preference, not a harness lock; disabling it does not require Local or prohibit explicit or remembered Agent Host choices. Existing sessions and the enterprise-required sandbox behavior are unchanged. Requiring a particular harness needs a separate enforcement contract, not an inference from this readiness report.") + '\n\n';
 	return content;
 }
 

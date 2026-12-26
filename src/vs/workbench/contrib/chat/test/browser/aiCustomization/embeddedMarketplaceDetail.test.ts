@@ -257,7 +257,7 @@ suite('EmbeddedMarketplaceDetail', () => {
 		}, {
 			calls: ['install:review', 'prompt:Review this change'],
 			label: 'Review this change',
-			ariaLabel: 'Install Repository review and start a new Copilot session with prompt: Review this change',
+			ariaLabel: 'Install Repository review and start a new agent session with prompt: Review this change',
 			ariaBusy: null,
 		});
 	});

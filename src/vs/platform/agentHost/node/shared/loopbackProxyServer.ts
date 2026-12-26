@@ -25,9 +25,8 @@ export interface IProxyInFlight {
 /**
  * The shared, refcounted runtime exposed to subclasses while servicing
  * requests and minting handles. `state` is the subclass-owned mutable
- * payload (e.g. the current GitHub token) created once per bind by
- * {@link LoopbackProxyServer.createState} from the seed supplied to the
- * `acquire()` call that triggered the bind.
+ * payload created once per bind by {@link LoopbackProxyServer.createState}
+ * from the seed supplied to the `acquire()` call that triggered the bind.
  */
 export interface ILoopbackProxyRuntime<TState> {
 	/** e.g. `http://127.0.0.1:54321` — no trailing slash. */
@@ -42,8 +41,7 @@ export interface ILoopbackProxyRuntime<TState> {
 
 /**
  * Minimal handle every loopback proxy hands back from `start()`. Subclasses
- * are free to widen this with extra members (e.g. `setToken`,
- * `providerBaseUrl`).
+ * are free to widen this with extra members (e.g. `providerBaseUrl`).
  *
  * **Subprocess ownership invariant.** Callers that hand `baseUrl` / `nonce`
  * to a subprocess MUST kill that subprocess before calling `dispose()` —
@@ -103,8 +101,8 @@ export function readProxyRequestBody(req: http.IncomingMessage): Promise<string>
  *
  * `TState` is the subclass-owned per-bind mutable state; `TSeed` is the
  * value each `acquire()` caller threads into `createState()` so the state
- * is born valid (e.g. with a real GitHub token rather than a placeholder).
- * It defaults to `void` for proxies whose state needs no seed.
+ * is born valid. It defaults to `void` for proxies whose state needs no
+ * seed.
  *
  * Lifecycle: the first `start()` binds a single shared server; concurrent
  * `start()` calls share that bind. Each handle holds a refcount; when the

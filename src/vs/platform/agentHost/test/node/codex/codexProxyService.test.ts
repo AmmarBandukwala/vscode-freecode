@@ -124,15 +124,13 @@ function get(url: string, headers?: Record<string, string>): Promise<{ status: n
 
 // #endregion
 
-const TOKEN = 'gh-test-token';
-
 suite('CodexProxyService', () => {
 
 	ensureNoDisposablesAreLeakedInTestSuite();
 
 	async function withProxy(fn: (handle: { baseUrl: string; nonce: string }) => Promise<void>, local?: FakeLocalResponsesUpstream, byok?: FakeByokResponsesUpstream): Promise<void> {
 		const service = new CodexProxyService(new NullLogService(), local ?? new FakeLocalResponsesUpstream(), byok ?? new FakeByokResponsesUpstream());
-		const handle = await service.start(TOKEN);
+		const handle = await service.start();
 		try {
 			await fn(handle);
 		} finally {

@@ -10,18 +10,16 @@
  * file would layer on Claude-specific assertions as the provider grows.
  *
  * Runs by default in deterministic replay mode against committed fixtures (no
- * token, no network). To re-record against real CAPI, set
+ * token, no network). To re-record against the real upstream, set
  * `AGENT_HOST_REPLAY_RECORD=1`. The Claude SDK is resolved automatically from
  * the dev dependency in `node_modules/@anthropic-ai/claude-agent-sdk`.
  *
  *   AGENT_HOST_REPLAY_RECORD=1 ./scripts/test-integration.sh --run \
  *     src/vs/platform/agentHost/test/node/e2e/providers/claudeAgentHostE2E.integrationTest.ts
  *
- * **Recording authentication:** token from `GITHUB_TOKEN` (preferred) or `gh auth
- * token`. Either works — the agent host's `CopilotApiService` discovers the
- * user's CAPI endpoint via `GET /copilot_internal/user` and uses the GitHub
- * token directly as a Bearer credential, the same pattern as the
- * `@github/copilot` CLI. Replay needs no credential.
+ * **Recording authentication:** the replay proxy forwards model traffic to the
+ * upstream the host is configured with, so recording needs whatever credential
+ * that upstream requires. Replay needs no credential.
  */
 
 import { existsSync } from 'fs';
@@ -93,8 +91,8 @@ const CLAUDE_CONFIG: IAgentHostE2EProviderConfig = {
 	supportsSideChatsE2E: true,
 	fileDeleteReplayUnstableOnWindows: true,
 	// Plan mode is wired (`ExitPlanMode` interactive tool exists) but the
-	// shared test's Copilot-flavoured prompt doesn't reliably drive Claude
-	// to invoke it. TODO: rework the prompt for Claude conventions.
+	// shared test's prompt doesn't reliably drive Claude to invoke it.
+	// TODO: rework the prompt for Claude conventions.
 	supportsMultipleChats: true,
 	supportsInitialTitle: true,
 	supportsChatFork: true,

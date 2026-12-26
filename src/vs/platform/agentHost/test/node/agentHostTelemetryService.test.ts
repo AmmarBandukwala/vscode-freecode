@@ -23,7 +23,6 @@ import { CapturingTelemetryService } from '../../../telemetry/test/common/testTe
 import { AgentHostTelemetryLevelConfigKey, telemetryLevelToAgentHostConfigValue } from '../../common/agentHostSchema.js';
 import { AgentHostRestrictedTelemetrySender, IAgentHostGitHubTelemetryContext, IAgentHostRestrictedTelemetry, IAgentHostInternalTelemetryContext, IAgentHostRestrictedTelemetryContext, TelemetryProps } from '../../node/agentHostRestrictedTelemetry.js';
 import { AgentHostTelemetryService, createAgentHostTelemetryService, type IAgentHostTelemetryService, updateAgentHostTelemetryLevelFromConfig } from '../../node/agentHostTelemetryService.js';
-import { AgentHostInternalTelemetrySender } from '../../node/agentHostMicrosoftTelemetry.js';
 
 class TestTelemetryService extends CapturingTelemetryService<ITelemetryData | undefined> {
 	constructor() {
@@ -160,7 +159,6 @@ suite('AgentHostTelemetryService', () => {
 				// A collector key sends events to the telemetry collector through the request service.
 				...(collectorRequestService ? { aiConfig: { ariaKey: 'test-key' } } : {}),
 			} as IProductService,
-			fileService,
 			loggerService: localDisposables.add(new NullLoggerService()),
 			logService,
 			disposables: localDisposables,
@@ -230,7 +228,6 @@ suite('AgentHostTelemetryService', () => {
 				appSettingsHome: URI.from({ scheme: Schemas.inMemory, path: '/User' }),
 			} as INativeEnvironmentService,
 			productService: { _serviceBrand: undefined, version: '1.130.0' } as IProductService,
-			fileService,
 			loggerService: localDisposables.add(new NullLoggerService()),
 			logService,
 			disposables: localDisposables,
@@ -238,47 +235,9 @@ suite('AgentHostTelemetryService', () => {
 		assert.strictEqual((service as unknown as { _restricted: AgentHostRestrictedTelemetrySender | undefined })._restricted, undefined);
 	});
 
-	test('uses the built-in Copilot manifest version for internal telemetry', async () => {
-		const localDisposables = disposables.add(new DisposableStore());
-		const logService = new NullLogService();
-		const fileService = localDisposables.add(new FileService(logService));
-		const fileSystemProvider = localDisposables.add(new InMemoryFileSystemProvider());
-		localDisposables.add(fileService.registerProvider(Schemas.file, fileSystemProvider));
-		await fileService.createFolder(URI.file('/extensions/copilot'));
-		await fileService.writeFile(URI.file('/extensions/copilot/package.json'), VSBuffer.fromString(JSON.stringify({ version: '0.58.0' })));
-
-		const service = await createAgentHostTelemetryService({
-			environmentService: {
-				isBuilt: true,
-				disableTelemetry: false,
-				appRoot: '/app',
-				extensionsPath: '/extensions',
-				builtinExtensionsPath: '/extensions',
-				userHome: URI.file('/home'),
-				tmpDir: URI.file('/tmp'),
-				userDataPath: '/user-data',
-				appSettingsHome: URI.file('/User'),
-			} as INativeEnvironmentService,
-			productService: {
-				_serviceBrand: undefined,
-				version: '1.130.0',
-				enableTelemetry: true,
-				aiConfig: { ariaKey: 'test-key' },
-			} as IProductService,
-			fileService,
-			loggerService: localDisposables.add(new NullLoggerService()),
-			logService,
-			disposables: localDisposables,
-		});
-		const restricted = (service as unknown as { _restricted: AgentHostRestrictedTelemetrySender })._restricted;
-		const internalSender = (restricted as unknown as { _internalSink: AgentHostInternalTelemetrySender })._internalSink;
-
-		assert.strictEqual((internalSender as unknown as { _options: { extensionVersion: string | undefined } })._options.extensionVersion, '0.58.0');
-	});
-
 	test('uses the launch telemetry level before a client connects and only becomes more restrictive', () => {
 		const delegate = new TestTelemetryService();
-		const service = disposables.add(new AgentHostTelemetryService(delegate, undefined, undefined, undefined, TelemetryLevel.USAGE));
+		const service = disposables.add(new AgentHostTelemetryService(delegate, undefined, TelemetryLevel.USAGE));
 		const levelChanges: TelemetryLevel[] = [];
 		disposables.add(service.onDidChangeTelemetryLevel(level => levelChanges.push(level)));
 
@@ -312,14 +271,14 @@ suite('AgentHostTelemetryService', () => {
 		const sink = new TestRestrictedSink();
 		const service = disposables.add(new AgentHostTelemetryService(delegate, sink));
 
-		service.setCommonProperty('copilotSku', 'copilot_for_business_seat');
+		service.setCommonProperty('agentMode', 'agent');
 		const afterSet = { delegate: { ...delegate.commonProperties }, restricted: { ...sink.commonProperties } };
-		service.setCommonProperty('copilotSku', undefined);
+		service.setCommonProperty('agentMode', undefined);
 
 		assert.deepStrictEqual({ afterSet, afterClear: { delegate: delegate.commonProperties, restricted: sink.commonProperties } }, {
 			afterSet: {
-				delegate: { copilotSku: 'copilot_for_business_seat' },
-				restricted: { copilotSku: 'copilot_for_business_seat' },
+				delegate: { agentMode: 'agent' },
+				restricted: { agentMode: 'agent' },
 			},
 			afterClear: {
 				delegate: {},
@@ -353,16 +312,6 @@ suite('AgentHostTelemetryService', () => {
 		service.updateTelemetryLevel(TelemetryLevel.USAGE);
 
 		assert.strictEqual(service.telemetryLevel, TelemetryLevel.ERROR);
-	});
-
-	test('adds the Copilot SDK and runtime versions as common properties', () => {
-		const delegate = new TestTelemetryService();
-		disposables.add(new AgentHostTelemetryService(delegate, undefined, '1.0.9-preview.3', '1.0.78'));
-
-		assert.deepStrictEqual(delegate.commonProperties, {
-			'common.copilotSdkVersion': '1.0.9-preview.3',
-			'common.copilotRuntimeVersion': '1.0.78',
-		});
 	});
 
 	test('updates telemetry level from root config string enum', () => {

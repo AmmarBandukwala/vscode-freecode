@@ -125,7 +125,7 @@ export function isPluginSourceSupported(kind: PluginSourceKind): boolean {
 
 export function checkPluginSourceSupported(kind: PluginSourceKind): void {
 	if (!isPluginSourceSupported(kind)) {
-		throw new Error(localize('archivePluginNotSupported', "Archive-based plugins cannot be installed by the Local harness. Switch to the Copilot harness to install this plugin."));
+		throw new Error(localize('archivePluginNotSupported', "Archive-based plugins cannot be installed by the Local harness. Switch to the Agent Host harness to install this plugin."));
 	}
 }
 

@@ -16,7 +16,7 @@ import { LOCAL_MODEL_SUPPORTED_TARGETS, type LocalModelTarget } from './shim/con
 import type { IServingAccess } from './shim/servingAccess.js';
 import type { LocalModelThinkingSupport } from './localModelThinking.js';
 
-/** Settings the provider reads live at dispatch time; pushed by `CopilotAgent` whenever root config changes. */
+/** Settings the provider reads live at dispatch time; pushed via {@link ILocalModelProvider.updateLiveConfig} whenever root config changes. */
 export interface ILocalModelLiveConfig {
 	/** `chat.copilot.localModel.enabled`. The request handler changes only at the next client start, so the dispatch-time gate must close at once. */
 	readonly enabled: boolean;
@@ -34,7 +34,7 @@ export interface ILocalModelSessionConfigContribution {
 	readonly models: ILocalModelProviderModelConfig[];
 }
 
-/** One direct-selection model row, which `CopilotAgent._publishModels` turns into an `IAgentModelInfo` with `vscode.localModel` meta. */
+/** One direct-selection model row, which the model catalogue turns into an `IAgentModelInfo` with `vscode.localModel` meta. */
 export interface ILocalModelModelRow {
 	/** Provider-local model id: the `llama-server` alias, sent as `body.model`; selected as `vscode-on-device/<id>`, which equals `install.modelId` in status. */
 	readonly id: string;

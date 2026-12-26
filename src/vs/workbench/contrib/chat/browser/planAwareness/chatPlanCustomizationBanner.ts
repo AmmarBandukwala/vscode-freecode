@@ -45,7 +45,7 @@ const $ = dom.$;
 const USE_COPILOT_FROM_CUSTOMIZATION_ACTION_ID = 'workbench.action.chat.planAwareness.useCopilotFromCustomization';
 const USE_COPILOT_FROM_BANNER_COMMAND_ID = '_chat.planAwareness.useCopilotFromBanner';
 
-const customizationBannerVisible = new RawContextKey<boolean>('chatPlanCustomizationBannerVisible', false, { type: 'boolean', description: localize('chatPlanCustomizationBannerVisible', "True when the active editor shows that Copilot follows its agent instructions, skill, agent or prompt.") });
+const customizationBannerVisible = new RawContextKey<boolean>('chatPlanCustomizationBannerVisible', false, { type: 'boolean', description: localize('chatPlanCustomizationBannerVisible', "True when the active editor shows that the agent follows its instructions, skill, agent or prompt.") });
 
 /** The space between the banner and the first line of the file, and the scroll bar. */
 const BANNER_SPACING = 8;
@@ -408,10 +408,10 @@ export class ChatPlanCustomizationBanner extends Disposable implements IWorkbenc
 
 function getCustomizationKindText(kind: CustomizationFileKind): string {
 	switch (kind) {
-		case 'instructions': return localize('planAwareness.fileBanner.instructions', "Copilot picks up your instruction files");
-		case 'skill': return localize('planAwareness.fileBanner.skill', "Copilot picks up your skill files");
-		case 'agent': return localize('planAwareness.fileBanner.agent', "Copilot picks up your agent files");
-		case 'prompt': return localize('planAwareness.fileBanner.prompt', "Copilot picks up your prompt files");
+		case 'instructions': return localize('planAwareness.fileBanner.instructions', "The agent picks up your instruction files");
+		case 'skill': return localize('planAwareness.fileBanner.skill', "The agent picks up your skill files");
+		case 'agent': return localize('planAwareness.fileBanner.agent', "The agent picks up your agent files");
+		case 'prompt': return localize('planAwareness.fileBanner.prompt', "The agent picks up your prompt files");
 	}
 }
 

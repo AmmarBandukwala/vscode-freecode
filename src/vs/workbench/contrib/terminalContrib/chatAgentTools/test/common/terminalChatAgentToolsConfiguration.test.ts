@@ -70,7 +70,7 @@ suite('Terminal chat agent tools configuration', () => {
 		);
 	});
 
-	test('adds sandbox search keywords and ordering to settings consumed by the Agent Host Copilot sandbox', () => {
+	test('adds sandbox search keywords and ordering to settings consumed by the Agent Host sandbox', () => {
 		const settingIds = [
 			[AgentSandboxSettingId.AgentSandboxEnabled, 10],
 			[AgentSandboxSettingId.AgentSandboxAllowNetwork, 20],
@@ -120,7 +120,7 @@ suite('Terminal chat agent tools configuration', () => {
 				presentation: [undefined, false, true].map(value => setting.managedSettingsPresentation?.(key => key === managedKey ? value : undefined)),
 			};
 		}), settings.map(([, , description]) => ({
-			description: `${description} Applies only to the Copilot Agent Host harness.`,
+			description: `${description} Applies only to the Agent Host harness.`,
 			policy: undefined,
 			presentation: [undefined, false, undefined],
 		})));
@@ -140,7 +140,7 @@ suite('Terminal chat agent tools configuration', () => {
 		});
 	});
 
-	test('registers Copilot user-configured paths and warns about legacy filesystem settings', () => {
+	test('registers agent sandbox user-configured paths and warns about legacy filesystem settings', () => {
 		const setting = terminalChatAgentToolsConfiguration[AgentSandboxSettingId.AgentSandboxUserConfiguredPaths];
 		assert.deepStrictEqual({
 			description: setting.markdownDescription,
@@ -164,7 +164,7 @@ suite('Terminal chat agent tools configuration', () => {
 			restricted: true,
 			additionalProperties: false,
 			legacy: Array.from({ length: 2 }, () => [
-				'This setting will be deprecated soon. For the Copilot Agent Host sandbox, use `#chat.agent.sandbox.fileSystem.userConfiguredPaths#` instead.', true, undefined,
+				'This setting will be deprecated soon. For the Agent Host sandbox, use `#chat.agent.sandbox.fileSystem.userConfiguredPaths#` instead.', true, undefined,
 			]),
 		});
 
@@ -252,7 +252,7 @@ suite('Terminal chat agent tools configuration', () => {
 			};
 		}), [true, { enableWeakerNestedSandbox: false }].map(defaultValue => ({
 			deprecated: undefined,
-			deprecationMessage: 'This setting will be deprecated soon. It does not apply to the Copilot Agent Host sandbox.',
+			deprecationMessage: 'This setting will be deprecated soon. It does not apply to the Agent Host sandbox.',
 			showInSettings: true,
 			default: defaultValue,
 			restricted: true,

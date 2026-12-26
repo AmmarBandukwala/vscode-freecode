@@ -672,11 +672,11 @@ suite('PluginInstallService', () => {
 
 	suite('archive plugins', () => {
 		for (const operation of ['installPlugin', 'updatePlugin'] as const) {
-			test(`${operation} explains that archive plugins require the Copilot harness without installing`, async () => {
+			test(`${operation} explains that archive plugins require the Agent Host harness without installing`, async () => {
 				const { service, state } = createService({ marketplaceTrusted: false });
 				const plugin = createPlugin({ sourceDescriptor: { kind: PluginSourceKind.Archive } });
 
-				await assert.rejects(service[operation](plugin), /Archive-based plugins cannot be installed by the Local harness\. Switch to the Copilot harness/);
+				await assert.rejects(service[operation](plugin), /Archive-based plugins cannot be installed by the Local harness\. Switch to the Agent Host harness/);
 
 				assert.deepStrictEqual({
 					addedPlugins: state.addedPlugins,

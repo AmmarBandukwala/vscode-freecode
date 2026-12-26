@@ -54,7 +54,7 @@ suite('Agent Host PR test selection', () => {
 			'.vscode/extensions/vscode-selfhost-test-provider/package-lock.json',
 			'test/sanity/package.json',
 			'.eslint-plugin-local/package.json',
-			'src/vs/platform/agentHost/node/copilot/copilotAgent.ts',
+			'src/vs/platform/agentHost/node/claude/claudeAgent.ts',
 			'src/vs/base/common/async.ts',
 		]) {
 			const { outputs } = await detect([{ filename }]);
@@ -79,7 +79,7 @@ suite('Agent Host PR test selection', () => {
 			'src/vs/platform/agentHost/test/node/e2e/suites/newSuite.ts',
 			'src/vs/platform/agentHost/test/node/e2e/captures/new.yaml',
 			'src/vs/platform/agentHost/test/node/e2e/providers/__snapshots__/new.prompt.md',
-			'src/vs/platform/agentHost/test/node/providerIntegration/copilotOtel.integrationTest.ts',
+			'src/vs/platform/agentHost/test/node/providerIntegration/codexPermissions.integrationTest.ts',
 			'src/vs/platform/agentHost/test/node/agentHostTestProfile.ts',
 			'src/vs/platform/agentHost/test/common/agent.test.ts',
 			'test/integration/agentHost/runner.ts',
@@ -90,7 +90,7 @@ suite('Agent Host PR test selection', () => {
 			'scripts/test-agent-host-e2e.bat',
 			'scripts/test-integration.sh',
 			'scripts/test-integration.bat',
-			'build/agent-sdk/agents/copilot/package.json',
+			'build/agent-sdk/agents/claude/package.json',
 			'build/azure-pipelines/linux/setup-env.sh',
 			'build/lib/test/agentHostTestSelection.test.ts',
 			'package.json',
@@ -103,7 +103,7 @@ suite('Agent Host PR test selection', () => {
 			'remote/pnpm-lock.yaml',
 			'remote/pnpm-workspace.yaml',
 			'remote/.pnpmfile.mjs',
-			'extensions/copilot/package.json',
+			'extensions/github-authentication/package.json',
 			'.nvmrc',
 			'product.json',
 		];

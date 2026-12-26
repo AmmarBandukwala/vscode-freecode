@@ -14,7 +14,7 @@ import { IAgentHostEnablementService } from '../../../../../../platform/agentHos
 import { IAgentHostService } from '../../../../../../platform/agentHost/common/agentService.js';
 import { AgentHostDefaultUrlAllowRulesConfigKey, AgentHostTerminalIgnoreDefaultAutoApproveRulesConfigKey, TERMINAL_AUTO_APPROVE_SETTING_ID, TERMINAL_IGNORE_DEFAULT_AUTO_APPROVE_RULES_SETTING_ID, URL_AUTO_APPROVE_SETTING_ID } from '../../../../../../platform/agentHost/common/agentHostSchema.js';
 import { SessionConfigKey } from '../../../../../../platform/agentHost/common/sessionConfigKeys.js';
-import { AgentHostCopilotExecutionSubagentEnabledSettingId, AgentHostCopilotExecutionSubagentModelSettingId, AgentHostCopilotLocalMemoryEnabledSettingId, AgentHostCopilotMemoryModeSettingId, AgentHostCopilotModelCapabilityOverridesSettingId, AgentHostCopilotProgressUpdatesPromptSettingId, AgentHostCopilotSdkLogLevelSettingId, AgentHostOpus48PromptEnabledSettingId, CopilotSearchSubagentEnabledSettingId, CopilotSearchSubagentGrepNudgeSettingId, CopilotSearchSubagentModelSettingId, CopilotExploreAgentEnabledSettingId, AgentHostShellToolInitScriptEnabledSettingId, CopilotAdaptivePromptCacheVariantSettingId, CopilotCompactionAtRunEndEnabledSettingId, CopilotContextManagementVariantSettingId, CopilotHydraFusionHistoryScoringEnabledSettingId, CopilotSecurityReviewSecretDetectionEnabledSettingId, CopilotCodeReviewAgentEnabledSettingId, CopilotClaudeAdvisorEnabledSettingId, CopilotCliConfigKey, CopilotIndexedSearchEnabledSettingId, CopilotLocalIndexEnabledSettingId } from '../../../../../../platform/agentHost/common/copilotCliConfig.js';
+import { AgentHostShellToolInitScriptEnabledSettingId, CopilotCliConfigKey } from '../../../../../../platform/agentHost/common/copilotCliConfig.js';
 import { IAgentSubscription } from '../../../../../../platform/agentHost/common/state/agentSubscription.js';
 import type { ClientAnnotationsAction, INotification, IRootConfigChangedAction, SessionAction, TerminalAction } from '../../../../../../platform/agentHost/common/state/sessionActions.js';
 import type { ConfigPropertySchema, RootState } from '../../../../../../platform/agentHost/common/state/sessionState.js';
@@ -111,33 +111,11 @@ function makeRootStateWithSchema(properties: Record<string, ConfigPropertySchema
 
 /** The full schema an up-to-date host advertises for the forwarded keys. */
 const fullSchema: Record<string, ConfigPropertySchema> = {
-	[CopilotCliConfigKey.CopilotSdkLogLevel]: { type: 'string', title: 'Copilot SDK Log Level' },
-	[CopilotCliConfigKey.Opus48Prompt]: { type: 'boolean', title: 'Opus 4.8 Agent Prompt' },
-	[CopilotCliConfigKey.AdaptivePromptCacheVariant]: { type: 'string', title: 'Adaptive Prompt Cache Variant' },
-	[CopilotCliConfigKey.CompactionAtRunEnd]: { type: 'boolean', title: 'Compaction at Run End' },
-	[CopilotCliConfigKey.ContextManagementVariant]: { type: 'string', title: 'Context Management Variant' },
-	[CopilotCliConfigKey.HydraFusionHistoryScoring]: { type: 'boolean', title: 'HydraFusion History Scoring' },
-	[CopilotCliConfigKey.SecurityReviewSecretDetection]: { type: 'boolean', title: 'Security Review Secret Detection' },
-	[CopilotCliConfigKey.CodeReviewAgent]: { type: 'boolean', title: 'Copilot Code Review Agent' },
-	[CopilotCliConfigKey.ProgressUpdatesPrompt]: { type: 'boolean', title: 'Progress Updates Prompt' },
-	[CopilotCliConfigKey.ProgressUpdatesPromptDefaultControlled]: { type: 'boolean', title: 'Progress Updates Prompt Default Control' },
-	[CopilotCliConfigKey.ClaudeAdvisor]: { type: 'boolean', title: 'Claude Advisor Tool' },
-	[CopilotCliConfigKey.IndexedSearch]: { type: 'boolean', title: 'Indexed Search' },
-	[CopilotCliConfigKey.SearchSubagent]: { type: 'boolean', title: 'Search Subagent' },
-	[CopilotCliConfigKey.SearchSubagentGrepNudge]: { type: 'boolean', title: 'Search Subagent Grep Nudge' },
-	[CopilotCliConfigKey.SearchSubagentModel]: { type: 'string', title: 'Search Subagent Model' },
-	[CopilotCliConfigKey.ExploreAgent]: { type: 'boolean', title: 'Explore Agent' },
-	[CopilotCliConfigKey.ExecutionSubagent]: { type: 'boolean', title: 'Runtime Execution Subagent' },
-	[CopilotCliConfigKey.ExecutionSubagentModel]: { type: 'string', title: 'Runtime Execution Subagent Model' },
-	[CopilotCliConfigKey.ExecutionSubagentDefaultControlled]: { type: 'boolean', title: 'Runtime Execution Subagent Default Control' },
-	[CopilotCliConfigKey.ExecutionSubagentModelDefaultControlled]: { type: 'boolean', title: 'Runtime Execution Subagent Model Default Control' },
-	[CopilotCliConfigKey.LocalIndexEnabled]: { type: 'boolean', title: 'Local Session Index' },
-	[CopilotCliConfigKey.LocalMemory]: { type: 'boolean', title: 'Local Copilot Memory' },
-	[CopilotCliConfigKey.MemoryMode]: { type: 'string', title: 'Copilot Memory Placement' },
-	[CopilotCliConfigKey.MemoryModeDefaultControlled]: { type: 'boolean', title: 'Copilot Memory Placement Default Control' },
-	[CopilotCliConfigKey.AutoModeTierOverride]: { type: 'string', title: 'Auto Optimize for Override' },
-	[CopilotCliConfigKey.ModelCapabilityOverrides]: { type: 'object', title: 'Model Capability Overrides' },
 	[CopilotCliConfigKey.EnableShellInitScript]: { type: 'boolean', title: 'Shell Init Script' },
+	[CopilotCliConfigKey.LocalModelEnabled]: { type: 'boolean', title: 'On-Device Models' },
+	[CopilotCliConfigKey.LocalModelUseInAuto]: { type: 'boolean', title: 'Use On-Device Model in Auto' },
+	[CopilotCliConfigKey.LocalModelLlamaServerPath]: { type: 'string', title: 'llama-server Path' },
+	[CopilotCliConfigKey.LocalModelAccountGate]: { type: 'boolean', title: 'On-Device Models Allowed for Account' },
 };
 
 /** Two microtask hops: one for the await on computeValue, one for the dispatch. */
@@ -397,12 +375,12 @@ suite('AgentHostCopilotCliSettingsContribution', () => {
 				[URL_AUTO_APPROVE_SETTING_ID]: { 'https://client.test': true },
 				[TERMINAL_AUTO_APPROVE_SETTING_ID]: { echo: true },
 				[TERMINAL_IGNORE_DEFAULT_AUTO_APPROVE_RULES_SETTING_ID]: false,
-				[AgentHostCopilotSdkLogLevelSettingId]: 'trace',
+				[AgentHostShellToolInitScriptEnabledSettingId]: true,
 			}, null, undefined, remoteAuthority);
 			agentHostService.setRootState(makeRootStateWithSchema({
 				[SessionConfigKey.Permissions]: { type: 'object', title: 'Permissions' },
 				[AgentHostTerminalIgnoreDefaultAutoApproveRulesConfigKey]: { type: 'boolean', title: 'Ignore Default Terminal Rules' },
-				[CopilotCliConfigKey.CopilotSdkLogLevel]: fullSchema[CopilotCliConfigKey.CopilotSdkLogLevel],
+				[CopilotCliConfigKey.EnableShellInitScript]: fullSchema[CopilotCliConfigKey.EnableShellInitScript],
 			}, {
 				[SessionConfigKey.Permissions]: { allow: ['Shell(remote *)', 'WebFetch(remote.test)'], ask: ['Shell(echo *)'] },
 				[AgentHostTerminalIgnoreDefaultAutoApproveRulesConfigKey]: true,
@@ -423,379 +401,46 @@ suite('AgentHostCopilotCliSettingsContribution', () => {
 			results.push({ initial, afterSettingsChange, restarted: agentHostService.dispatchedActions.map(({ action }) => (action as IRootConfigChangedAction).config) });
 		}
 		assert.deepStrictEqual(results, ['ssh-remote+host', 'dev-container+container'].map(() => ({
-			initial: [{ [CopilotCliConfigKey.CopilotSdkLogLevel]: 'trace' }],
+			initial: [{ [CopilotCliConfigKey.EnableShellInitScript]: true }],
 			afterSettingsChange: [],
-			restarted: [{ [CopilotCliConfigKey.CopilotSdkLogLevel]: 'trace' }],
+			restarted: [{ [CopilotCliConfigKey.EnableShellInitScript]: true }],
 		})));
 	});
 
-	test('forwards the experimentation settings into root config once the schema advertises them', async () => {
-		// The capability-overrides value exercises the whole per-entry surface
-		// (family, effort, tool filters) plus the '*' wildcard — the forwarder
-		// must pass the object through structurally unchanged.
-		const capabilityOverrides = {
-			'preview-model-x': { family: 'claude-opus-4-8', reasoningEffort: 'high', availableTools: ['builtin:*'], excludedTools: ['mcp:*'], promptOverrideFile: '/prompts/evaluation.yaml' },
-			'*': { reasoningEffort: 'medium' },
-		};
+	test('forwards the shell init and on-device model settings once the schema advertises them', async () => {
 		const { agentHostService } = setup(disposables, {
-			[AgentHostCopilotSdkLogLevelSettingId]: 'trace',
-			[AgentHostOpus48PromptEnabledSettingId]: true,
-			[CopilotAdaptivePromptCacheVariantSettingId]: ' ttl_select_refresh ',
-			[CopilotCompactionAtRunEndEnabledSettingId]: true,
-			[CopilotContextManagementVariantSettingId]: ' 300k ',
-			[CopilotHydraFusionHistoryScoringEnabledSettingId]: true,
-			[CopilotSecurityReviewSecretDetectionEnabledSettingId]: true,
-			[CopilotCodeReviewAgentEnabledSettingId]: true,
-			[AgentHostCopilotProgressUpdatesPromptSettingId]: true,
-			[CopilotClaudeAdvisorEnabledSettingId]: true,
-			[CopilotIndexedSearchEnabledSettingId]: false,
-			[CopilotSearchSubagentEnabledSettingId]: true,
-			[CopilotSearchSubagentGrepNudgeSettingId]: true,
-			[CopilotSearchSubagentModelSettingId]: 'gpt-5',
-			[CopilotExploreAgentEnabledSettingId]: false,
-			[AgentHostCopilotExecutionSubagentEnabledSettingId]: true,
-			[AgentHostCopilotExecutionSubagentModelSettingId]: ' exec-agent-b ',
-			[CopilotLocalIndexEnabledSettingId]: false,
-			[AgentHostCopilotModelCapabilityOverridesSettingId]: capabilityOverrides,
-			[AgentHostCopilotLocalMemoryEnabledSettingId]: true,
-			[AgentHostCopilotMemoryModeSettingId]: 'user-prompt',
-			'github.copilot.chat.autoModeTierOverride': 'intelligence',
 			[AgentHostShellToolInitScriptEnabledSettingId]: true,
+			[LocalModelEnabledSettingId]: true,
+			[LocalModelLlamaServerPathSettingId]: ' /opt/llama/llama-server ',
 		});
 		agentHostService.setRootState(makeRootStateWithSchema(fullSchema));
 		await flush();
 
 		// The shared forwarder dispatches one RootConfigChanged per key; merge them
 		// and assert the full forwarded set (order-independent).
-		assert.strictEqual(agentHostService.dispatchedActions.length, 27);
+		assert.strictEqual(agentHostService.dispatchedActions.length, 5);
 		const merged = Object.assign({}, ...agentHostService.dispatchedActions.map(a => (a.action as IRootConfigChangedAction).config));
 		assert.deepStrictEqual(merged, {
-			[CopilotCliConfigKey.CopilotSdkLogLevel]: 'trace',
-			[CopilotCliConfigKey.Opus48Prompt]: true,
-			[CopilotCliConfigKey.AdaptivePromptCacheVariant]: 'ttl_select_refresh',
-			[CopilotCliConfigKey.CompactionAtRunEnd]: true,
-			[CopilotCliConfigKey.ContextManagementVariant]: '300k',
-			[CopilotCliConfigKey.HydraFusionHistoryScoring]: true,
-			[CopilotCliConfigKey.SecurityReviewSecretDetection]: true,
-			[CopilotCliConfigKey.CodeReviewAgent]: true,
-			[CopilotCliConfigKey.ProgressUpdatesPrompt]: true,
-			[CopilotCliConfigKey.ProgressUpdatesPromptDefaultControlled]: false,
-			[CopilotCliConfigKey.ClaudeAdvisor]: true,
-			[CopilotCliConfigKey.IndexedSearch]: false,
-			[CopilotCliConfigKey.SearchSubagent]: true,
-			[CopilotCliConfigKey.SearchSubagentGrepNudge]: true,
-			[CopilotCliConfigKey.SearchSubagentModel]: 'gpt-5',
-			[CopilotCliConfigKey.ExploreAgent]: false,
-			[CopilotCliConfigKey.ExecutionSubagent]: true,
-			[CopilotCliConfigKey.ExecutionSubagentModel]: 'exec-agent-b',
-			[CopilotCliConfigKey.ExecutionSubagentDefaultControlled]: false,
-			[CopilotCliConfigKey.ExecutionSubagentModelDefaultControlled]: false,
-			[CopilotCliConfigKey.LocalIndexEnabled]: false,
-			[CopilotCliConfigKey.LocalMemory]: true,
-			[CopilotCliConfigKey.MemoryMode]: 'user-prompt',
-			[CopilotCliConfigKey.MemoryModeDefaultControlled]: false,
-			[CopilotCliConfigKey.AutoModeTierOverride]: 'intelligence',
-			[CopilotCliConfigKey.ModelCapabilityOverrides]: capabilityOverrides,
 			[CopilotCliConfigKey.EnableShellInitScript]: true,
+			[CopilotCliConfigKey.LocalModelEnabled]: true,
+			[CopilotCliConfigKey.LocalModelUseInAuto]: false,
+			[CopilotCliConfigKey.LocalModelLlamaServerPath]: '/opt/llama/llama-server',
+			[CopilotCliConfigKey.LocalModelAccountGate]: false,
 		});
 	});
 
 	test('forwards only the keys an older host advertises', async () => {
 		const { agentHostService } = setup(disposables, {
-			[AgentHostCopilotSdkLogLevelSettingId]: 'trace',
-			[AgentHostOpus48PromptEnabledSettingId]: true,
+			[AgentHostShellToolInitScriptEnabledSettingId]: true,
 		});
 		agentHostService.setRootState(makeRootStateWithSchema({
-			[CopilotCliConfigKey.Opus48Prompt]: { type: 'boolean', title: 'Opus 4.8 Agent Prompt' },
+			[CopilotCliConfigKey.LocalModelEnabled]: fullSchema[CopilotCliConfigKey.LocalModelEnabled],
 		}));
 		await flush();
 
 		assert.strictEqual(agentHostService.dispatchedActions.length, 1);
 		assert.deepStrictEqual((agentHostService.dispatchedActions[0].action as IRootConfigChangedAction).config, {
-			[CopilotCliConfigKey.Opus48Prompt]: true,
-		});
-	});
-
-	test('forwards runtime execution settings and resets independently of the extension-native setting', async () => {
-		const { agentHostService, configurationService } = setup(disposables, {
-			'github.copilot.chat.executionSubagent.enabled': true,
-			'github.copilot.chat.executionSubagent.model': 'extension-model',
-		});
-		agentHostService.setRootState(makeRootStateWithSchema({
-			[CopilotCliConfigKey.ExecutionSubagent]: fullSchema[CopilotCliConfigKey.ExecutionSubagent],
-			[CopilotCliConfigKey.ExecutionSubagentModel]: fullSchema[CopilotCliConfigKey.ExecutionSubagentModel],
-		}));
-		await flush();
-
-		for (const [settingId, value] of [
-			[AgentHostCopilotExecutionSubagentEnabledSettingId, true],
-			[AgentHostCopilotExecutionSubagentModelSettingId, ' exec-agent-b '],
-			[AgentHostCopilotExecutionSubagentModelSettingId, '   '],
-			[AgentHostCopilotExecutionSubagentEnabledSettingId, false],
-		] as const) {
-			await configurationService.setUserConfiguration(settingId, value);
-			configurationService.onDidChangeConfigurationEmitter.fire({
-				source: ConfigurationTarget.USER,
-				affectedKeys: new Set([settingId]),
-				change: { keys: [settingId], overrides: [] },
-				affectsConfiguration: key => key === settingId,
-			});
-			await flush();
-		}
-
-		assert.deepStrictEqual(agentHostService.dispatchedActions.map(a => (a.action as IRootConfigChangedAction).config), [
-			{ [CopilotCliConfigKey.ExecutionSubagent]: false },
-			{ [CopilotCliConfigKey.ExecutionSubagentModel]: 'gpt-5.6-luna' },
-			{ [CopilotCliConfigKey.ExecutionSubagent]: true },
-			{ [CopilotCliConfigKey.ExecutionSubagentModel]: 'exec-agent-b' },
-			{ [CopilotCliConfigKey.ExecutionSubagentModel]: '' },
-			{ [CopilotCliConfigKey.ExecutionSubagent]: false },
-		]);
-	});
-
-	test('forwards default provenance independently for execution settings, including overrides equal to defaults', async () => {
-		const results: Record<string, Record<string, unknown>> = {};
-		for (const settingId of [AgentHostCopilotExecutionSubagentEnabledSettingId, AgentHostCopilotExecutionSubagentModelSettingId]) {
-			for (const scope of [undefined, 'applicationValue', 'userValue', 'policyValue', 'memoryValue'] as const) {
-				const configurationService = new class extends TestConfigurationService {
-					override inspect<T>(key: string): IConfigurationValue<T> {
-						const value = this.getValue<T>(key);
-						return {
-							value,
-							defaultValue: value,
-							...(key === settingId && scope ? { [scope]: value } : {}),
-						};
-					}
-				}({
-					[AgentHostCopilotExecutionSubagentEnabledSettingId]: false,
-					[AgentHostCopilotExecutionSubagentModelSettingId]: 'gpt-5.6-luna',
-				});
-				const { agentHostService } = setup(disposables, {}, null, configurationService);
-				agentHostService.setRootState(makeRootStateWithSchema({
-					[CopilotCliConfigKey.ExecutionSubagentDefaultControlled]: fullSchema[CopilotCliConfigKey.ExecutionSubagentDefaultControlled],
-					[CopilotCliConfigKey.ExecutionSubagentModelDefaultControlled]: fullSchema[CopilotCliConfigKey.ExecutionSubagentModelDefaultControlled],
-				}));
-				await flush();
-				results[`${settingId}:${scope ?? 'default'}`] = Object.assign({}, ...agentHostService.dispatchedActions.map(a => (a.action as IRootConfigChangedAction).config));
-			}
-		}
-
-		const expected: Record<string, Record<string, unknown>> = {};
-		for (const settingId of [AgentHostCopilotExecutionSubagentEnabledSettingId, AgentHostCopilotExecutionSubagentModelSettingId]) {
-			for (const scope of ['default', 'applicationValue', 'userValue', 'policyValue', 'memoryValue']) {
-				expected[`${settingId}:${scope}`] = {
-					[CopilotCliConfigKey.ExecutionSubagentDefaultControlled]: scope === 'default' || settingId !== AgentHostCopilotExecutionSubagentEnabledSettingId,
-					[CopilotCliConfigKey.ExecutionSubagentModelDefaultControlled]: scope === 'default' || settingId !== AgentHostCopilotExecutionSubagentModelSettingId,
-				};
-			}
-		}
-		assert.deepStrictEqual(results, expected);
-	});
-
-	test('updates execution setting provenance when an explicit override is added and removed', async () => {
-		const { agentHostService, configurationService } = setup(disposables, {});
-		agentHostService.setRootState(makeRootStateWithSchema({
-			[CopilotCliConfigKey.ExecutionSubagentDefaultControlled]: fullSchema[CopilotCliConfigKey.ExecutionSubagentDefaultControlled],
-			[CopilotCliConfigKey.ExecutionSubagentModelDefaultControlled]: fullSchema[CopilotCliConfigKey.ExecutionSubagentModelDefaultControlled],
-		}));
-		await flush();
-		for (const [settingId, value] of [
-			[AgentHostCopilotExecutionSubagentEnabledSettingId, false],
-			[AgentHostCopilotExecutionSubagentModelSettingId, ''],
-			[AgentHostCopilotExecutionSubagentEnabledSettingId, undefined],
-			[AgentHostCopilotExecutionSubagentModelSettingId, undefined],
-		] as const) {
-			await configurationService.setUserConfiguration(settingId, value);
-			configurationService.onDidChangeConfigurationEmitter.fire({
-				source: ConfigurationTarget.USER,
-				affectedKeys: new Set([settingId]),
-				change: { keys: [settingId], overrides: [] },
-				affectsConfiguration: key => key === settingId,
-			});
-			await flush();
-		}
-		assert.deepStrictEqual(agentHostService.dispatchedActions.map(a => (a.action as IRootConfigChangedAction).config), [
-			{ [CopilotCliConfigKey.ExecutionSubagentDefaultControlled]: true },
-			{ [CopilotCliConfigKey.ExecutionSubagentModelDefaultControlled]: true },
-			{ [CopilotCliConfigKey.ExecutionSubagentDefaultControlled]: false },
-			{ [CopilotCliConfigKey.ExecutionSubagentModelDefaultControlled]: false },
-			{ [CopilotCliConfigKey.ExecutionSubagentDefaultControlled]: true },
-			{ [CopilotCliConfigKey.ExecutionSubagentModelDefaultControlled]: true },
-		]);
-	});
-
-	test('forwards progress-update prompt provenance, including an override equal to the default', async () => {
-		const results: Record<string, unknown> = {};
-		for (const scope of [undefined, 'applicationValue', 'userValue', 'policyValue', 'memoryValue'] as const) {
-			const configurationService = new class extends TestConfigurationService {
-				override inspect<T>(key: string): IConfigurationValue<T> {
-					const value = this.getValue<T>(key);
-					return {
-						value,
-						defaultValue: value,
-						...(key === AgentHostCopilotProgressUpdatesPromptSettingId && scope ? { [scope]: value } : {}),
-					};
-				}
-			}({ [AgentHostCopilotProgressUpdatesPromptSettingId]: false });
-			const { agentHostService } = setup(disposables, {}, null, configurationService);
-			agentHostService.setRootState(makeRootStateWithSchema({
-				[CopilotCliConfigKey.ProgressUpdatesPromptDefaultControlled]: fullSchema[CopilotCliConfigKey.ProgressUpdatesPromptDefaultControlled],
-			}));
-			await flush();
-			results[scope ?? 'default'] = Object.assign({}, ...agentHostService.dispatchedActions.map(a => (a.action as IRootConfigChangedAction).config))[CopilotCliConfigKey.ProgressUpdatesPromptDefaultControlled];
-		}
-
-		assert.deepStrictEqual(results, { default: true, applicationValue: false, userValue: false, policyValue: false, memoryValue: false });
-	});
-
-	test('forwards the local index default and subsequent setting changes', async () => {
-		const { agentHostService, configurationService } = setup(disposables, {});
-		agentHostService.setRootState(makeRootStateWithSchema({
-			[CopilotCliConfigKey.LocalIndexEnabled]: fullSchema[CopilotCliConfigKey.LocalIndexEnabled],
-		}));
-		await flush();
-
-		for (const value of [false, true]) {
-			await configurationService.setUserConfiguration(CopilotLocalIndexEnabledSettingId, value);
-			configurationService.onDidChangeConfigurationEmitter.fire({
-				source: ConfigurationTarget.USER,
-				affectedKeys: new Set([CopilotLocalIndexEnabledSettingId]),
-				change: { keys: [CopilotLocalIndexEnabledSettingId], overrides: [] },
-				affectsConfiguration: key => key === CopilotLocalIndexEnabledSettingId,
-			});
-			await flush();
-		}
-
-		assert.deepStrictEqual(agentHostService.dispatchedActions.map(a => (a.action as IRootConfigChangedAction).config), [
-			{ [CopilotCliConfigKey.LocalIndexEnabled]: true },
-			{ [CopilotCliConfigKey.LocalIndexEnabled]: false },
-			{ [CopilotCliConfigKey.LocalIndexEnabled]: true },
-		]);
-	});
-
-	test('forwards the indexed search default and subsequent setting changes', async () => {
-		const { agentHostService, configurationService } = setup(disposables, {});
-		agentHostService.setRootState(makeRootStateWithSchema({
-			[CopilotCliConfigKey.IndexedSearch]: fullSchema[CopilotCliConfigKey.IndexedSearch],
-		}));
-		await flush();
-
-		for (const value of [false, true]) {
-			await configurationService.setUserConfiguration(CopilotIndexedSearchEnabledSettingId, value);
-			configurationService.onDidChangeConfigurationEmitter.fire({
-				source: ConfigurationTarget.USER,
-				affectedKeys: new Set([CopilotIndexedSearchEnabledSettingId]),
-				change: { keys: [CopilotIndexedSearchEnabledSettingId], overrides: [] },
-				affectsConfiguration: key => key === CopilotIndexedSearchEnabledSettingId,
-			});
-			await flush();
-		}
-
-		assert.deepStrictEqual(agentHostService.dispatchedActions.map(a => (a.action as IRootConfigChangedAction).config), [
-			{ [CopilotCliConfigKey.IndexedSearch]: true },
-			{ [CopilotCliConfigKey.IndexedSearch]: false },
-			{ [CopilotCliConfigKey.IndexedSearch]: true },
-		]);
-	});
-
-	test('forwards search and Explore defaults and subsequent setting changes independently', async () => {
-		const { agentHostService, configurationService } = setup(disposables, {});
-		agentHostService.setRootState(makeRootStateWithSchema({
-			[CopilotCliConfigKey.SearchSubagent]: fullSchema[CopilotCliConfigKey.SearchSubagent],
-			[CopilotCliConfigKey.SearchSubagentGrepNudge]: fullSchema[CopilotCliConfigKey.SearchSubagentGrepNudge],
-			[CopilotCliConfigKey.SearchSubagentModel]: fullSchema[CopilotCliConfigKey.SearchSubagentModel],
-			[CopilotCliConfigKey.ExploreAgent]: fullSchema[CopilotCliConfigKey.ExploreAgent],
-		}));
-		await flush();
-
-		for (const [setting, value] of [
-			[CopilotSearchSubagentEnabledSettingId, true],
-			[CopilotSearchSubagentGrepNudgeSettingId, true],
-			[CopilotSearchSubagentModelSettingId, 'gpt-5'],
-			[CopilotExploreAgentEnabledSettingId, false],
-			[CopilotSearchSubagentModelSettingId, ''],
-			[CopilotExploreAgentEnabledSettingId, true],
-			[CopilotSearchSubagentEnabledSettingId, false],
-			[CopilotSearchSubagentGrepNudgeSettingId, false],
-		] as const) {
-			await configurationService.setUserConfiguration(setting, value);
-			configurationService.onDidChangeConfigurationEmitter.fire({
-				source: ConfigurationTarget.USER,
-				affectedKeys: new Set([setting]),
-				change: { keys: [setting], overrides: [] },
-				affectsConfiguration: key => key === setting,
-			});
-			await flush();
-		}
-
-		assert.deepStrictEqual(agentHostService.dispatchedActions.map(a => (a.action as IRootConfigChangedAction).config), [
-			{ [CopilotCliConfigKey.SearchSubagent]: false },
-			{ [CopilotCliConfigKey.SearchSubagentGrepNudge]: false },
-			{ [CopilotCliConfigKey.SearchSubagentModel]: '' },
-			{ [CopilotCliConfigKey.ExploreAgent]: true },
-			{ [CopilotCliConfigKey.SearchSubagent]: true },
-			{ [CopilotCliConfigKey.SearchSubagentGrepNudge]: true },
-			{ [CopilotCliConfigKey.SearchSubagentModel]: 'gpt-5' },
-			{ [CopilotCliConfigKey.ExploreAgent]: false },
-			{ [CopilotCliConfigKey.SearchSubagentModel]: '' },
-			{ [CopilotCliConfigKey.ExploreAgent]: true },
-			{ [CopilotCliConfigKey.SearchSubagent]: false },
-			{ [CopilotCliConfigKey.SearchSubagentGrepNudge]: false },
-		]);
-	});
-
-	test('forwards local memory only when preview features are allowed', async () => {
-		const memorySchema = {
-			[CopilotCliConfigKey.LocalMemory]: fullSchema[CopilotCliConfigKey.LocalMemory],
-		};
-		const mergedConfig = (service: MockAgentHostService) => Object.assign({}, ...service.dispatchedActions.map(a => (a.action as IRootConfigChangedAction).config));
-		const { agentHostService: defaultHost } = setup(disposables, {});
-		defaultHost.setRootState(makeRootStateWithSchema(memorySchema, {
-			[CopilotCliConfigKey.LocalMemory]: true,
-		}));
-		const { agentHostService, defaultAccountService } = setup(disposables, {
-			[AgentHostCopilotLocalMemoryEnabledSettingId]: true,
-		}, { chat_preview_features_enabled: false });
-		agentHostService.setRootState(makeRootStateWithSchema(memorySchema));
-		await flush();
-		const policyDisabled = mergedConfig(agentHostService);
-
-		agentHostService.dispatchedActions.length = 0;
-		defaultAccountService.setPreviewFeaturesEnabled(true);
-		await flush();
-
-		assert.deepStrictEqual({
-			defaultOff: mergedConfig(defaultHost),
-			policyDisabled,
-			policyEnabled: mergedConfig(agentHostService),
-		}, {
-			defaultOff: { [CopilotCliConfigKey.LocalMemory]: false },
-			policyDisabled: { [CopilotCliConfigKey.LocalMemory]: false },
-			policyEnabled: { [CopilotCliConfigKey.LocalMemory]: true },
-		});
-	});
-
-	test('forwards the preview review features only when preview features are allowed', async () => {
-		const schema = {
-			[CopilotCliConfigKey.SecurityReviewSecretDetection]: fullSchema[CopilotCliConfigKey.SecurityReviewSecretDetection],
-			[CopilotCliConfigKey.CodeReviewAgent]: fullSchema[CopilotCliConfigKey.CodeReviewAgent],
-		};
-		const forwarded = (service: MockAgentHostService) => Object.assign({}, ...service.dispatchedActions.map(a => (a.action as IRootConfigChangedAction).config));
-		const { agentHostService, defaultAccountService } = setup(disposables, {
-			[CopilotSecurityReviewSecretDetectionEnabledSettingId]: true,
-			[CopilotCodeReviewAgentEnabledSettingId]: true,
-		}, { chat_preview_features_enabled: false });
-		agentHostService.setRootState(makeRootStateWithSchema(schema));
-		await flush();
-		const policyDisabled = forwarded(agentHostService);
-
-		agentHostService.dispatchedActions.length = 0;
-		defaultAccountService.setPreviewFeaturesEnabled(true);
-		await flush();
-
-		assert.deepStrictEqual({ policyDisabled, policyEnabled: forwarded(agentHostService) }, {
-			policyDisabled: { [CopilotCliConfigKey.SecurityReviewSecretDetection]: false, [CopilotCliConfigKey.CodeReviewAgent]: false },
-			policyEnabled: { [CopilotCliConfigKey.SecurityReviewSecretDetection]: true, [CopilotCliConfigKey.CodeReviewAgent]: true },
+			[CopilotCliConfigKey.LocalModelEnabled]: false,
 		});
 	});
 
@@ -844,8 +489,7 @@ suite('AgentHostCopilotCliSettingsContribution', () => {
 
 	test('does not dispatch to a host whose schema does not advertise any key', async () => {
 		const { agentHostService } = setup(disposables, {
-			[AgentHostCopilotSdkLogLevelSettingId]: 'trace',
-			[AgentHostOpus48PromptEnabledSettingId]: true,
+			[AgentHostShellToolInitScriptEnabledSettingId]: true,
 		});
 		agentHostService.setRootState(makeRootStateWithSchema({}));
 		await flush();
@@ -867,38 +511,16 @@ suite('AgentHostCopilotCliSettingsContribution', () => {
 
 	test('does not re-dispatch when the root config already carries structurally equal values', async () => {
 		const { agentHostService } = setup(disposables, {
-			[AgentHostCopilotSdkLogLevelSettingId]: 'trace',
-			[AgentHostOpus48PromptEnabledSettingId]: true,
-			[AgentHostCopilotModelCapabilityOverridesSettingId]: { 'preview-model-x': { family: 'claude-opus-4-8' } },
+			[AgentHostShellToolInitScriptEnabledSettingId]: false,
+			[LocalModelEnabledSettingId]: true,
+			[LocalModelLlamaServerPathSettingId]: '/opt/llama/llama-server',
 		});
 		agentHostService.setRootState(makeRootStateWithSchema(fullSchema, {
-			[CopilotCliConfigKey.CopilotSdkLogLevel]: 'trace',
-			[CopilotCliConfigKey.Opus48Prompt]: true,
-			[CopilotCliConfigKey.AdaptivePromptCacheVariant]: '',
-			[CopilotCliConfigKey.CompactionAtRunEnd]: false,
-			[CopilotCliConfigKey.ContextManagementVariant]: '',
-			[CopilotCliConfigKey.HydraFusionHistoryScoring]: false,
-			[CopilotCliConfigKey.SecurityReviewSecretDetection]: false,
-			[CopilotCliConfigKey.CodeReviewAgent]: false,
-			[CopilotCliConfigKey.ProgressUpdatesPrompt]: false,
-			[CopilotCliConfigKey.ProgressUpdatesPromptDefaultControlled]: true,
-			[CopilotCliConfigKey.ClaudeAdvisor]: false,
-			[CopilotCliConfigKey.IndexedSearch]: true,
-			[CopilotCliConfigKey.SearchSubagent]: false,
-			[CopilotCliConfigKey.SearchSubagentGrepNudge]: false,
-			[CopilotCliConfigKey.SearchSubagentModel]: '',
-			[CopilotCliConfigKey.ExploreAgent]: true,
-			[CopilotCliConfigKey.ExecutionSubagent]: false,
-			[CopilotCliConfigKey.ExecutionSubagentModel]: 'gpt-5.6-luna',
-			[CopilotCliConfigKey.ExecutionSubagentDefaultControlled]: true,
-			[CopilotCliConfigKey.ExecutionSubagentModelDefaultControlled]: true,
-			[CopilotCliConfigKey.LocalIndexEnabled]: true,
-			[CopilotCliConfigKey.LocalMemory]: false,
-			[CopilotCliConfigKey.MemoryMode]: 'system-prompt',
-			[CopilotCliConfigKey.MemoryModeDefaultControlled]: true,
-			[CopilotCliConfigKey.AutoModeTierOverride]: '',
-			[CopilotCliConfigKey.ModelCapabilityOverrides]: { 'preview-model-x': { family: 'claude-opus-4-8' } },
 			[CopilotCliConfigKey.EnableShellInitScript]: false,
+			[CopilotCliConfigKey.LocalModelEnabled]: true,
+			[CopilotCliConfigKey.LocalModelUseInAuto]: false,
+			[CopilotCliConfigKey.LocalModelLlamaServerPath]: '/opt/llama/llama-server',
+			[CopilotCliConfigKey.LocalModelAccountGate]: false,
 		}));
 		await flush();
 

@@ -9,10 +9,9 @@ import type { ConfigSchema, ModelSelection } from './state/protocol/state.js';
 
 /**
  * Sub-key in `ModelSelection.config` carrying the user's reasoning-effort
- * pick from the model picker. Mirror of CopilotAgent's
- * `ThinkingLevelConfigKey` (copilotAgent.ts:83) so a single picker contract
- * spans both providers — the picker writes `model.config.thinkingLevel`,
- * and each provider narrows that string at materialize.
+ * pick from the model picker, so a single picker contract spans both
+ * providers — the picker writes `model.config.thinkingLevel`, and each
+ * provider narrows that string at materialize.
  */
 export const CLAUDE_THINKING_LEVEL_KEY = 'thinkingLevel';
 
@@ -60,8 +59,7 @@ export function toRuntimeEffortLevel(effort: ClaudeEffortLevel | undefined): Cla
  * Pull `thinkingLevel` out of `ModelSelection.config` and narrow it to
  * {@link ClaudeEffortLevel}. Returns `undefined` when the model selection
  * is absent or carries an unrecognized value (the SDK then falls through
- * to its own default). Mirror of CopilotAgent's `_getReasoningEffort`
- * (copilotAgent.ts:487).
+ * to its own default).
  */
 export function resolveClaudeEffort(model: ModelSelection | undefined): ClaudeEffortLevel | undefined {
 	const raw = model?.config?.[CLAUDE_THINKING_LEVEL_KEY];
@@ -87,8 +85,7 @@ export function isClaudeEffortLevel(value: string): value is ClaudeEffortLevel {
 
 /**
  * Synthesize the per-model `configSchema` advertising the `thinkingLevel`
- * picker entry on Claude models that support adaptive thinking. Mirror of
- * CopilotAgent's `_createThinkingLevelConfigSchema` (copilotAgent.ts:457).
+ * picker entry on Claude models that support adaptive thinking.
  *
  * The `enum` is sourced from each model's own `reasoning_effort` list (a
  * runtime field on CAPI's `/models` payload — different Claude models

@@ -66,7 +66,7 @@ export const sessionsListConfigurationProperties = {
 	[SESSIONS_LIST_NEEDS_YOU_SETTING]: {
 		type: 'boolean',
 		tags: ['experimental', 'advanced'],
-		markdownDescription: localize('sessions.list.needsYou.enabled', "Asks a Copilot decision model whether the last response of each recently finished session ends with a question for you that the agent didn't ask with a question prompt. Such sessions show the same icon as sessions waiting for your input, and their hover says why. In Inbox Mode (`#sessions.list.inboxEnabled#`), they are also listed above other finished sessions, but below sessions with notifications. Sends each session's title and last message to the decision model with your Copilot account."),
+		markdownDescription: localize('sessions.list.needsYou.enabled', "Asks a decision model whether the last response of each recently finished session ends with a question for you that the agent didn't ask with a question prompt. Such sessions show the same icon as sessions waiting for your input, and their hover says why. In Inbox Mode (`#sessions.list.inboxEnabled#`), they are also listed above other finished sessions, but below sessions with notifications. Sends each session's title and last message to the decision model with your Copilot account."),
 		default: false,
 		// Application-wide, like the host permission it mirrors to, which reads only global layers. Mirrored to the ambient
 		// host, which is the one the sessions list asks, also in a remote editor window.
@@ -80,7 +80,7 @@ export const sessionsListConfigurationProperties = {
 			localization: {
 				description: {
 					key: 'sessions.list.decisionModels.policy',
-					value: localize('sessions.list.decisionModels.policy', "Controls whether the sessions list may ask Copilot decision models about sessions in the background: whether a finished session needs the user (`sessions.list.needsYou.enabled`) and which of the user's Inbox priorities a session matches (`sessions.list.inboxPriorities.enabled`). Asking sends session titles, the agents' last messages and the user's priorities to a decision model with the user's Copilot account."),
+					value: localize('sessions.list.decisionModels.policy', "Controls whether the sessions list may ask decision models about sessions in the background: whether a finished session needs the user (`sessions.list.needsYou.enabled`) and which of the user's Inbox priorities a session matches (`sessions.list.inboxPriorities.enabled`). Asking sends session titles, the agents' last messages and the user's priorities to a decision model with the user's Copilot account."),
 				},
 			},
 		},
@@ -88,7 +88,7 @@ export const sessionsListConfigurationProperties = {
 	[SESSIONS_LIST_INBOX_PRIORITIES_SETTING]: {
 		type: 'boolean',
 		tags: ['experimental', 'advanced'],
-		markdownDescription: localize('sessions.list.inboxPriorities.enabled', "In Inbox Mode (`#sessions.list.inboxEnabled#`), asks a Copilot decision model which of your priorities in `~/.copilot/inbox.md` each session in Inbox matches, including working sessions and ones you put on hold or acknowledged. Write each priority as a heading, optionally followed by a description. Matching sessions are listed first in their Inbox section, ahead of sessions with notifications, and their hover names the priority. Sends each session's title and last message, and your priorities, to the decision model with your Copilot account."),
+		markdownDescription: localize('sessions.list.inboxPriorities.enabled', "In Inbox Mode (`#sessions.list.inboxEnabled#`), asks a decision model which of your priorities in `~/.copilot/inbox.md` each session in Inbox matches, including working sessions and ones you put on hold or acknowledged. Write each priority as a heading, optionally followed by a description. Matching sessions are listed first in their Inbox section, ahead of sessions with notifications, and their hover names the priority. Sends each session's title and last message, and your priorities, to the decision model with your Copilot account."),
 		default: false,
 		scope: ConfigurationScope.APPLICATION,
 		experiment: { mode: 'auto' },

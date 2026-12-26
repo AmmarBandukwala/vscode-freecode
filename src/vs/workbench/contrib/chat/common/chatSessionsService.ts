@@ -492,7 +492,7 @@ export function getAddModelsUnavailableReason(sessionType: string | undefined, r
 			return undefined;
 		}
 	}
-	return localize('chat.addModels.remoteCopilotUnsupported', "BYOK models aren't supported in remote Copilot sessions");
+	return localize('chat.addModels.remoteCopilotUnsupported', "BYOK models aren't supported in remote agent sessions");
 }
 
 /** Returns the registered agent implementation handling the session. */

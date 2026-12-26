@@ -112,11 +112,11 @@ async function resolveGitRemoteNwo(repoPath: string, fileService: IFileService):
 }
 
 function continueInCopilotFailedMessage(): string {
-	return localize('chat.continueInCopilot.failed', "Couldn't move this chat to Copilot. Your original conversation is still available.");
+	return localize('chat.continueInCopilot.failed', "Couldn't move this chat to the Agent Host. Your original conversation is still available.");
 }
 
 function continueInCopilotHistoryMissingMessage(): string {
-	return localize('chat.continueInCopilot.historyMissing', "Copilot didn't load the moved conversation. Your original conversation is still available.");
+	return localize('chat.continueInCopilot.historyMissing', "The Agent Host didn't load the moved conversation. Your original conversation is still available.");
 }
 
 type ChatEnterprisePolicyRecoveryEvent = {
@@ -127,7 +127,7 @@ type ChatEnterprisePolicyRecoveryEvent = {
 
 type ChatEnterprisePolicyRecoveryClassification = {
 	owner: 'rwoll';
-	comment: 'Tracks attempts and outcomes of the enterprise policy recovery action from Local to Copilot.';
+	comment: 'Tracks attempts and outcomes of the enterprise policy recovery action from Local to the Agent Host.';
 	action: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Whether the action migrates a conversation, opens a new chat with the conversation attached as a transcript because the host cannot import it, or opens a new chat with an unsent draft.' };
 	location: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Whether recovery was initiated from the chat panel or an editor.' };
 	outcome: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'A started attempt or its success, failure, or cancellation outcome. Concurrent duplicate invocations are counted once.' };
@@ -147,7 +147,7 @@ type ChatConversationImportEvent = {
 type ChatConversationImportClassification = {
 	owner: 'vijayupadya';
 	comment: 'Tracks what a Local conversation imported into an Agent Host session had to summarize or leave out, to prioritize closing the gaps. Sent only once the destination session holds the imported conversation; failed or cancelled moves send nothing.';
-	source: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Whether the conversation was imported by Move to Copilot or by Continue In.' };
+	source: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Whether the conversation was imported by Move to Agent Host or by Continue In.' };
 	turns: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; isMeasurement: true; comment: 'Number of turns imported.' };
 	editedFiles: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; isMeasurement: true; comment: 'Number of edited files summarized as links instead of carrying their edits, counted once per turn.' };
 	skippedResponseParts: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; isMeasurement: true; comment: 'Number of response parts that could not be imported.' };
@@ -187,7 +187,7 @@ export class ContinueChatInCopilotAction extends Action2 {
 	constructor() {
 		super({
 			id: CONTINUE_CHAT_IN_COPILOT_ACTION_ID,
-			title: localize2('chat.continueInCopilot', "Move to Copilot"),
+			title: localize2('chat.continueInCopilot', "Move to Agent Host"),
 			precondition: ChatContextKeys.enabled,
 			f1: false,
 		});
@@ -682,7 +682,7 @@ export class CreateRemoteAgentJobAction {
 				// main window we open the session directly. Both paths carry the
 				// transcript as an attachment.
 				if (isAgentHostTarget(continuationTargetType)) {
-					// A Local conversation continued in an agent host is a move of that chat, reported like Move to Copilot.
+					// A Local conversation continued in an agent host is a move of that chat, reported like Move to Agent Host.
 					const migration = sourceSessionType === AgentSessionProviders.Local && chatRequests.length
 						? new LocalChatMigrationTelemetry(telemetryService, {
 							entryPoint: 'continueIn',

@@ -97,7 +97,7 @@ import { getAgentHostDevTunnelStatus, type IAgentHostDevTunnelStatus } from '../
 import { MissionControlEnvironment } from '../../node/missionControl/missionControlEnvironment.js';
 import { MissionControlAuthentication, MissionControlSealing, sealMissionControlCredential } from '../../node/missionControl/missionControlAuthentication.js';
 import { MissionControlProjects } from '../../node/missionControl/missionControlProjects.js';
-import { MissionControlCopilotExtension } from '../../node/missionControl/missionControlCopilotExtension.js';
+import { MissionControlProjectManagementExtension } from '../../node/missionControl/missionControlProjectManagementExtension.js';
 import { missionControlSessionConfigAdapter } from '../../node/missionControl/missionControlSessionConfig.js';
 import { toMissionControlSessionList } from '../../node/missionControl/missionControlSessionList.js';
 import { IAgentHostProviderService } from '../../node/agentHostProviderService.js';
@@ -123,7 +123,7 @@ import { buildSessionDbUri } from '../../common/sessionDbUri.js';
 import { buildPendingEditContentUri } from '../../common/pendingEditContentUri.js';
 import { buildGitBlobUri } from '../../node/gitDiffContent.js';
 import { MockDevContainerService } from '../common/mockDevContainerService.js';
-import { CopilotBuiltinSkillResourceProvider } from '../../node/shared/builtinSkills.js';
+import { BuiltinSkillResourceProvider } from '../../node/shared/builtinSkills.js';
 import { McpAuthRequiredReason } from '../../common/state/protocol/channels-session/state.js';
 import { AutomationTargetKind, type AutomationState } from '../../common/state/protocol/channels-automation/state.js';
 import { AutomationRunOriginKind, AutomationRunStatus } from '../../common/state/protocol/channels-automation-run/state.js';
@@ -8646,7 +8646,7 @@ suite('ProtocolServerHandler', () => {
 		}());
 		instantiation.stub(IAgentHostStateManager, stateManager);
 		instantiation.stub(IAgentHostChatOwnershipService, createTestChatOwnershipService(stateManager));
-		const extension = instantiation.createInstance(MissionControlCopilotExtension, projects);
+		const extension = instantiation.createInstance(MissionControlProjectManagementExtension, projects);
 		stateManager.createSession(makeSessionSummary());
 		const relay = disposables.add(new MockProtocolServer());
 		const scopedHandler = disposables.add(new ProtocolServerHandler(
@@ -9218,7 +9218,7 @@ suite('ProtocolServerHandler', () => {
 		transport.relayAuthenticated = true;
 		relay.simulateConnection(transport);
 		transport.simulateMessage(request(1, 'initialize', { clientId: 'builtin-skills', protocolVersions: [PROTOCOL_VERSION] }));
-		const provider = new CopilotBuiltinSkillResourceProvider();
+		const provider = new BuiltinSkillResourceProvider();
 		const reads: string[] = [];
 		agentService.resourceRead = uri => {
 			reads.push(uri.toString());

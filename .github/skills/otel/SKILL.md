@@ -17,14 +17,7 @@ Agent Host is the current execution architecture for Claude and Codex agent sess
 
 ## Runtime version discipline
 
-Copilot's native OTel signal contract lives in `github/copilot-agent-runtime`, not in VS Code's TypeScript attribute constants. Before auditing or changing the integration:
-
-1. Read the `@microsoft/copilot-sdk` version from the root importer (`.`) of `pnpm-lock.yaml`.
-2. Resolve the matching immutable runtime tag and commit.
-3. Read the runtime monitoring reference and implementation at that revision.
-4. Use runtime `main` only after confirming that the relevant files are unchanged from the bundled revision.
-
-The runtime's `docs/developer-docs/monitor.md` is exhaustive for native Copilot spans, attributes, span events, metrics, protocols, environment variables, content capture, TLS, and managed settings. Read it at the revision corresponding to the bundled package and link to that immutable revision in investigation or review evidence rather than copying its signal tables into VS Code documentation.
+The native OTel signal contract for the external Copilot runtime lives in [`github/copilot-agent-runtime`](https://github.com/github/copilot-agent-runtime), not in VS Code's TypeScript attribute constants. VS Code no longer bundles that runtime; the contract still matters for Copilot CLI interop sessions. Its `docs/developer-docs/monitor.md` is exhaustive for native spans, attributes, span events, metrics, protocols, environment variables, content capture, TLS, and managed settings. When citing it in investigation or review evidence, read it at an immutable revision and link to that revision rather than copying its signal tables into VS Code documentation.
 
 ## Ownership map
 
@@ -40,7 +33,6 @@ src/vs/platform/agentHost/
 ├── node/
 │   ├── nodeAgentHostStarter.ts                  # server spawn-time env binding
 │   ├── otel/agentHostOTelService.ts             # pass-through and DB-mode routing
-│   ├── copilot/                                 # Copilot SDK configuration and trace context
 │   ├── claude/                                  # Claude launch environment
 │   └── codex/                                   # Codex launch overrides
 └── test/node/otel/                              # pipeline integration tests
@@ -101,7 +93,7 @@ For host-produced spans:
 
 Do not claim one protocol matrix for every Agent Host provider:
 
-- Copilot runtime owns its native OTLP/HTTP JSON/protobuf behavior and does not support OTLP/gRPC.
+- Each provider runtime owns its native OTLP protocol behavior; support differs per provider.
 - Claude receives OTel configuration through its launch environment.
 - Codex receives launch-time `otel.*` overrides.
 - Agent Host's DB loopback is always OTLP/HTTP JSON.
@@ -112,7 +104,7 @@ Check the provider launch code and bundled provider version before documenting s
 ## Documentation rules
 
 - Keep current Agent Host architecture and data flow in `src/vs/platform/agentHost/OTEL.md`.
-- Keep exhaustive native Copilot signals in the runtime repository.
+- Keep exhaustive native provider signals in the runtime repository that owns them.
 - Keep this skill procedural. Do not duplicate complete settings, environment-variable, attribute, event, or metric tables here.
 - Use immutable commit permalinks when citing cross-repository evidence in issues and pull requests. Avoid version-specific links in evergreen guidance unless the update process owns keeping them current.
 - If executable source and documentation disagree, verify with tests and call out the discrepancy rather than silently selecting one.
@@ -139,7 +131,7 @@ For documentation-only changes, verify:
 ## Anti-patterns
 
 - Copying the runtime's exhaustive signal catalog into VS Code docs.
-- Assuming runtime `main` matches the package bundled by VS Code.
+- Assuming an external runtime repository's `main` matches the revision under investigation.
 - Sending metrics or logs through the trace-only Agent Host loopback.
 - Claiming all providers support the same OTLP protocols.
 - Emitting sensitive content without the effective capture-content gate.

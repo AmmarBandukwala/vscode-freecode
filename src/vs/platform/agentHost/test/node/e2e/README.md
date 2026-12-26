@@ -1,6 +1,6 @@
 # Agent host end-to-end tests
 
-End-to-end tests that exercise the **whole agent host** — the real server process, the real bundled provider SDK/CLI subprocess (Claude / Copilot / Codex), and the real JSON-RPC + AHP protocol over a WebSocket — **without a token and without network**.
+End-to-end tests that exercise the **whole agent host** — the real server process, the real bundled provider SDK subprocess (Claude / Codex), and the real JSON-RPC + AHP protocol over a WebSocket — **without a token and without network**.
 
 They do this by recording the model traffic once (against real CAPI) into committed YAML fixtures, then **replaying** those fixtures deterministically on every run. Only the *model responses* are faked; everything else (the server, the SDK subprocess, tool execution, the protocol) is real.
 
@@ -17,13 +17,13 @@ They do this by recording the model traffic once (against real CAPI) into commit
 pnpm run test-agent-host-e2e
 
 # Replay (default): deterministic, tokenless. This is what CI runs.
-./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts
+./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/e2e/providers/claudeAgentHostE2E.integrationTest.ts
 
 # Update AHP snapshots only, replaying the existing LLM fixtures (tokenless).
-AGENT_HOST_UPDATE_AHP_SNAPSHOTS=1 ./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts
+AGENT_HOST_UPDATE_AHP_SNAPSHOTS=1 ./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/e2e/providers/claudeAgentHostE2E.integrationTest.ts
 
-# Update both AHP snapshots and LLM fixtures (real CAPI; needs a GitHub token).
-AGENT_HOST_UPDATE_SNAPSHOTS=1 ./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts
+# Update both AHP snapshots and LLM fixtures (real upstream; needs the credential that upstream requires).
+AGENT_HOST_UPDATE_SNAPSHOTS=1 ./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/e2e/providers/claudeAgentHostE2E.integrationTest.ts
 ```
 
 - **Replay** (no env var) — serves committed fixtures, no upstream contact, no credential. Strict: an unrecorded request fails the run.
@@ -45,7 +45,7 @@ flowchart LR
         client[TestProtocolClient<br/>WebSocket + JSON-RPC]
     end
     subgraph host[Agent host server subprocess]
-        agent[Provider SDK / CLI<br/>Claude / Copilot / Codex]
+        agent[Provider SDK / CLI<br/>Claude / Codex]
     end
     client -- AHP protocol --> host
     agent -- HTTP /v1/messages, /responses --> proxy[CapiReplayProxy]
@@ -96,7 +96,7 @@ Every scenario belongs to exactly one tier. This is the main thing to get right 
 
 The distinction exists because running a provider-invariant test three times does not test three things — it tests one thing three times, on three operating systems, at triple the cost, with triple the flake surface. Roughly half of the suite was in that state: session/chat catalog semantics, state reducer behavior, terminals, completions, and locally-executed commands have no provider-dependent branch in them at all.
 
-**Choosing a tier.** Ask: *if I swapped the provider, could this assertion change?* If no, it is conformance. Note that "runs a host-local command" and "asserts on a reducer's output" are conformance even though a session — and therefore a provider — has to exist for the test to run at all. The conformance suite names Copilot as its reference provider purely because its CLI is an unconditional dev dependency.
+**Choosing a tier.** Ask: *if I swapped the provider, could this assertion change?* If no, it is conformance. Note that "runs a host-local command" and "asserts on a reducer's output" are conformance even though a session — and therefore a provider — has to exist for the test to run at all. The conformance suite names Claude as its reference provider purely because its SDK is an unconditional dev dependency.
 
 The residual case is `providerHostOnlyTest(...)`: per-provider, but no model traffic. Use it for advertised capabilities and for how the host behaves when a provider *lacks* a feature — e.g. rejecting peer creation against a provider that does not support multiple chats. There are only two of these; be suspicious if you are adding a third.
 
@@ -115,7 +115,7 @@ AGENT_HOST_TEST_PROFILE=pr pnpm run test-agent-host-e2e
 
 # The same profile also applies to neighboring provider integration tests.
 AGENT_HOST_TEST_PROFILE=pr ./scripts/test-integration.sh --run \
-  src/vs/platform/agentHost/test/node/providerIntegration/copilotOtel.integrationTest.ts
+  src/vs/platform/agentHost/test/node/providerIntegration/codexPermissions.integrationTest.ts
 ```
 
 GitHub PR jobs use the existing broad affected-file check to skip the parallel E2E runner for unrelated changes. They also skip it unless the test plan of [ripple](../../../../../../../build/ripple/README.md) selects one of its suites, and pass it the plan with `--runList`. Relevant implementation changes select the PR profile. Any Agent Host test, fixture, snapshot, test harness, selection infrastructure, build infrastructure, or dependency-manifest change forces Full in that same PR. Renames check both old and new paths. Failed or incomplete changed-file lookups also select Full. The selected profile and reason appear in integration-test output. Provider-integration tests outside the parallel runner inherit the same profile; the affected-file skip applies only to the parallel runner, but they too run only when the plan selects them.
@@ -126,10 +126,8 @@ The initial full-only list is deliberately small:
 
 - File operations: nested read, JSON read, line count, workspace listing, and Git status.
 - Peer chats: nested read and nested file creation.
-- Copilot native tools: view range, grep, and glob variations.
-- Provider integration: the two native OTel concurrency stress cases.
 
-Permission enforcement, routing, persistence, checkpoints, customizations, managed telemetry, and the prompt matrix remain in PR coverage. Coverage-report runs always select Full. Full-only is an execution priority, not a known issue or unsupported capability.
+Permission enforcement, routing, persistence, checkpoints, and customizations remain in PR coverage. Coverage-report runs always select Full. Full-only is an execution priority, not a known issue or unsupported capability.
 
 ## Organization
 
@@ -147,9 +145,7 @@ Permission enforcement, routing, persistence, checkpoints, customizations, manag
 | `harness/` | Record/replay, AHP snapshots, shared turn drivers, and server lifecycle. |
 | `harness/agentHostTarget.ts` | The portability seam: the only code that knows how to launch a concrete AHP implementation. |
 | `captures/*.yaml` | Committed model fixtures, plus one shared strict empty fixture for tests that declare no model traffic. |
-| `conformance/__snapshots__/`, `providers/__snapshots__/` | Semantic AHP snapshots (`*.traffic.ahp.yaml`) and assembled-prompt snapshots (`*.prompt.md`), resolved relative to the entry point that registered the test. |
-| `providers/copilotPromptsE2E.integrationTest.ts` | The provider request-body boundary: the complete model request body the bundled Copilot CLI sends, read off a replayed turn. See [Prompt snapshots](#prompt-snapshots). |
-| `providers/copilotOtelAgentHostE2E.integrationTest.ts` | Native Copilot telemetry: Agent Host file export, managed content capture across sessions, and policy changes with and without a host restart. |
+| `conformance/__snapshots__/`, `providers/__snapshots__/` | Semantic AHP snapshots (`*.traffic.ahp.yaml`), resolved relative to the entry point that registered the test. |
 | `coverage/summary.json` | Checked-in line coverage of the host implementation. |
 | `coverage/protocol-surface.json` | Checked-in coverage of the AHP contract itself. |
 | [`KNOWN_ISSUES.md`](./KNOWN_ISSUES.md) | Inventory and reevaluation process for disabled or conditional tests. |
@@ -158,35 +154,15 @@ Use these deterministic E2E tests when the value comes from running the bundled 
 
 The Codex-specific entry point also checks that invalid workspace skills remain visible with their source paths and grouped validation diagnostics. The worktree scenario checks that existing subscribers receive the resolved directory before the first turn completes, and that the session announcement, subscription, and catalog agree on the materialized workspace.
 
-Native Copilot shell coverage verifies that lossy output compaction preserves a complete original readable through AHP, using output below the generic spill threshold. Codex persistence coverage restores image attachments after a host restart and reads their original bytes through AHP.
-
-Native Copilot OTel concurrency coverage runs 288 real shell-tool calls with telemetry enabled and disabled while four producers send concurrent session events. It asserts successful tool output, bounded event delivery, native tool spans when enabled, and clean runtime shutdown.
-
-Copilot's native `run_dynamic_workflow` and `dynamic_workflows_manage` tools are excluded from Agent Host sessions until their execution and approval behavior is validated. Prompt snapshots pin their absence from the model's tool inventory.
-
-Copilot's native `semantic_code_search` tool is also excluded in favor of the Agent Host's own `semantic_search` client tool. The native tool is remote-only and still under prompt and deferred-loading A/B tests in the CLI; revisit it in a future iteration.
-
-Copilot's native SDK sessions expose the bundled `customize-cloud-agent` and `github-pr-media` skills. Prompt snapshots pin their catalog descriptions and the `skill` tool schema alongside the existing tool inventory.
-
-`../providerIntegration/copilotImageGeneration.integrationTest.ts` tests native image-tool availability through the real Agent Host and bundled SDK, using a local synthetic model catalog. It asserts the tool in actual chat-model requests on creation and after a cold host restart, with a negative control for an unavailable image model. The default replay catalog has only chat models, so ordinary prompt snapshots cannot detect missing image consent. No image inference is performed and no credentials or credits are required.
-
-The project-extension canvas scenario in `../providerIntegration/copilotMockLlm.integrationTest.ts` waits for a nonempty canvas reference list on the target chat. Extension startup can publish an initial empty registry before the model opens its canvas; that notification is not proof of an open canvas. The scenario also asserts the successful open result, canvas URL, and extension-started turn.
-
-Project extensions in trusted workspaces can start without a separate launch prompt. When resuming, the Agent Host reapplies current workspace trust for that runtime session before reopening canvases. The synthetic-provider canvas tests verify that this does not grant access to sensitive environment variables: approval is still required whether the canvas is opened from the UI or by the model, and retry preserves an existing denial.
+Codex persistence coverage restores image attachments after a host restart and reads their original bytes through AHP.
 
 Workspace lifecycle tests enable each provider's multi-root capability only for their scenario and restore the previous root configuration afterward. They distinguish the session's aggregate folders, a peer's selected subset, and the actual directory used by its tools. Delegation tests verify that the invoking provider finishes its response, the child finishes its local command, and session disposal removes owned additional worktrees.
 
 Automation lifecycle coverage uses manual-only definitions: provider-unavailable cancellation and failed model selection stay on the conformance side of the model boundary, while completed runs and definition changes use recorded provider turns. Input draft coverage checks clearing a synchronized draft, replacing it at submission, the answer returned to the provider, and continued usability after cancellation. Reproductions for unsupported persistence and answer-forwarding behavior remain explicitly gated in [`KNOWN_ISSUES.md`](./KNOWN_ISSUES.md).
 
-The MCP side-channel scenarios use the `channel` advertised by a real ready server, never a synthesized implementation URI. Copilot and Codex support this surface; Claude does not. Codex additionally exposes resource and template inventories, while Copilot supports stop/start. A recorded no-tool turn materializes the provider; side-channel calls then exercise the actual MCP process without model requests.
+The MCP side-channel scenarios use the `channel` advertised by a real ready server, never a synthesized implementation URI. Codex supports this surface; Claude does not. Codex additionally exposes resource and template inventories. A recorded no-tool turn materializes the provider; side-channel calls then exercise the actual MCP process without model requests.
 
 The expanded side-channel cases cover structured results, ordered content/resource encodings, empty results, concurrent error isolation, resource retry, and catalog additions/removals/schema changes. Catalog readiness is established by the actual `tools/list` result, not by a model-facing tool-change notification that need not fire for an idle MCP Apps request.
-
-The root stdio MCP environment scenario exercises the addressed chat's normal first-turn server loading, then checks its `Ready` notification and actual tool result. Registering an OAuth listener does not start MCP servers ([github/copilot-agent-runtime#36782](https://github.com/github/copilot-agent-runtime/pull/36782)).
-
-Copilot's `runtime MCP: identical plugin republished under a different URI does not restart servers` scenario copies a client's plugin without changing its content nonce, republishes it at a new URI, and checks that the next turn retains a single MCP process start without stopped/starting transitions. Two replayed no-tool turns exercise the live-session restart check; an unclaimed early launch would bypass that check for a host-only MCP start. Cache eviction of older materialized roots and duplicate-name plugin ownership are outside this scenario.
-
-Live client-tool coverage updates a materialized Copilot session over AHP and checks real execution plus the provider-bound request. Removal assertions project the effective Anthropic inventory, including structured addition/removal blocks, rather than assuming a cache-preserving runtime must rewrite its baseline tool array.
 
 Terminal resilience assertions compare filesystem identity rather than Windows short/long path spelling, render VT scrollback through a headless terminal rather than counting ConPTY repaint bytes, and send Unicode to an already-running child rather than relying on a shell editor's locale. Claude history-edit fixtures perform the required `Read` before `Edit`, including after cold resume; replayed success text cannot substitute for that tool prerequisite.
 
@@ -298,34 +274,21 @@ pnpm run test-agent-host-e2e
 pnpm run test-agent-host-e2e --jobs 2
 
 # Run one provider.
-./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts
+./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/e2e/providers/claudeAgentHostE2E.integrationTest.ts
 ```
 
 The complete-suite runner reuses Electron when its installed version matches the repository configuration and the platform's executable is present (and executable on POSIX). Missing or incompatible installations are refreshed. `VSCODE_FORCE_PRELAUNCH=1` forces a refresh; `VSCODE_SKIP_PRELAUNCH=1` explicitly bypasses preparation and takes precedence over the force flag. Output refresh and Electron preparation do not type-check the sources.
 
-The complete-suite runner starts one test process per entrypoint and runs up to five concurrently, including the separate Copilot OTel suite. `AGENT_HOST_E2E_JOBS` or `--jobs` can lower the worker count. Each process's output is printed as one block when it completes, and any Mocha failure details are repeated after the final suite summary so failures remain easy to find. Recording and snapshot-update modes remain per-provider commands so they never make concurrent writes or real CAPI requests.
+The complete-suite runner starts one test process per entrypoint and runs up to five concurrently. `AGENT_HOST_E2E_JOBS` or `--jobs` can lower the worker count. Each process's output is printed as one block when it completes, and any Mocha failure details are repeated after the final suite summary so failures remain easy to find. Recording and snapshot-update modes remain per-provider commands so they never make concurrent writes or real CAPI requests.
 
-The complete suite is not part of `./scripts/test-integration.sh` or `.\scripts\test-integration.bat`; those only exclude these entrypoints from their serial node.js run. Run it with `./scripts/test-agent-host-e2e.sh` or `.\scripts\test-agent-host-e2e.bat`. They take the runner's options (`--jobs`, `--shard`, `--grep`, `--build`, `--tfs`) and are what CI calls. The runner runs each suite in its own process, except that the Copilot, Conformance, Claude and Codex suites, which take much longer than the others, each run in two processes that split their tests (`--testShard` of the test runner). `pnpm run test-agent-host-e2e` runs the same runner. In GitHub pull request CI it is the `🧪 Run Agent Host E2E tests (Electron)` step. On Windows, where it is slower than the integration tests, it runs in three shards, the `Windows / Agent-Host-E2E (shard 1/3)` through `Windows / Agent-Host-E2E (shard 3/3)` jobs, which each run every third process of the suites the test plan selects (`--shard <index>/<total>`), in parallel with the `Windows / Electron (node.js)` and `Windows / Electron (extension host)` integration tests jobs, and PR Gate fails when any of them fails. When the changes cannot affect these tests, the jobs are skipped and still show under those names. On Linux it runs in the `Linux / Agent-Host-E2E` job on its own machine, in parallel with the `Linux / Electron` integration tests job. In Azure DevOps it is the `integration-agent-host-e2e` test ID, which runs in its own `Agent Host E2E Tests (Electron)` job on each platform, in parallel with the `Integration Tests (Electron)` job that runs `integration-electron`. Each passed ADO test ID is checkpointed, so a rerun of a job skips the tests that already passed.
+The complete suite is not part of `./scripts/test-integration.sh` or `.\scripts\test-integration.bat`; those only exclude these entrypoints from their serial node.js run. Run it with `./scripts/test-agent-host-e2e.sh` or `.\scripts\test-agent-host-e2e.bat`. They take the runner's options (`--jobs`, `--shard`, `--grep`, `--build`, `--tfs`) and are what CI calls. The runner runs each suite in its own process, except that the Conformance, Claude and Codex suites, which take much longer than the others, each run in two processes that split their tests (`--testShard` of the test runner). `pnpm run test-agent-host-e2e` runs the same runner. In GitHub pull request CI it is the `🧪 Run Agent Host E2E tests (Electron)` step. On Windows, where it is slower than the integration tests, it runs in three shards, the `Windows / Agent-Host-E2E (shard 1/3)` through `Windows / Agent-Host-E2E (shard 3/3)` jobs, which each run every third process of the suites the test plan selects (`--shard <index>/<total>`), in parallel with the `Windows / Electron (node.js)` and `Windows / Electron (extension host)` integration tests jobs, and PR Gate fails when any of them fails. When the changes cannot affect these tests, the jobs are skipped and still show under those names. On Linux it runs in the `Linux / Agent-Host-E2E` job on its own machine, in parallel with the `Linux / Electron` integration tests job. In Azure DevOps it is the `integration-agent-host-e2e` test ID, which runs in its own `Agent Host E2E Tests (Electron)` job on each platform, in parallel with the `Integration Tests (Electron)` job that runs `integration-electron`. Each passed ADO test ID is checkpointed, so a rerun of a job skips the tests that already passed.
 
 Pull requests run the Agent Host E2E jobs only when the changed files can affect the Agent Host, its shared platform dependencies, provider SDK versions, build infrastructure, or the E2E harness. The `Detect Changes` job in `.github/workflows/pr.yml` classifies the changes once, before any test machine is allocated, and passes the selected profile to the Agent Host E2E and Electron integration test jobs. When no relevant files changed, the Linux and Windows Agent Host E2E jobs are skipped, and `PR Gate` still passes. Locally, setting `VSCODE_SKIP_AGENT_HOST_E2E=1` makes `test-agent-host-e2e.sh` / `.bat` skip the suite.
 
-The Copilot managed-settings diagnostics suite waits for the authenticated provider's model catalog before requesting diagnostics. Authentication schedules runtime startup asynchronously; the catalog establishes a completed runtime RPC without creating a session or making a model request. The policy probe still fetches server settings afresh and retains the production 4.5-second overall and 3.5-second query deadlines. Cold-start deadline behavior is covered by the Copilot agent unit tests.
-
-The managed-telemetry suite asserts actual session-correlated native spans at loopback collectors. It covers managed capture restrictions and fine-grained overrides, exporter/resource/protocol precedence, per-session collector changes, policy removal, reenablement, and revoked capture on cold resume. Negative export assertions drain the host before inspecting the final collected spans. Runtime-managed telemetry and the Agent Host's own metadata pipeline are separate; native policy assertions must not treat host-produced metadata as native Copilot export.
-
-Copilot session finalization preloads the SDK agent catalog before exposing a created or resumed chat. This avoids the runtime's lazy-discovery event-publication defect when configuration discovery and explicit plugin directories are both enabled ([github/copilot-agent-runtime#27963](https://github.com/github/copilot-agent-runtime/issues/27963)). Discovery, plugins, and native span assertions remain enabled; remove the preload only after the fixed runtime passes those scenarios without it.
-
-The managed-permissions AHP suite sends real client policy contributions rather than calling SDK tools directly. It checks native read/write asks under Allow All and Assisted approval, one-time confirmation, denied side effects, unconditional managed denials, live updates to default and peer chats, and current contributions on cold resume. Successful file mutations and real tool results are the oracles; replayed assistant responses are not proof of enforcement.
-
-The synthetic managed-permissions suite checks native read-only shell approval on both platforms: `echo` and `Write-Output` complete without a callback unless a managed ask applies. Managed asks still require approval on create and cold resume, and removing them restores the read-only fast path.
-
-The synthetic credential-sponsorship suite selects GPT-5.3 Codex for its native `apply_patch` and `rg` tool contract and advertises the local fixture's Chat Completions transport for that model. It retains actual file mutations, shell credential isolation, scoped/legacy prompt parity, and cold-history assertions; legacy GPT models do not support the freeform patch tool.
-
-Client tool results that require confirmation remain in protocol state without being forwarded to the provider. Approval forwards the stored result; denial forwards a failure without the denied content. The Copilot result-confirmation scenario asserts that no continuation model request is made while the result is pending, and unit routing tests cover both decisions on default and peer chats from client and server actions.
+Client tool results that require confirmation remain in protocol state without being forwarded to the provider. Approval forwards the stored result; denial forwards a failure without the denied content. Unit routing tests cover both decisions on default and peer chats from client and server actions.
 
 Provider availability:
 
-- **Copilot** (`copilotcli`) — always enabled (the CLI is a dev dependency).
 - **Claude** — enabled when `node_modules/@anthropic-ai/claude-agent-sdk` is present (dev dep).
 - **Codex** — shared suite enabled when `node_modules/@openai/codex` is present. Codex-specific *steering* tests (real-time, non-deterministic) are extra and gated behind `AGENT_HOST_REAL_CODEX=1`.
 
@@ -333,7 +296,7 @@ Provider availability:
 
 Use `assertExpectedFailure(issue, expectedError, run)` around a known failing operation while keeping its desired-behavior assertions. It logs and accepts only the specified error. An unexpected pass fails the run and identifies the marker to remove, so SDK rolls detect when an upstream fix reaches the bundle. Setup errors, different failures, and teardown errors remain failures. Skip these scenarios while recording so a known early failure cannot overwrite a complete fixture with a partial recording. Remove that recording skip together with the marker when the upstream fix is adopted.
 
-The native inherited-identity redaction scenario runs this way by default. Its expected-failure marker remains accountable in `KNOWN_ISSUES.md`; the managed-telemetry no-restart scenario passes normally with runtime `1.0.95-0`. Do not replace an expected-failure marker with a permanent negative assertion.
+Do not replace an expected-failure marker with a permanent negative assertion.
 
 If a recognized failure prevents later model turns, pass `{ allowUnconsumedResponses: true }` to the lease's replay verification at release, only after `assertExpectedFailure` returns. This permits unused future responses without accepting unrecorded requests or request mismatches. The option is per release; normal tests still require complete replay consumption.
 
@@ -345,7 +308,7 @@ Claude paused-turn cancellation coverage is enabled with SDK `0.3.304`. Closing 
 
 Pipeline contract tests also cover replacements waiting for the previous process to exit: cancelling that replacement prevents rematerialization, while an interrupt failure does not block recovery after successful shutdown. Interrupt failures remain visible to the abort caller; shutdown failures still block overlapping recovery.
 
-Claude's materialized-chat truncation scenario is also enabled with SDK `0.3.304`. A focused Windows recording and repeated strict replay retain the first turn, exclude the removed turn from the actual continuation model request, and complete the new turn. This restores coverage without a new production fix; the cause of the earlier live/replay discrepancy has not been established. The same model-history assertions run for Copilot. Cross-platform Azure validation, including two clean executions per supported platform, remains required before merge.
+Claude's materialized-chat truncation scenario is also enabled with SDK `0.3.304`. A focused Windows recording and repeated strict replay retain the first turn, exclude the removed turn from the actual continuation model request, and complete the new turn. This restores coverage without a new production fix; the cause of the earlier live/replay discrepancy has not been established. Cross-platform Azure validation, including two clean executions per supported platform, remains required before merge.
 
 Each test needs an agent host server (a forked subprocess) fronted by a `CapiReplayProxy`. `AgentHostE2EServerLease` (in `harness/agentHostE2ETestHarness.ts`) owns that lifecycle and picks one of two strategies:
 
@@ -363,11 +326,7 @@ Temporary-directory cleanup awaits `fs.promises.rm` with per-entry retries disab
 
 - **Shared** (the default in replay, for every provider) — reuse a server + proxy across tests, swapping the per-test fixture and reconnecting a fresh client. The lease recycles after 25 model-backed tests or 40 total tests, whichever comes first. The model cap bounds provider-process load; the total cap bounds host-owned terminals, watchers, subscriptions, and other resource accumulation in host-only suites.
 
-The complete-suite runner parallelizes above this lease: conformance, Claude, Codex, Copilot, and Copilot OTel each run in an isolated test process with their own server lease. Tests within one entrypoint stay serial and continue sharing servers, preserving the lifecycle and fixture-window invariants while letting the independent entrypoints overlap. Managed-telemetry tests use a fresh lease and loopback collector per test because their policy and exporter configuration are process-scoped.
-
-Copilot OTel leases clear inherited generic and trace-specific OTLP certificate/key variables in the child environment because both managed telemetry and the Agent Host file-export path use plain HTTP loopback collectors. They also set `OTEL_BSP_SCHEDULE_DELAY=100` so native span batching does not consume the bounded export-readiness wait or inherit a developer's longer export schedule. The tests still wait for and assert the actual exported spans; the parent process environment is unchanged.
-
-The file-export test also sets `OTEL_BSP_SCHEDULE_DELAY=100` in its child environment so native SDK batching does not race the ten-second span-polling budget. It still waits for the actual SDK and host spans in the exported file; neither the polling deadline nor the required spans are relaxed.
+The complete-suite runner parallelizes above this lease: conformance, Claude and Codex each run in an isolated test process with their own server lease. Tests within one entrypoint stay serial and continue sharing servers, preserving the lifecycle and fixture-window invariants while letting the independent entrypoints overlap.
 
 The swap is what makes sharing cheap: the proxy is an `http.Server` running **inside the test process**, so `CapiReplayProxy.resetForReplay(fixturePath)` is a plain in-process method call — no IPC, no re-fork. It reloads the replay buckets and clears the cache-miss log while keeping the **same proxy URL**, so the long-lived agent host (forked against that URL) keeps talking to the same proxy and just receives the next fixture's recorded responses. Per-test state must be reset there rather than read from the proxy's constructor options, which belong to whichever test started the shared server. Teardown calls `assertNoReplayMismatches()` to verify a test's traffic *without* stopping the server (vs `stop()`, which verifies then closes); the suite's `suiteTeardown` closes it via `close()`.
 
@@ -383,7 +342,7 @@ Timestamped `[agent-host-cleanup ...]` diagnostics identify the runner/server PI
 
 Failed kills are rechecked only after all concurrent kills finish, while the process list catches up. All descendant identity checks, terminations, and exit polling share a five-second deadline, and each new CIM query is limited to the remaining budget. Failed kills have at most five rechecks. A failure remains an error when the same process is still present.
 
-A failed test or teardown retains all available Agent Host process logs, including the host incarnations before a restart, and Copilot runtime logs under `.build/logs/integration-tests/agent-host-e2e-<runner-pid>-<isolated-home-directory>/`. The `failures.log` file identifies the failed test or cleanup operation. Teardown captures logs on its first cleanup error and again after shutdown; suite-cleanup failures capture logs before the isolated home is removed. These files survive isolated-home cleanup and are included in the CI logs artifact even when Windows Electron does not forward the failure-log tail to stdout.
+A failed test or teardown retains all available Agent Host process logs, including the host incarnations before a restart, under `.build/logs/integration-tests/agent-host-e2e-<runner-pid>-<isolated-home-directory>/`. The `failures.log` file identifies the failed test or cleanup operation. Teardown captures logs on its first cleanup error and again after shutdown; suite-cleanup failures capture logs before the isolated home is removed. These files survive isolated-home cleanup and are included in the CI logs artifact even when Windows Electron does not forward the failure-log tail to stdout.
 
 A failed test, a failed teardown, routine recycling, or a test that restarted its host makes the next test use fresh home, user-data, and Codex directories. Restarting only the process would retain provider-native conversations discovered during earlier restarts and could contaminate later session-list assertions or protocol snapshots. Retired directories remain available for diagnostics until suite teardown removes all of them. Intentional within-test `restart()` / `crashAndRestart()` calls preserve persistent state for the remainder of that test.
 
@@ -453,15 +412,15 @@ Normal test runs are read-only. An AHP mismatch fails and writes a sibling `.act
 ```bash
 # Update only AHP snapshots using deterministic, tokenless LLM replay:
 AGENT_HOST_UPDATE_AHP_SNAPSHOTS=1 ./scripts/test-integration.sh --run \
-  src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts
+  src/vs/platform/agentHost/test/node/e2e/providers/claudeAgentHostE2E.integrationTest.ts
 
 # Update LLM fixtures and AHP snapshots together:
 AGENT_HOST_UPDATE_SNAPSHOTS=1 ./scripts/test-integration.sh --run \
-  src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts
+  src/vs/platform/agentHost/test/node/e2e/providers/claudeAgentHostE2E.integrationTest.ts
 
 # Re-record only LLM fixtures (legacy focused mode):
 AGENT_HOST_REPLAY_RECORD=1 ./scripts/test-integration.sh --run \
-  src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts
+  src/vs/platform/agentHost/test/node/e2e/providers/claudeAgentHostE2E.integrationTest.ts
 ```
 
 The AHP update preserves the executable `clientToServer` input and replaces only `serverToClient` with the observed semantic traffic. Review the resulting Git diff, then rerun without an update flag to verify the committed snapshot.
@@ -470,46 +429,10 @@ The AHP update preserves the executable `clientToServer` input and replaces only
 
 The update scope is the tests selected by the command. Running a whole provider file intentionally re-records every test in that file, so provider-default model changes can produce broad fixture diffs. Add `--grep "<test title>"` when only one scenario needs updating. Record-only scenarios such as abort are excluded from combined updates.
 
-### Prompt snapshots
-
-`providers/copilotPromptsE2E.integrationTest.ts` pins every field of the model request body the bundled Copilot CLI sends. That covers the assembled system prompt, the tool definitions, and the turn messages with the context the CLI injects around them (`<current_datetime>`, `<system_reminder>`), and equally the sampling parameters (`thinking` / `text.verbosity` / `max_tokens` / `parallel_tool_calls`) that a rendered subset used to leave unpinned.
-
-The body is pretty-printed rather than reproduced byte-for-byte — the CLI minifies it onto one line — and no field is dropped, so a parameter the CLI starts sending appears in the next baseline diff on its own. Indenting only reaches the structure: JSON escapes the newlines inside string values, so the system prompt and the longer tool descriptions each stay on one line. A reworded sentence inside one of them therefore shows up as that entire line rewritten, not as a line-level diff.
-
-It keeps as much real prompt text as possible. What is elided is the session id, the clock, the environment probe (OS name, tools found on `PATH`), the platform-specific package-manager hint in the Bash tool, the injected repository instructions, and the model catalog — each keeping its surrounding label or wrapper, so a change to the *shape* of those lines still fails. Request metadata outside the body is deliberately out of scope.
-
-The suite pins `gh` discovery with a temporary executable probe on its test-owned `PATH`, so the runtime's GitHub CLI guidance remains asserted independently of worker-installed tools. The probe fails explicitly if invoked: these snapshots test model guidance, not GitHub CLI execution. It is removed after the suite, and no production environment or prompt normalization changes.
-
-Pinning a new model is opt-in. Nothing here is derived from the live `/models` catalog, so a newly released model does not appear until a maintainer adds it to `capiStubs.ts` — and adding it there alone does not fail the suite, because the CLI's inlined model listing is elided. A model is only pinned once someone also adds it to `SNAPSHOT_MODELS` and commits its fixture and baseline.
-
-The repository instructions and the model catalog are the two elisions that are not about run-to-run variance. Each prompt scenario writes `.github/copilot-instructions.md` and `AGENTS.md` into its isolated workspace and asserts that both marker bodies reach the model before normalizing them. The `<custom_instruction>` wrappers still assert how many instructions are injected and where they sit in the prompt; the test does not rely on discovering files from the Agent Host's own working directory.
-
-The model catalog is the same trade. The CLI inlines the whole `/models` list into the `Task` tool's schema, as a count and a per-model listing, so left verbatim a single new entry in `capiStubs.ts` would rewrite every baseline — including those of models nobody snapshots. The labels survive, so the catalog vanishing from the prompt, or changing shape, still fails.
-
-`SNAPSHOT_MODELS` holds one entry per model family. It includes the families in the Copilot extension's `agentPrompt.spec.tsx` that reach the model under replay, plus newer families supported by the Agent Host. Families sharing a dialect largely produce the same prompt — the CLI does not branch it per model within a dialect, and the host contributes the same sections to every model — so several baselines are near-identical by construction. They are kept per family anyway so a future per-model divergence shows up against the family that introduced it.
-
-Every model is selected explicitly. Sending no selection is deliberately not pinned: the CLI would then pick from the stub catalog by its own ranking, so the baseline would record a property of this suite's fixture rather than the product, and would move whenever a higher-ranked model was added to or removed from `capiStubs.ts`.
-
-The prompt is the runtime's product, not the host's — it is compiled into the SDK-owned native binary and only becomes observable when the runtime serializes it onto the wire. These tests therefore read it from a **replayed** turn, which is deterministic and tokenless. They deliberately do not snapshot while recording: a recording run reaches live CAPI for the model catalog and experiment assignment, and either can move the prompt for reasons unrelated to this repository.
-
-Accept a new baseline with the same flag the AHP snapshots use, then review the diff:
-
-```bash
-AGENT_HOST_UPDATE_AHP_SNAPSHOTS=1 ./scripts/test-integration.sh --run \
-  src/vs/platform/agentHost/test/node/e2e/providers/copilotPromptsE2E.integrationTest.ts
-```
-
-Two constraints when adding a model:
-
-1. **It must appear in `harness/capiStubs.ts`'s stub catalog.** A model absent from `/models` is rejected before the CLI builds a request, and the test fails with no captured body.
-2. **It needs a committed fixture** at `captures/copilotcli-<slugified-test-title>.yaml`, because a replayed turn still has to be answered. Match the fixture dialect to the model's stub endpoint: `/responses` uses `dialect: responses`, while `/v1/messages` uses `dialect: anthropic`.
-
-The suite also asserts the model-facing tool list against `expectedModelFacingToolNames(model)` before snapshotting. That list is a reviewed budget, not a mirror of the baseline. Tool search is off in this harness, so every host server tool is listed whether or not it is deferred: a new server tool fails there until it is added to `HOST_SERVER_TOOL_NAMES`, and its deferral is checked by unit tests (`serverToolGroups.test.ts`, `toolSearchDeferral.test.ts`). A runtime built-in the host adopts into `COPILOT_ENABLED_BUILTIN_TOOL_NAMES` fails there until it is listed too. Regenerating the baseline does not clear it. See `src/vs/platform/agentHost/AGENTS.md` §9.
-
-A diff here means the CLI changed (an SDK bump) or the host changed what it hands the CLI. Editing the repository instructions does not, by design. The host's own contribution is included: `resolveSystemMessageConfig` in `node/copilot/prompts/promptRegistry.ts` composes sections that land in this prompt verbatim, so the baseline covers them end to end. What it does *not* reach is a per-model contributor gated behind host configuration — the E2E harness has no seam for setting root config, so those gates stay covered by `test/node/agentHostPromptRegistry.test.ts`.
+A recording run works as follows:
 
 1. The proxy forwards all traffic to real CAPI (`AGENT_HOST_RECORD_CAPI_URL`, default `https://api.githubcopilot.com`) and GitHub (`AGENT_HOST_RECORD_GITHUB_URL`, default `https://api.github.com`).
-2. Auth: `GITHUB_TOKEN` (preferred) or `gh auth token`. The GitHub token is used directly as the CAPI bearer credential (same pattern as the `@github/copilot` CLI). It lives only in request headers and is **never** written to fixtures.
+2. Auth: `GITHUB_TOKEN` (preferred) or `gh auth token`. The GitHub token is used directly as the CAPI bearer credential. It lives only in request headers and is **never** written to fixtures.
 3. Model responses are captured, normalized (placeholders + redaction), and written to the per-test fixture. Ancillary endpoints are forwarded but **not** stored.
 
 After recording, **review the diff** (paths normalized? no usernames, tokens, or unreleased model ids?) and commit the updated snapshots and fixtures.
@@ -517,38 +440,6 @@ After recording, **review the diff** (paths normalized? no usernames, tokens, or
 > Recording creates real agent sessions. Keep prompts read-only / trivial (`echo`, `pwd`, list files) and scoped to isolated temp dirs.
 
 ---
-
-### Managed-settings schema snapshot
-
-[`../copilotSdkManagedSettings.integrationTest.ts`](../copilotSdkManagedSettings.integrationTest.ts) snapshots the complete `managedSettings.schema()` response from the bundled SDK/runtime. This is a sessionless SDK integration test, not an AHP scenario: it creates no chat, calls no model, and starts no MCP servers. It uses an isolated home without login credentials. The snapshot preserves the schema's descriptions, defaults, validation rules, and composition metadata.
-
-The same suite verifies the bundled model-policy composition contract: model-specific effort/context options stay with the channel supplying the model, Auto and missing-model policies discard those options with diagnostics, and lock/default metadata survives composition. Composition is not model-catalog validation: an unavailable model or unsupported effort can still appear in `values`. These tests do not certify session enforcement or picker behavior.
-
-The sandbox network schema accepts IPv4/IPv6 CIDR rules and describes resolved-address allow/deny checks. Private-network destinations follow outbound rules; host-loopback access is controlled independently. The snapshot pins this runtime-owned contract, not live network enforcement.
-
-The runtime-owned `fusionTier` policy uses `standard` for Auto Balance, `high` for HydraFusion with Auto Intelligence fallback, and `max` for HydraFusion Max. Explicit `unmanaged` suppresses the legacy `autoTier` fallback. Without an explicit Fusion policy, composition reports legacy Auto efficiency/balance as `standard` and intelligence as `high` without changing legacy execution.
-
-The Agent Host model-default integration in [`copilotManagedModelConfiguration.ts`](../../../node/copilot/copilotManagedModelConfiguration.ts) projects matching runtime values onto offered model options and uses scalar configuration-source markers to distinguish implicit defaults from explicit choices across serialization. It enables managed settings without opting into `enforceManagedModelDefaults`: plain server-delivered model defaults do not create picker locks. Authoring wrappers may have been removed by server composition, so their absence cannot establish end-user mutability. Generic host-advertised read-only schema properties remain supported independently. Live sessions resolve policy with their working directory and publish a protected, chat-scoped report with defaults and SDK `model.getCurrent()` values. Reports do not become personal preferences. The runtime must supply a concrete matching model ID; the client never implements its own alias resolver.
-
-[`../providerIntegration/copilotAutoTier.integrationTest.ts`](../providerIntegration/copilotAutoTier.integrationTest.ts) exercises session-level model controls against a synthetic local endpoint serving plain scalar settings, matching the server-normalized shape rather than raw authoring wrappers. These tests stub the payload after composition; they do not exercise GitHub's team-membership or settings-composition service. They verify implicit effort/context defaults, preserved explicit choices, editable Auto tiers through actual synthetic inference requests, switching models, and an unavailable managed model. Resume coverage persists a completed turn and explicit options, changes the scalar policy, and checks that the conversation's choices and history survive. No real account or model service is contacted.
-
-Run this suite without native model or permission policy. Its temporary home and mock server do not isolate machine-wide MDM, registry, or managed-settings files; the setup preflight fails explicitly if device policy controls the model, Auto/Fusion tier, effort, context, or permissions. Unrelated device settings, such as remote-control policy, do not block the local SDK scenarios. Do not interpret results from a conflicting device-governed run as evidence about the synthetic server policy, or remove machine policy automatically to make the tests pass.
-
-The [github/copilot-agent-runtime#26681](https://github.com/github/copilot-agent-runtime/issues/26681) regression test asserts that unsupported server-managed effort is omitted from synthetic inference in default-only mode. The separate strict SDK resume scenario for [github/copilot-agent-runtime#26739](https://github.com/github/copilot-agent-runtime/issues/26739) specifies successful policy reconciliation and retained history but is skipped while the runtime intermittently rejects it. Requiring that rejection as an expected failure is itself flaky: the identical scenario can also resume successfully under the new lock. The narrowly gated scenario and reproduction are tracked in [KNOWN_ISSUES.md](./KNOWN_ISSUES.md#copilot-strict-managed-model-resume-is-nondeterministic); default-only resume tests remain enabled. VS Code does not enable strict model enforcement.
-
-Managed effort defaults are validated against the session's model catalog; readback tests load that catalog before asserting applied defaults. Auto accepts a routing tier rather than a session-level reasoning effort. The on-device bridge suite checks explicit thinking choices on direct model rows and the routed model's default effort under Auto, and separately asserts that Auto rejects an explicit session effort before routing.
-
-Traffic summaries omit unsolicited, report-only `vscode.modelConfiguration` patches because their asynchronous readback timing is independent of conversation ordering. Client writes, rejections, replacements, and patches containing other settings remain in the summaries. The raw notifications are retained, and the materialized Copilot scenario independently waits for and asserts the protected per-chat report and applied model.
-
-```bash
-# Compare with the committed baseline.
-./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/copilotSdkManagedSettings.integrationTest.ts
-
-# Regenerate after an intentional SDK/schema change, then review and rerun without the flag.
-AGENT_HOST_UPDATE_AHP_SNAPSHOTS=1 ./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/copilotSdkManagedSettings.integrationTest.ts
-```
-
-A missing baseline fails unless the explicit update flag is set, matching the prompt snapshots.
 
 ## Writing a new test
 
@@ -619,7 +510,7 @@ Getting the host into that configuration needs a feature that genuinely reaches 
 | Flag / condition | Effect |
 |---|---|
 | `enabled` | Skips the whole suite if the SDK isn't present. |
-| `supportsSubagents` | Gates the subagent routing and reopen scenarios. The custom-agent and retained-subagent scenarios in `suites/subagentSuite.ts` also require `provider === 'copilotcli'`; see [Expected capability skips](./KNOWN_ISSUES.md#expected-capability-skips). |
+| `supportsSubagents` | Gates the subagent routing and reopen scenarios in `suites/subagentSuite.ts`. |
 | `supportsWorktreeIsolation` | Gates the worktree test. |
 | `planModeStyle` | Gates the plan-mode test and selects its provider contract: `session-state` for a plan document or `input-request` for an interactive planning question. |
 | `fileOperationStrategy` | Selects native file-tool prompts or pinned portable shell commands for shared file-operation scenarios. |
@@ -636,7 +527,7 @@ File-operation capability and coverage are separate concerns. A provider with no
 The Codex suite intentionally skips scenarios for unsupported capabilities and known limitations:
 
 - freeform and multi-select questions, because `request_user_input` requires non-empty, mutually exclusive options;
-- native streaming file creation and the two subagent routing and reopen scenarios, because Codex advertises neither capability, and the seven custom-agent and retained-subagent scenarios, which run only for Copilot;
+- native streaming file creation and the two subagent routing and reopen scenarios, because Codex advertises neither capability;
 - client-plugin discovery, because plugin synchronization can race the first turn and leave it incomplete;
 - the three live workspace-agent watcher scenarios, because Codex discovers workspace customizations initially but does not watch them;
 - mid-turn abort, which is record-only for every provider;
@@ -658,8 +549,8 @@ Codex multiple chats, provider-backed forks, side chats, Plan-mode input, input 
 - `GET /responses` — the SDK's WebSocket transport probe; returns `400` so it falls back to recorded `POST /responses` turns.
 - `POST /models/session`, `POST /models/session/intent` — auto-mode selection. Deliberately answered with a `500 + x-should-retry:false` so the SDK falls back to the configured model (auto-mode isn't wanted in replay). Not counted as a cache miss.
 - `/copilot_internal/*token*`, `/copilot_internal/*user*` — fake token + generic user/identity.
-- `GET /copilot_internal/managed_settings` — empty by default. Managed-telemetry tests set a mutable local response in both record and replay, invalidate only their isolated policy cache, and verify that the runtime fetches the new response. Policy bodies and collector URLs never enter model fixtures; resetting the proxy between tests restores the empty response and request count.
-- `GET /copilot/mcp_registry` — enterprise MCP registry policy. The Copilot CLI fetches this only when the developer has local MCP servers configured (`~/.copilot/mcp-config.json`) on an org/enterprise plan, so whether it's called varies per machine. Served as an empty registry (`{ mcp_registries: [] }`) so a developer's local MCP config never breaks replay (issue #325248).
+- `GET /copilot_internal/managed_settings` — empty by default. The proxy exposes a mutable local response (`setManagedSettings`) for policy scenarios, and resetting the proxy between tests restores the empty response and request count. Policy bodies never enter model fixtures.
+- `GET /copilot/mcp_registry` — enterprise MCP registry policy. Served as an empty registry (`{ mcp_registries: [] }`) so a developer's local MCP config never breaks replay (issue #325248).
 - `POST /mcp`, `POST /mcp/readonly`, and the subsequent GitHub MCP OAuth metadata probes — built-in GitHub MCP bootstrap. These suites do not exercise GitHub MCP tools, so replay returns `404` instead of recording ancillary traffic or changing the fixture's model-visible tool inventory.
 - `GET /meta` — the same synthetic model catalog as `/models`, wrapped with deterministic Auto tier metadata. Both the replay proxy and the standalone mock LLM server serve this bootstrap surface; custom catalog tests retain their image and reasoning capabilities in either envelope.
 - `/telemetry`, `/agents*` — empty bodies.
@@ -705,15 +596,15 @@ Codex also refuses to create helper aliases when `CODEX_HOME` is inside its effe
 
 ### A replayed MCP call reports that its tool does not exist
 
-A recorded response can name an MCP tool before the real server finishes starting and enters the turn's tool inventory. For Copilot tests of an initialized server, create an empty chat with `createChat` and wait for its server's `session/customizationUpdated` notification to report `McpServerStatus.Ready` before dispatching the recorded turn. This separates MCP startup from model replay without sleeps or an extra recorded warm-up turn.
+A recorded response can name an MCP tool before the real server finishes starting and enters the turn's tool inventory. For tests of an initialized server, create an empty chat with `createChat` and wait for its server's `session/customizationUpdated` notification to report `McpServerStatus.Ready` before dispatching the recorded turn. This separates MCP startup from model replay without sleeps or an extra recorded warm-up turn.
 
-If the test must use the default chat, `createChat` on its URI is a no-op. Instead, record a no-tool warm-up turn on that chat, wait for its MCP server to be ready, and re-record the test's fixture. A ready server on a peer chat does not establish readiness for the default chat. The runtime MCP suite shares this setup so its tool, subagent, stop/start, and cold-resume assertions cannot race startup.
+If the test must use the default chat, `createChat` on its URI is a no-op. Instead, record a no-tool warm-up turn on that chat, wait for its MCP server to be ready, and re-record the test's fixture. A ready server on a peer chat does not establish readiness for the default chat.
 
 Keep asserting the real tool result: the replayed assistant text can report the recorded success even when the actual tool call failed.
 
 ### A turn hangs or times out with no OS pattern
 
-When a test times out waiting for a notification and it is **not** platform-specific local execution (above), the failure is usually inside the bundled provider SDK/CLI. Every failed test tails the Agent Host process log into the test output before its temporary user-data directory is removed; look for the `[agent-host-e2e] # …` lines, including provider stderr and pipeline errors. For the **Copilot** provider, the harness additionally tails the most recent Copilot runtime (`@github/copilot` CLI) `process-*.log`, which records startup, auth, model requests, and the turn lifecycle. A turn that started but never produced a model response, a panic, or an out-of-order / protocol error points at the SDK/CLI. Re-record after an SDK bump if the fixture is stale; otherwise treat it as a genuine regression. The Copilot runtime runs at `--log trace` in this harness, and its full logs live under the server's temp home (`${homeDir}/.copilot/logs`) until the suite tears down.
+When a test times out waiting for a notification and it is **not** platform-specific local execution (above), the failure is usually inside the bundled provider SDK. Every failed test tails the Agent Host process log into the test output before its temporary user-data directory is removed; look for the `[agent-host-e2e] # …` lines, including provider stderr and pipeline errors. A turn that started but never produced a model response, a panic, or an out-of-order / protocol error points at the SDK. Re-record after an SDK bump if the fixture is stale; otherwise treat it as a genuine regression.
 
 The parallel runner samples Linux CPU, I/O, and memory pressure plus CPU, memory, and disk counters every five seconds from outside the host processes. Samples are published under `.build/logs/integration-tests/agent-host-resources-<pid>.jsonl`; timestamps correlate with host phase logs. Resource pressure supports a contention hypothesis but does not establish which operation stalled.
 
@@ -771,10 +662,6 @@ You're accidentally in record mode (`AGENT_HOST_REPLAY_RECORD` set) without a to
 
 In replay one server serves every test (see [Server lifecycle](#server-lifecycle)), so a test that returns **mid-turn** leaks: the SDK's continuation call fires after the fixture is swapped and lands in a later test's window as an unrecorded call (a `POST /v1/messages` / `POST /responses` cache miss, usually attributed to the *next* test's teardown). Fix the culprit — the test that returned mid-turn — by draining its turn to `turnComplete` before it ends. (Verify by running the suspected test alone via `--grep`, which gives it a clean one-test server; if it passes alone but fails after a sibling, that's the leak.)
 
-### A Copilot recovery turn completes empty before its request is sent
-
-Check for the preceding execution's `session.error`, a new host turn, a late root `session.idle`, and `Turn changed during preparation; dropping send`. The host can prepare a replacement before the failed execution publishes its final idle; that idle must not complete the replacement. Only a new root execution boundary can release this protection: a background child's turn-start is not proof that the replacement started. Keep the real response assertions and coverage for zero-output completions, early errors, and cancellation; do not delay the retry or discard valid idle events globally.
-
 ### Read or archive state is lost after a graceful host restart
 
 Check the logs from both sides of the restart for storage load errors and failed shutdown drains. A `root/sessionSummaryChanged` notification precedes background catalog synchronization; graceful shutdown must drain those writes even if global storage or another persistence flush fails. Host-owned JSON storage uses atomic replacement so an interrupted write cannot leave the next host with a truncated file. Keep the restart assertions intact: sleeping after the notification would hide a persistence failure rather than fix it.
@@ -786,10 +673,6 @@ Correlate the child's streaming deltas and assembled message with the parent's i
 ### A snapshot intermittently includes `chat/isReadChanged` after `chat/turnComplete`
 
 Turn completion precedes the unread lifecycle action. Use `waitForChatTurnComplete(...)` for imperative completion waits: it matches the exact chat and turn, rejects errors, then waits for `chat/isReadChanged` with `isRead: false` and a greater `serverSeq`. Pass the preceding error's sequence when resuming the same turn so an earlier outcome cannot satisfy the wait. Snapshot scenarios use the same helper and exclude outcomes from earlier rounds; the turn driver shares its unread barrier. Do not remove the unread action from the snapshot or add a sleep.
-
-### A retained-subagent snapshot differs only in parent/child event interleaving
-
-Parent coordination-tool completions and child replies arrive on independent chat streams. The retained-subagent follow-up scenario uses `orderIndependentActionTypes` to compare each chat's ordered transcript rather than imposing a cross-chat total order. All event fields and counts are retained; same-chat reordering, failed tools, and missing or duplicated replies still fail. Keep the exact parent tool sequence and child response/turn-state assertions as the primary contract.
 
 ### A later test fails on unexpected console output after a snapshot mismatch
 
@@ -837,41 +720,6 @@ The filesystem family was the largest of these and is now covered by `suites/cli
 Some contracts are covered by **neither** suite and need new tests outright: `auth/required`, `root/progress`, and `chat/toolCallAuthRequired` / `chat/toolCallAuthResolved`. The `annotations/*` channel is now covered by `suites/annotationsSuite.ts`.
 
 `reconnect` is only answerable on a transport that has **not** completed the handshake — it is the alternative to `initialize`, not a command an established connection can issue. Testing it therefore needs a second connection that can be dropped and re-established, which is what `IAgentHostE2ETestContext.connectClient` exists for; the shared per-test client cannot express it.
-
----
-
-## Relationship to the Copilot CLI e2e harness
-
-This system is a lighter-weight adaptation of the `copilot-agent-runtime` CLI e2e replay harness (`test/cli/e2e/`) — it borrows the record/replay-proxy idea from it (the proxy's `x-should-retry: false` and auto-mode handling deliberately mirror that harness). The main differences:
-
-| | This (agent-host) | Copilot CLI e2e |
-|---|---|---|
-| **System under test** | The agent host server, driven over the AHP WebSocket / JSON-RPC protocol | The Copilot CLI itself, driven through a real PTY / xterm terminal emulator (the full TUI) |
-| **Assertions** | On AHP protocol notifications | On rendered terminal output (`app.expect(…)`, tool-call UI, menus, tab-completion) |
-| **Providers** | Multi-provider (Claude / Copilot / Codex) via one shared parameterized suite | Copilot CLI only |
-| **Response matching** | Sequence-based per `(method, path)` — no body matching | Normalized **request-body** matching (canonicalized to chat-completions), reports a `mismatchReason` on miss |
-| **Fixtures** | One minimal YAML per `(provider, test)` | A directory of named YAML snapshots per scenario |
-| **Runner / record** | Mocha (Electron) via `test-integration.sh`; record with `AGENT_HOST_REPLAY_RECORD=1` | vitest; `SKIP_CACHE` / `STRICT_CAPTURES`, plus asciinema session recording |
-| **Scope** | A focused set of protocol behaviors | Broad: MCP, plugins, permissions, resume, auto-mode, TUI, … |
-
-Practical upshot: the CLI harness matches on request *content* (tolerant of call-order changes, but more setup), while this one matches on call *sequence* (simpler, but sensitive to non-deterministic ordering — see the subagent notes in [Troubleshooting](#troubleshooting)).
-
-### Fixture shape & subagents
-
-The deepest difference is the **unit of storage**, and it's why subagents behave differently:
-
-- **CLI harness** stores a list of **`conversations`**, each the *full* message history, and matches an incoming request against them by **normalized content** (canonicalized to OpenAI chat-completions: `role`/`tool_calls`/`tool`). Every conversation — the parent and each (possibly nested) subagent — is its **own entry**, matched by *what it contains*, not by arrival order. Subagent interleaving is therefore a non-issue, and subagent ids are normalized to a `${agent_id}` placeholder.
-
-  ```yaml
-  models: [claude-sonnet-4.5]
-  conversations:
-    - messages: [ …parent conversation… ]
-    - messages: [ …subagent conversation… ]   # separate entry, content-matched
-  ```
-
-- **This harness** stores a flat list of **`exchanges`** (request→response pairs) bucketed by `(method, path)` and matched by **sequence position** unless a concurrency-sensitive test opts into projected-request matching. Parent and subagent turns land in the *same* `/v1/messages` bucket; the retained-background-subagent scenario uses that opt-in because either request can arrive first. Other subagent fixtures remain sequence-based and therefore the most SDK-version-sensitive — a bump can change the responses enough that a stale recording derails the current SDK, so re-record after bumps.
-
-So: **content-keyed conversations vs. sequence-keyed exchanges.** That single choice is the biggest reason the CLI harness replays subagents robustly across SDK changes where this one needs re-records — and it's the natural direction to evolve this harness if that maintenance cost becomes a problem.
 
 ---
 

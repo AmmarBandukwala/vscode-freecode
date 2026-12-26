@@ -36,10 +36,6 @@ interface IMcpRequest {
 	readonly uri?: string;
 }
 
-interface ICatalogListing extends ListToolsResult {
-	readonly revision: number;
-}
-
 interface IMcpSession {
 	readonly session: string;
 	readonly channel: string;
@@ -245,17 +241,6 @@ export function defineMcpSideChannelTests(context: IAgentHostE2ETestContext): vo
 		}, enabled);
 	}
 
-	async function changeCatalog(channel: string, tag: string, expectedTools: ListToolsResult['tools']): Promise<{ changed: IToolResult; catalog: ListToolsResult }> {
-		const changed = await context.client.call<IToolResult>('tools/call', { channel, name: 'echo', arguments: { tag } });
-		// Native list changes do not guarantee an AHP push; tools/list reads the live server.
-		const catalog = await retry(async () => {
-			const result = await context.client.call<ListToolsResult>('tools/list', { channel });
-			assert.deepStrictEqual(result.tools, expectedTools);
-			return result;
-		}, 100, 50);
-		return { changed, catalog };
-	}
-
 	regressionScenario('preserves structured tool results and private result metadata', async ({ channel, calls }) => {
 		const result = await context.client.call<IToolResult>('tools/call', { channel, name: 'echo', arguments: { tag: 'structured-result' } });
 		assert.deepStrictEqual({
@@ -352,58 +337,6 @@ export function defineMcpSideChannelTests(context: IAgentHostE2ETestContext): vo
 		});
 	});
 
-	if (context.config.provider === 'copilotcli') {
-		regressionScenario('refreshes the tool catalog after a real server adds a callable tool', async ({ channel, calls, listings }) => {
-			const { changed, catalog } = await changeCatalog(channel, 'catalog-add', [echoTool, sumTool]);
-			const result = await context.client.call<IToolResult>('tools/call', { channel, name: 'sum', arguments: { values: [3, 4, 5] } });
-			assert.deepStrictEqual({
-				changed: changed.content, names: catalog.tools.map(tool => tool.name), added: catalog.tools.find(tool => tool.name === 'sum'),
-				content: result.content, structuredContent: result.structuredContent,
-				calls: readJsonLines<IMcpRequest>(calls).map(({ name, arguments: args }) => ({ name, arguments: args })),
-				listedNewCatalog: readJsonLines<ICatalogListing>(listings).some(listing => listing.revision === 1 && listing.tools.some(tool => tool.name === 'sum')),
-			}, {
-				changed: [{ type: 'text', text: '{"revision":1}' }], names: ['echo', 'sum'], added: sumTool,
-				content: [{ type: 'text', text: '12' }], structuredContent: { total: 12 },
-				calls: [{ name: 'echo', arguments: { tag: 'catalog-add' } }, { name: 'sum', arguments: { values: [3, 4, 5] } }],
-				listedNewCatalog: true,
-			});
-		});
-
-		regressionScenario('refreshes schemas for an existing tool without a name change', async ({ channel, calls, listings }) => {
-			const { changed, catalog } = await changeCatalog(channel, 'catalog-schema', [
-				{ ...echoTool, inputSchema: refreshedInputSchema, outputSchema: refreshedOutputSchema },
-			]);
-			const args = { tag: 'schema-result', nested: { count: 2, labels: ['new', 'schema'] } };
-			const result = await context.client.call<IToolResult>('tools/call', { channel, name: 'echo', arguments: args });
-			assert.deepStrictEqual({
-				changed: changed.content,
-				tools: catalog.tools.map(({ name, inputSchema, outputSchema }) => ({ name, inputSchema, outputSchema })),
-				content: result.content, structuredContent: result.structuredContent,
-				calls: readJsonLines<IMcpRequest>(calls).map(request => request.arguments),
-				listedNewSchema: readJsonLines<ICatalogListing>(listings).some(listing => listing.revision === 1 && listing.tools[0]?.outputSchema !== undefined),
-			}, {
-				changed: [{ type: 'text', text: '{"revision":1}' }],
-				tools: [{ name: 'echo', inputSchema: refreshedInputSchema, outputSchema: refreshedOutputSchema }],
-				content: [{ type: 'text', text: JSON.stringify(args) }], structuredContent: args,
-				calls: [{ tag: 'catalog-schema' }, args], listedNewSchema: true,
-			});
-		});
-
-		regressionScenario('removes a tool from a refreshed catalog while retaining healthy calls', async ({ channel, calls, listings }) => {
-			const { catalog: added } = await changeCatalog(channel, 'catalog-add', [echoTool, sumTool]);
-			const { changed, catalog: removed } = await changeCatalog(channel, 'catalog-remove', [echoTool]);
-			const result = await context.client.call<IToolResult>('tools/call', { channel, name: 'echo', arguments: { tag: 'after-removal' } });
-			assert.deepStrictEqual({
-				added: added.tools.map(tool => tool.name), removed: removed.tools.map(tool => tool.name), changed: changed.content,
-				content: result.content, calls: readJsonLines<IMcpRequest>(calls).map(request => request.arguments),
-				listedRemovedCatalog: readJsonLines<ICatalogListing>(listings).some(listing => listing.revision === 2 && listing.tools.length === 1 && listing.tools[0].name === 'echo'),
-			}, {
-				added: ['echo', 'sum'], removed: ['echo'], changed: [{ type: 'text', text: '{"revision":2}' }],
-				content: [{ type: 'text', text: '{"tag":"after-removal"}' }],
-				calls: [{ tag: 'catalog-add' }, { tag: 'catalog-remove' }, { tag: 'after-removal' }], listedRemovedCatalog: true,
-			});
-		});
-	}
 
 	scenario('lists the real server tool schema without another model request', async ({ channel, calls }) => {
 		const before = context.observedModelRequestBodies.length;
@@ -490,27 +423,6 @@ export function defineMcpSideChannelTests(context: IAgentHostE2ETestContext): vo
 		});
 	}
 
-	if (context.config.provider === 'copilotcli') {
-		scenario('stopped servers can restart and serve the same application channel', async ({ session, server, channel }) => {
-			context.client.dispatch({
-				channel: session, clientSeq: clientSequence++,
-				action: { type: ActionType.SessionMcpServerStopRequested, id: server.id },
-			});
-			await retry(async () => assert.strictEqual((await serverState(session))?.state.kind, McpServerStatus.Stopped), 100, 200);
-			context.client.dispatch({
-				channel: session, clientSeq: clientSequence++,
-				action: { type: ActionType.SessionMcpServerStartRequested, id: server.id },
-			});
-			const restarted = await retry(async () => {
-				const state = await serverState(session);
-				assert.ok(state?.state.kind === McpServerStatus.Ready && state.channel);
-				return state;
-			}, 100, 200);
-			assert.strictEqual(restarted.channel, channel);
-			const result = await context.client.call<IToolResult>('tools/call', { channel, name: 'echo', arguments: { tag: 'restarted' } });
-			assert.deepStrictEqual(result.content, [{ type: 'text', text: '{"tag":"restarted"}' }]);
-		});
-	}
 
 	scenario('reads application HTML from the real MCP server', async ({ channel }) => {
 		const result = await context.client.call<IResourceResult>('resources/read', { channel, uri: 'ui://side-channel/view' });

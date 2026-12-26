@@ -966,7 +966,7 @@ suite('mcpListWidget', () => {
 			getMcpEntryGroup(entry(ConfigurationTarget.USER_REMOTE, URI.parse('vscode-remote://ssh-remote+host/home/test/.copilot/mcp-config.json'))),
 			getMcpEntryGroup(entry(ConfigurationTarget.WORKSPACE, URI.file('/workspace/project.code-workspace'))),
 			getMcpEntryGroup(entry(ConfigurationTarget.WORKSPACE_FOLDER, URI.file('/workspace/.cursor/mcp.json'))),
-			getMcpEntryGroup(entry(ConfigurationTarget.USER, URI.file('/extensions/copilot/mcp.json'), McpCollectionProvenance.Extension)),
+			getMcpEntryGroup(entry(ConfigurationTarget.USER, URI.file('/extensions/example-ext/mcp.json'), McpCollectionProvenance.Extension)),
 		], [
 			'user',
 			'user',

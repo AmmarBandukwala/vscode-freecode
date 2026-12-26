@@ -105,11 +105,11 @@ suite('agentHostMcpServerSupport', () => {
 					id: 'partial',
 					kind: 'partiallySupported',
 					details: [
-						'Environment files are not supported by the Copilot harness.\nTo migrate this server, move required variables from the environment file into the server env configuration.',
+						'Environment files are not supported by the Agent Host harness.\nTo migrate this server, move required variables from the environment file into the server env configuration.',
 						'Working directory settings cannot be migrated to the workspace root .mcp.json file.\nTo migrate this server, remove the cwd property.',
 					],
 				},
-				{ id: 'unsupported', kind: 'unsupported', details: ['The current configuration location for this server is not supported by the Copilot harness.\nTo migrate this server, move its configuration to the workspace root .mcp.json file.'] },
+				{ id: 'unsupported', kind: 'unsupported', details: ['The current configuration location for this server is not supported by the Agent Host harness.\nTo migrate this server, move its configuration to the workspace root .mcp.json file.'] },
 			],
 			isResolved: true,
 			disposed: true,
@@ -201,7 +201,7 @@ suite('agentHostMcpServerSupport', () => {
 			afterSessionSnapshot: [{
 				id: serverOptions.id,
 				kind: 'partiallySupported',
-				details: ['Environment files are not supported by the Copilot harness.\nTo migrate this server, move required variables from the environment file into the server env configuration.'],
+				details: ['Environment files are not supported by the Agent Host harness.\nTo migrate this server, move required variables from the environment file into the server env configuration.'],
 			}],
 			scopesAfterUnchangedRoots: 2,
 			afterSupportChange: [{ id: serverOptions.id, kind: 'supported', details: undefined }],

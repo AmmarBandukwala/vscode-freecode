@@ -37,7 +37,7 @@ suite('HookSchema', () => {
 	test('only capitalised event names are deprecated, with or without a version', () => {
 		const deprecated = (properties: Record<string, { deprecationMessage?: string }> | undefined) =>
 			Object.keys(properties ?? {}).filter(key => properties?.[key].deprecationMessage).sort();
-		const message = 'This event name uses the deprecated Local hook format, so this hook may not work in Copilot sessions. Migrate the hook file and its scripts with the agent: open Chat Customizations and select Migrations.';
+		const message = 'This event name uses the deprecated Local hook format, so this hook may not work in Agent Host sessions. Migrate the hook file and its scripts with the agent: open Chat Customizations and select Migrations.';
 		assert.deepStrictEqual({
 			shared: hookFileSchema.properties?.hooks.deprecationMessage,
 			withVersion: deprecated(hookFileSchema.then?.properties?.hooks.properties),

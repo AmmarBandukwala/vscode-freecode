@@ -164,7 +164,6 @@ export async function createAgentHostRuntime(options: ICreateAgentHostRuntimeOpt
 		const telemetryService = await createAgentHostTelemetryService({
 			environmentService,
 			productService,
-			fileService,
 			loggerService,
 			logService,
 			disposables: infrastructure,

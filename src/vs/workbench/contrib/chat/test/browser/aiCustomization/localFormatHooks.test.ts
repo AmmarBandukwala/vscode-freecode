@@ -66,10 +66,10 @@ suite('Local-format hook marking', () => {
 		const marked = await markLocalFormatHookItems(items, plugins, fileService);
 
 		assert.deepStrictEqual(marked.map(i => [i.name, i.promptType, i.status, i.localFormatHook, i.statusMessage]), [
-			['/repo/.github/hooks/local.json', PromptsType.hook, 'degraded', true, 'This hook file uses the deprecated Local hook format and may not work in Copilot sessions. Migrate it with the agent from Migrations in a local Copilot session.'],
+			['/repo/.github/hooks/local.json', PromptsType.hook, 'degraded', true, 'This hook file uses the deprecated Local hook format and may not work in Agent Host sessions. Migrate it with the agent from Migrations in a local Agent Host session.'],
 			['/repo/.github/hooks/copilot.json', PromptsType.hook, undefined, undefined, undefined],
 			['/repo/.github/hooks/broken.json', PromptsType.hook, 'error', undefined, 'Failed to load'],
-			['/plugins/copilot-plugin/hooks.json', PromptsType.hook, 'degraded', true, 'The hooks in the Guards plugin use the deprecated Local hook format and may not work in Copilot sessions. Contact the plugin\'s publisher.'],
+			['/plugins/copilot-plugin/hooks.json', PromptsType.hook, 'degraded', true, 'The hooks in the Guards plugin use the deprecated Local hook format and may not work in Agent Host sessions. Contact the plugin\'s publisher.'],
 			['/plugins/claude-plugin/hooks/hooks.json', PromptsType.hook, undefined, undefined, undefined],
 			['/plugins/unknown-plugin/hooks.json', PromptsType.hook, undefined, undefined, undefined],
 			['/policy/policy.json', PromptsType.hook, undefined, undefined, undefined],

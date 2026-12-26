@@ -21,15 +21,12 @@ import type { IAgentSubscription } from '../../../../../../platform/agentHost/co
 import { toAgentHostBackendSessionUri } from '../../../browser/agentSessions/agentHost/agentHostSessionUri.js';
 import { IAgentHostSessionWorkingDirectoryResolver } from '../../../browser/agentSessions/agentHost/agentHostSessionWorkingDirectoryResolver.js';
 import { IAgentHostUntitledProvisionalSessionService } from '../../../browser/agentSessions/agentHost/agentHostUntitledProvisionalSessionService.js';
-import { applyAgentHostSubmitConfig } from '../../../browser/agentSessions/agentHost/applyAgentHostSubmitConfig.js';
-import { TestDialogService } from '../../../../../../platform/dialogs/test/common/testDialogService.js';
-import { InMemoryStorageService } from '../../../../../../platform/storage/common/storage.js';
 import { ActionType, StateAction } from '../../../../../../platform/agentHost/common/state/sessionActions.js';
 import { ChatProvidersConfigKey } from '../../../../../../platform/agentHost/common/agentHostChatProviders.js';
 import { testIWorkspace } from '../../../../../../platform/workspace/test/common/testWorkspace.js';
 
 suite('Agent Host committed configuration identity', () => {
-	const store = ensureNoDisposablesAreLeakedInTestSuite();
+	ensureNoDisposablesAreLeakedInTestSuite();
 
 	test('a subagent\'s sandbox state is the one the chat that spawned it runs with', () => {
 		const session = 'copilotcli:/sandboxed';
@@ -41,39 +38,6 @@ suite('Agent Host committed configuration identity', () => {
 			_meta: withChatSandboxState(withSessionSandboxState(undefined, { enabled: false }), peer, { enabled: true }),
 		};
 		assert.deepStrictEqual([main, peer, subagent].map(chat => readAgentHostChatSandboxState(state, chat)?.enabled), [false, true, true]);
-	});
-
-	test('typed approval commands use the discovered standard binding before dispatch', async () => {
-		const resource = URI.parse('agent-host-other:/shared');
-		const backendSession = URI.parse('session-store://tenant/shared');
-		const config = { schema: { type: 'object' as const, properties: { approvalMode: { type: 'string' as const, title: 'Approvals', enum: ['manual', 'assisted', 'allow-all'] } } }, values: { approvalMode: 'assisted' } };
-		const writes: { channel: string; action: StateAction }[] = [];
-		const agentHostService = new class extends mock<IAgentHostService>() {
-			override readonly initializeResult = constObservable(undefined);
-			override readonly rootState = { value: undefined, verifiedValue: undefined, onDidChange: Event.None, onWillApplyAction: Event.None, onDidApplyAction: Event.None };
-			override dispatch(channel: string, action: StateAction) { writes.push({ channel, action }); }
-			override getSubscriptionUnmanaged() {
-				return { value: undefined, verifiedValue: undefined, onDidChange: Event.None, onWillApplyAction: Event.None, onDidApplyAction: Event.None };
-			}
-		}();
-		const applied = await applyAgentHostSubmitConfig(resource, { autoApprove: 'default' }, {
-			agentHostService,
-			connectionsService: new class extends mock<IAgentHostConnectionsService>() {
-				override resolveSessionResourceIdentity() { return { backendSession, connectionAuthority: AMBIENT_AGENT_HOST_AUTHORITY }; }
-				override resolveSessionResource() { return { backendSession, connectionAuthority: AMBIENT_AGENT_HOST_AUTHORITY, connection: agentHostService }; }
-			}(),
-			provisionalService: new class extends mock<IAgentHostUntitledProvisionalSessionService>() {
-				override get() { return undefined; }
-				override getResolvedConfig() { return config; }
-				override async refreshResolvedConfig() { }
-			}(),
-			workingDirectoryResolver: new class extends mock<IAgentHostSessionWorkingDirectoryResolver>() { override resolve() { return undefined; } }(),
-			workspaceContextService: new class extends mock<IWorkspaceContextService>() { override getWorkspace() { return testIWorkspace({ id: 'test', folders: [] }); } }(),
-			configurationService: new TestConfigurationService(),
-			dialogService: new TestDialogService(),
-			storageService: store.add(new InMemoryStorageService()),
-		});
-		assert.deepStrictEqual({ applied, writes }, { applied: true, writes: [{ channel: backendSession.toString(), action: { type: ActionType.SessionConfigChanged, config: { approvalMode: 'manual' } } }] });
 	});
 
 	test('a chat reads its own values and its changes go to the chat or its session by property', async () => {

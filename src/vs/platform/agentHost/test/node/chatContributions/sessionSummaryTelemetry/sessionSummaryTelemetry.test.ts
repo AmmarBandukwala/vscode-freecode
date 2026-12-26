@@ -10,7 +10,7 @@ import { runWithFakedTimers } from '../../../../../../base/test/common/virtualSc
 import { InstantiationService } from '../../../../../instantiation/common/instantiationService.js';
 import { ServiceCollection } from '../../../../../instantiation/common/serviceCollection.js';
 import { ILogService, NullLogService } from '../../../../../log/common/log.js';
-import { AgentSession, type AgentSubagentKind, type IAgentTelemetryContext } from '../../../../common/agent.js';
+import { AgentSession, type AgentSubagentKind } from '../../../../common/agent.js';
 import type { IAgentHostChatContributions, IDispatchedAction } from '../../../../common/agentHostChatContributionsService.js';
 import { AgentHostClientType } from '../../../../common/agentHostClientInfo.js';
 import { createUnknownAgentHostClientTelemetryContext } from '../../../../common/agentHostTelemetry.js';
@@ -28,15 +28,6 @@ import { toChatErrorMeta } from '../../../../node/shared/proxyChatError.js';
 import { chatTurnComplete } from '../../../common/chatActionBuilders.js';
 import { CapturingTelemetryService } from '../../../common/capturingTelemetryService.js';
 import { MockAgent } from '../../mockAgent.js';
-
-/** Reports whatever account context a test sets, as a provider does after account discovery. */
-class AccountAgent extends MockAgent {
-	account: IAgentTelemetryContext = { copilotSku: undefined };
-
-	getTelemetryContext(): IAgentTelemetryContext {
-		return this.account;
-	}
-}
 
 interface ITestTurn {
 	readonly chat?: string;
@@ -71,7 +62,7 @@ suite('SessionSummaryTelemetryContribution', () => {
 		), true));
 		const contributions: IAgentHostChatContributions = store.add(new AgentHostChatContributions(log, instantiation));
 		store.add(contributions.registerContribution(SessionSummaryTelemetryContribution));
-		const agent = store.add(new AccountAgent('mock', undefined, undefined, false));
+		const agent = store.add(new MockAgent('mock', undefined, undefined, false));
 		let turnCount = 0;
 
 		/** Starts a tracked turn the way the send path and subagent routing do. */
@@ -189,14 +180,12 @@ suite('SessionSummaryTelemetryContribution', () => {
 		});
 	}));
 
-	test('describes the first known client, preferring root turns, and the latest account context of the period', () => runWithFakedTimers({}, async () => {
-		const { agent, contributions, start, complete, dispatch, summaries } = createSummaries();
+	test('describes the first known client, preferring root turns', () => runWithFakedTimers({}, async () => {
+		const { contributions, start, complete, dispatch, summaries } = createSummaries();
 		const subagent: ITestTurn = { chat: buildSubagentChatUri(session, 'spawning-tool-call'), subagentKind: 'task', clientType: AgentHostClientType.EditorWindow };
-		agent.account = { copilotSku: 'first_sku', copilotTrackingId: 'first-tracking-id' };
 		complete(start({ clientType: AgentHostClientType.Unknown }));
 		// A subagent turn carries the client of the turn that started it, so it counts as that client.
 		complete(start(subagent), subagent);
-		agent.account = { copilotSku: 'latest_sku', copilotTrackingId: 'latest-tracking-id' };
 		complete(start({ clientType: AgentHostClientType.AgentsWindow }));
 		dispatch({ type: ActionType.SessionIsArchivedChanged, isArchived: true });
 		complete(start({ clientType: AgentHostClientType.Unknown }));
@@ -207,11 +196,9 @@ suite('SessionSummaryTelemetryContribution', () => {
 		assert.deepStrictEqual(summaries().map(summary => ({
 			initiatorClientType: summary.initiatorClientType,
 			multipleClientTypes: summary.multipleClientTypes,
-			copilotSku: summary.copilotSku,
-			copilotTrackingId: summary['common.copilotTrackingId'],
 		})), [
-			{ initiatorClientType: AgentHostClientType.AgentsWindow, multipleClientTypes: true, copilotSku: 'latest_sku', copilotTrackingId: 'latest-tracking-id' },
-			{ initiatorClientType: AgentHostClientType.EditorWindow, multipleClientTypes: true, copilotSku: 'latest_sku', copilotTrackingId: 'latest-tracking-id' },
+			{ initiatorClientType: AgentHostClientType.AgentsWindow, multipleClientTypes: true },
+			{ initiatorClientType: AgentHostClientType.EditorWindow, multipleClientTypes: true },
 		]);
 	}));
 

@@ -29,7 +29,7 @@ import {
 } from '../harness/agentHostE2ETestHarness.js';
 import { assertRecordedAhpSnapshot } from '../harness/ahpSnapshot.js';
 import { fetchSessionWithChat, getActionEnvelope, isActionNotification, defaultChatChannel } from '../../serverIntegrationTestHelpers.js';
-import { conformanceTest, providerHostOnlyTest, type IAgentHostE2ETestContext } from './e2eTestContext.js';
+import { conformanceTest, type IAgentHostE2ETestContext } from './e2eTestContext.js';
 import { createTestDirectory } from '../harness/testDirectories.js';
 
 export function defineHostFeaturesTests(context: IAgentHostE2ETestContext): void {
@@ -41,12 +41,6 @@ export function defineHostFeaturesTests(context: IAgentHostE2ETestContext): void
 		const workspace = createTestDirectory(join(tmpdir(), prefix));
 		tempDirs.push(workspace);
 		return workspace;
-	}
-
-	function copilotMultiRootTest(title: string, run: Mocha.AsyncFunc): void {
-		if (config.provider === 'copilotcli') {
-			providerHostOnlyTest(context, title, run);
-		}
 	}
 
 	async function createSession(prefix: string, workspace = createWorkspace(`ahp-${prefix}-`)): Promise<string> {
@@ -354,7 +348,7 @@ export function defineHostFeaturesTests(context: IAgentHostE2ETestContext): void
 		assert.deepStrictEqual(result.items, []);
 	});
 
-	copilotMultiRootTest('multi-root file completion returns matches from every workspace root', async function () {
+	conformanceTest(context, 'multi-root file completion returns matches from every workspace root', async function () {
 		const first = createWorkspace('ahp-file-completion-multi-first-');
 		const second = createWorkspace('ahp-file-completion-multi-second-');
 		writeFileSync(join(first, 'first-target.txt'), 'first');
@@ -369,7 +363,7 @@ export function defineHostFeaturesTests(context: IAgentHostE2ETestContext): void
 		]);
 	});
 
-	copilotMultiRootTest('empty multi-root file completion fairly interleaves roots before its result cap', async function () {
+	conformanceTest(context, 'empty multi-root file completion fairly interleaves roots before its result cap', async function () {
 		const first = createWorkspace('ahp-file-completion-fair-first-');
 		const second = createWorkspace('ahp-file-completion-fair-second-');
 		for (let index = 0; index < 40; index++) {
@@ -394,7 +388,7 @@ export function defineHostFeaturesTests(context: IAgentHostE2ETestContext): void
 		assert.deepStrictEqual({ total: result.items.length, ...counts }, { total: 50, first: 25, second: 25 });
 	});
 
-	copilotMultiRootTest('duplicate basenames in separate roots include their owning root labels', async function () {
+	conformanceTest(context, 'duplicate basenames in separate roots include their owning root labels', async function () {
 		const first = createWorkspace('ahp-file-completion-label-first-');
 		const second = createWorkspace('ahp-file-completion-label-second-');
 		writeFileSync(join(first, 'same.txt'), 'first');
@@ -409,7 +403,7 @@ export function defineHostFeaturesTests(context: IAgentHostE2ETestContext): void
 		].sort());
 	});
 
-	copilotMultiRootTest('duplicate working directory URIs do not duplicate file completions', async function () {
+	conformanceTest(context, 'duplicate working directory URIs do not duplicate file completions', async function () {
 		const workspace = createWorkspace('ahp-file-completion-duplicate-root-');
 		writeFileSync(join(workspace, 'unique.txt'), 'unique');
 		const root = URI.file(workspace);
@@ -420,7 +414,7 @@ export function defineHostFeaturesTests(context: IAgentHostE2ETestContext): void
 		assert.deepStrictEqual(completionResourceUris(result), [URI.file(join(workspace, 'unique.txt')).toString()]);
 	});
 
-	copilotMultiRootTest('overlapping roots attribute duplicate basenames to the deepest owner', async function () {
+	conformanceTest(context, 'overlapping roots attribute duplicate basenames to the deepest owner', async function () {
 		const outer = createWorkspace('ahp-file-completion-overlap-owner-');
 		const inner = join(outer, 'nested');
 		mkdirSync(inner);
@@ -436,7 +430,7 @@ export function defineHostFeaturesTests(context: IAgentHostE2ETestContext): void
 		].sort());
 	});
 
-	copilotMultiRootTest('overlapping roots enumerate a shared physical file only once', async function () {
+	conformanceTest(context, 'overlapping roots enumerate a shared physical file only once', async function () {
 		const outer = createWorkspace('ahp-file-completion-overlap-dedupe-');
 		const inner = join(outer, 'nested');
 		mkdirSync(inner);
@@ -448,7 +442,7 @@ export function defineHostFeaturesTests(context: IAgentHostE2ETestContext): void
 		assert.deepStrictEqual(completionResourceUris(result), [URI.file(join(inner, 'shared-target.txt')).toString()]);
 	});
 
-	copilotMultiRootTest('non-file roots are ignored while file roots still provide completions', async function () {
+	conformanceTest(context, 'non-file roots are ignored while file roots still provide completions', async function () {
 		const workspace = createWorkspace('ahp-file-completion-non-file-root-');
 		writeFileSync(join(workspace, 'local-target.txt'), 'local');
 		const sessionUri = await createSessionWithWorkingDirectories('file-completion-non-file-root', [
@@ -490,7 +484,7 @@ export function defineHostFeaturesTests(context: IAgentHostE2ETestContext): void
 		assert.deepStrictEqual(result.items, []);
 	});
 
-	copilotMultiRootTest('colliding root basenames produce distinct shortened completion labels', async function () {
+	conformanceTest(context, 'colliding root basenames produce distinct shortened completion labels', async function () {
 		const firstParent = createWorkspace('ahp-file-completion-collision-first-');
 		const secondParent = createWorkspace('ahp-file-completion-collision-second-');
 		const first = join(firstParent, 'workspace');
@@ -515,7 +509,7 @@ export function defineHostFeaturesTests(context: IAgentHostE2ETestContext): void
 		});
 	});
 
-	copilotMultiRootTest('multi-root relative path query selects the matching owner path', async function () {
+	conformanceTest(context, 'multi-root relative path query selects the matching owner path', async function () {
 		const first = createWorkspace('ahp-file-completion-path-first-');
 		const second = createWorkspace('ahp-file-completion-path-second-');
 		mkdirSync(join(first, 'feature'));

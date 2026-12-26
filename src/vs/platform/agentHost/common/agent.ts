@@ -2347,13 +2347,6 @@ export interface IAgentPendingMessageSender {
 	readonly clientContext: IAgentHostClientTelemetryContext;
 }
 
-/** Account-scoped telemetry metadata; captured contexts become empty when their credentials are superseded. */
-export interface IAgentTelemetryContext {
-	readonly copilotSku: string | undefined;
-	/** Analytics ID from the same account discovery as the SKU, without an additional hash. */
-	readonly copilotTrackingId?: string;
-}
-
 export interface IAgentSessionPlan {
 	readonly plan: { readonly exists: boolean; readonly content: string | null; readonly path: string | null };
 	readonly todos: readonly { readonly id: string | null; readonly title: string | null; readonly status: string | null; readonly description: string | null }[];
@@ -2641,9 +2634,6 @@ export interface IAgent {
 	 * Project entries are inventory-only; Project and Session mutation are unsupported.
 	 */
 	setAgentExtensionEnabled?(extensionId: string, enabled: boolean, session?: URI, chat?: URI): Promise<void>;
-
-	/** Capture the current account without allowing a later account to relabel an in-flight turn. */
-	getTelemetryContext?(): IAgentTelemetryContext;
 
 	/** Reads the owning session's provider-native plan and structured todos. */
 	getSessionPlan?(session: URI): Promise<IAgentSessionPlan>;

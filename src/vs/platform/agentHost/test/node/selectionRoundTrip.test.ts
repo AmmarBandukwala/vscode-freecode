@@ -16,7 +16,7 @@ import { ByokMessagesUpstream, ByokResponsesUpstream } from '../../node/byokLm/u
 import { buildCodexResumeParams } from '../../node/codex/codexLaunchConfig.js';
 import { projectCodexCatalogModels } from '../../node/codex/codexAgent.js';
 import { projectClaudeCatalogModels } from '../../node/claude/claudeAgent.js';
-import { resolveClaudeSessionTransport, toClaudeSdkModelId } from '../../node/claude/claudeModelSelection.js';
+import { toClaudeSdkModelId } from '../../node/claude/claudeModelSelection.js';
 import type { ILocalModelSetupService } from '../../node/localModels/localModelSetupService.js';
 import type { ILocalModelModelRow, ILocalModelProvider, LocalModelProviderSelection } from '../../node/localModels/localModelProvider.js';
 import { buildModelCatalog, isByokCatalogSelectionId, isLocalCatalogSelectionId, type IModelCatalogEntry } from '../../node/localModels/modelCatalog.js';
@@ -201,12 +201,10 @@ suite('selectionRoundTrip', () => {
 
 	// #region claude
 
-	test('local entry: selection id reaches the SDK model id, forces the proxy transport, and the local messages upstream serves it', () => {
+	test('local entry: selection id reaches the SDK model id and the local messages upstream serves it', () => {
 		const selected = { id: entry('local').selectionId };
 		const sdkModelId = toClaudeSdkModelId(selected);
 		assert.strictEqual(sdkModelId, LOCAL_SELECTION_ID);
-		// A local selection must never follow a native host default onto the SDK's own transport.
-		assert.strictEqual(resolveClaudeSessionTransport({ model: selected, defaultMode: 'native' }), 'proxy');
 
 		const setup = new FakeLocalModelSetupService();
 		store.add({ dispose: () => setup.dispose() });
@@ -214,11 +212,10 @@ suite('selectionRoundTrip', () => {
 		assert.strictEqual(upstream.servesModel(sdkModelId), true);
 	});
 
-	test('byok entry: selection id reaches the SDK model id, forces the proxy transport, and the BYOK messages upstream serves it', () => {
+	test('byok entry: selection id reaches the SDK model id and the BYOK messages upstream serves it', () => {
 		const selected = { id: entry('byok').selectionId };
 		const sdkModelId = toClaudeSdkModelId(selected);
 		assert.strictEqual(sdkModelId, BYOK_SELECTION_ID);
-		assert.strictEqual(resolveClaudeSessionTransport({ model: selected, defaultMode: 'native' }), 'proxy');
 
 		const registry = new FakeByokLmBridgeRegistry();
 		store.add({ dispose: () => registry.dispose() });

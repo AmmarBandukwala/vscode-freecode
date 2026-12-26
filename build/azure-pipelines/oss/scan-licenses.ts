@@ -659,7 +659,7 @@ function collectNestedNodeModules(nmDir: string): string[] {
  *               @napi-rs/canvas-linux-arm-gnueabihf, @parcel/watcher-linux-x64-glibc,
  *               @esbuild/linux-x64, @esbuild/darwin-arm64.
  * DOES NOT match the arch-independent parents: sharp, @napi-rs/canvas,
- *               @parcel/watcher, @github/copilot, esbuild.
+ *               @parcel/watcher, @octokit/request, esbuild.
  */
 export const ARCH_SUFFIX_RE = /[/-](?:darwin|linux|linuxmusl|win32|android|freebsd|openbsd|netbsd|sunos|aix)-(?:x64|arm64|arm|ia32|ppc64|ppc64le|s390x|riscv64|loong64|mips64el|universal)(?:-(?:gnu|musl|msvc|glibc|gnueabihf|eabihf|androideabi))?$/;
 

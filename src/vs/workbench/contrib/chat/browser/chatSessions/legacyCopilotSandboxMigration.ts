@@ -54,7 +54,7 @@ export class LegacyCopilotSandboxMigration {
 		const remote = !!this.remoteAgent.getConnection();
 		const os = remote ? (await this.remoteAgent.getRawEnvironment())?.os : isWeb ? undefined : OS;
 		if (remote && os === undefined) {
-			throw new Error(localize('legacySandbox.hostUnavailable', "Could not check the Copilot host's operating system. Reconnect before sending a message."));
+			throw new Error(localize('legacySandbox.hostUnavailable', "Could not check the agent host's operating system. Reconnect before sending a message."));
 		}
 		if (os !== OperatingSystem.Macintosh && os !== OperatingSystem.Linux) {
 			return true;
@@ -66,7 +66,7 @@ export class LegacyCopilotSandboxMigration {
 		const { result } = await this.dialogs.prompt<AgentSandboxEnabledValue>({
 			type: 'question',
 			message: localize('legacySandbox.title', "Keep sandboxing enabled?"),
-			detail: localize('legacySandbox.detail', "You enabled sandboxing for Copilot CLI. Copilot Agent Host now shares its sandbox setting with regular Copilot Chat. Your choice applies to both. Enabling sandboxing keeps your current network settings; outbound network access is allowed by default."),
+			detail: localize('legacySandbox.detail', "You enabled sandboxing for Copilot CLI. The Agent Host now shares its sandbox setting with regular chat. Your choice applies to both. Enabling sandboxing keeps your current network settings; outbound network access is allowed by default."),
 			buttons: [
 				{ label: localize('legacySandbox.enable', "Enable Sandboxing"), run: () => AgentSandboxEnabledValue.On },
 				{ label: localize('legacySandbox.disable', "Leave Sandboxing Off"), run: () => AgentSandboxEnabledValue.Off },

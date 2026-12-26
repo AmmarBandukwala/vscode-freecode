@@ -300,7 +300,7 @@ export class LocalAgentHostSessionsProvider extends DevContainerAgentHostSession
 		// Without this, the sidebar would only call `getSessions()` after some
 		// other event (e.g. a `notify/sessionAdded` after the user sends a
 		// message) forced a refresh. We wait for `authenticationPending` to
-		// settle because the underlying agent (e.g. CopilotAgent) throws
+		// settle because the underlying agent throws
 		// `AHP_AUTH_REQUIRED` from `listSessions()` until its auth token is
 		// resolved. The `authenticationPending` observable is sticky (once
 		// it goes false it stays false), so this autorun lists at most once

@@ -11,8 +11,7 @@ src/vs/platform/agentHost/common/state/protocol/channels-automation-run/** @ulug
 src/vs/platform/agentHost/common/state/protocol/channels-automation/** @ulugbekna @benvillalobos
 src/vs/platform/agentHost/common/state/protocol/channels-canvas/** @ulugbekna @jruales
 # Agent Host tool budget: the deferral allow-lists and the baselines a tool author must update (see src/vs/platform/agentHost/AGENTS.md §9)
-src/vs/platform/agentHost/node/copilot/copilotBuiltinToolAllowlist.ts @bhavyaus
-src/vs/platform/agentHost/node/copilot/toolSearchDeferral.ts @bhavyaus
+src/vs/platform/agentHost/node/byokLm/toolSearchDeferral.ts @bhavyaus
 src/vs/platform/agentHost/test/node/serverToolGroups.test.ts @bhavyaus
 src/vs/platform/agentHost/test/node/toolSearchDeferral.test.ts @bhavyaus
 src/vs/platform/agentHost/test/node/e2e/providers/__snapshots__/*.prompt.md @bhavyaus

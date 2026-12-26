@@ -537,7 +537,7 @@ suite('AgentCustomizationItemProvider', () => {
 			}),
 			worktreeSession: await notRunning({ roots: [URI.file('/worktrees/workspace-1')] }),
 		}, {
-			message: { source: AICustomizationSources.local, enabled: false, status: 'degraded', statusMessage: 'Copilot doesn\'t read hooks from folders added in chat.hookFilesLocations. Move the file to .github/hooks or ~/.copilot/hooks, and check that its scripts work with Copilot.' },
+			message: { source: AICustomizationSources.local, enabled: false, status: 'degraded', statusMessage: 'The agent doesn\'t read hooks from folders added in chat.hookFilesLocations. Move the file to .github/hooks or ~/.copilot/hooks, and check that its scripts work with the agent.' },
 			copilot: ['/workspace/tools/hooks/custom.json', '/shared-hooks/guard.json', '/workspace/sub/.github/hooks/sub.json'],
 			notListed: [],
 			hostFilesWithFragments: ['/workspace/tools/hooks/custom.json', '/shared-hooks/guard.json', '/workspace/sub/.github/hooks/sub.json'],

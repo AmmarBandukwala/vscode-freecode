@@ -182,7 +182,7 @@ suite('CodexAgent model refresh', () => {
 		});
 	});
 
-	test('restored model waits for an authentication refresh queued behind activation', async () => {
+	test('restored model waits for the in-flight refresh queued behind activation', async () => {
 		const firstRefreshStarted = new DeferredPromise<void>();
 		const releaseFirstRefresh = new DeferredPromise<void>();
 		const agent = createAgent(disposables);
@@ -205,7 +205,6 @@ suite('CodexAgent model refresh', () => {
 			error => ({ model: undefined, error: error instanceof Error ? error.message : String(error) }),
 		);
 
-		await agent.authenticate(agent.getProtectedResources()[0].resource, 'token');
 		await releaseFirstRefresh.complete();
 
 		assert.deepStrictEqual({
@@ -215,13 +214,12 @@ suite('CodexAgent model refresh', () => {
 		}, {
 			resolution: { model: selectedModel, error: undefined },
 			sessionModel: selectedModel,
-			codexRefreshes: 2,
+			codexRefreshes: 1,
 		});
 	});
 
 	test('model resolution starts discovery when the catalog is empty', async () => {
 		const agent = createAgent(disposables);
-		agent['_githubToken'] = 'token';
 		agent['_isSdkResolvableWithoutDownload'] = async () => false;
 		const selectedModel = { id: toCodexModelSelectionId('vscode-proxy', 'my-model') };
 		const session = { model: selectedModel };
@@ -236,7 +234,6 @@ suite('CodexAgent model refresh', () => {
 
 	test('restores an unlisted model when no models from its provider are available', async () => {
 		const agent = createAgent(disposables);
-		agent['_githubToken'] = 'token';
 		agent['_isSdkResolvableWithoutDownload'] = async () => false;
 		await agent.refreshModels();
 		const selectedModel = { id: toCodexModelSelectionId('openai', 'other-client-model') };
@@ -328,7 +325,6 @@ suite('CodexAgent model refresh', () => {
 		const ambientRefreshStarted = new DeferredPromise<void>();
 		const releaseAmbientRefresh = new DeferredPromise<void>();
 		const agent = createAgent(disposables);
-		agent['_githubToken'] = 'token';
 		agent['_refreshProviderConfiguration'] = async () => { };
 		let codexRefreshes = 0;
 		agent['_refreshModels'] = async () => {
@@ -456,31 +452,6 @@ suite('CodexAgent model refresh', () => {
 			noConnection: false,
 			connected: false,
 		});
-	});
-
-	test('applies authentication received while the connection is starting to the proxy', async () => {
-		const agent = createAgent(disposables);
-		agent['_queueModelRefresh'] = async () => { };
-		agent['_refreshProviderConfiguration'] = async () => { };
-
-		const appliedTokens: string[] = [];
-		const ready = {
-			client: { dispose() { } },
-			proxyHandle: {
-				setToken: (token: string) => appliedTokens.push(token),
-				dispose() { },
-			},
-			child: { kill: () => true },
-		};
-		let resolveStart!: (value: typeof ready) => void;
-		agent['_startConnection'] = () => new Promise<typeof ready>(resolve => resolveStart = resolve) as never;
-
-		const connection = agent['_ensureConnection']();
-		await agent.authenticate(agent.getProtectedResources()[0].resource, 'token-arriving-during-start');
-		resolveStart(ready);
-		await connection;
-
-		assert.deepStrictEqual(appliedTokens, ['token-arriving-during-start']);
 	});
 
 	test('cancels an app-server that is still starting when shutdown begins', async () => {
@@ -661,45 +632,6 @@ suite('CodexAgent model refresh', () => {
 		await releaseList.complete();
 
 		assert.strictEqual(await listing, undefined);
-	});
-
-	test('clears proxy credentials and models when authentication is removed', async () => {
-		const agent = createAgent(disposables);
-		const appliedTokens: string[] = [];
-		agent['_githubToken'] = 'stale-token';
-		agent['_models'].set([{
-			provider: 'codex',
-			id: toCodexModelSelectionId('openai', 'gpt-5.6-sol'),
-			name: 'GPT-5.6-Sol',
-			supportsVision: false,
-		}], undefined);
-		agent['_refreshProviderConfiguration'] = async () => { };
-		agent['_connection'] = {
-			kind: 'ready',
-			client: {
-				request: async (method: string) => {
-					throw new Error(`Unexpected request: ${method}`);
-				},
-			},
-			proxyHandle: {
-				setToken: (token: string) => appliedTokens.push(token),
-				dispose() { },
-			},
-			child: { kill: () => true },
-		} as never;
-
-		await agent.authenticate(agent.getProtectedResources()[0].resource, '');
-		await agent.refreshModels();
-
-		assert.deepStrictEqual({
-			githubToken: agent['_githubToken'],
-			appliedTokens,
-			models: agent.models.get(),
-		}, {
-			githubToken: undefined,
-			appliedTokens: [''],
-			models: [],
-		});
 	});
 
 	test('advertises multiple working directories by default', () => {

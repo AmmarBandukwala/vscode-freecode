@@ -5,7 +5,6 @@
 
 import type { McpSdkServerConfigWithInstance, McpServerConfig, OnElicitation, Options, PreToolUseHookInput, Settings, SyncHookJSONOutput } from '@anthropic-ai/claude-agent-sdk';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { tmpdir } from 'os';
 import { delimiter, dirname, normalize } from '../../../../base/common/path.js';
 import { URI } from '../../../../base/common/uri.js';
 import { rgDiskPath } from '../../../../base/node/ripgrep.js';
@@ -18,7 +17,7 @@ import { IClaudeAgentSdkService } from './claudeAgentSdkService.js';
 import { buildClientToolMcpServer } from './clientTools/claudeClientToolMcpServer.js';
 import { toClaudeSdkModelId } from './claudeModelSelection.js';
 import type { IAgentHostNativeOTelConfig, IAgentHostTraceContext } from '../../common/otel/agentHostOTelService.js';
-import type { ClaudeTransport } from './claudeProxyService.js';
+import type { IClaudeProxyHandle } from './claudeProxyService.js';
 import { SessionClientToolsDiff } from './clientTools/claudeSessionClientToolsModel.js';
 import { McpServerType } from '../../../mcp/common/mcpPlatformTypes.js';
 import type { IMcpServerDefinition } from '../../../agentPlugins/common/pluginParsers.js';
@@ -118,27 +117,18 @@ export interface IBuildOptionsInput {
  */
 export async function buildOptions(
 	input: IBuildOptionsInput,
-	transport: ClaudeTransport,
+	proxy: IClaudeProxyHandle,
 	logStderr: (data: string) => void,
 ): Promise<Options> {
-	const isProxy = transport.kind === 'proxy';
-	const subprocessEnv = buildSubprocessEnv(isProxy);
+	const subprocessEnv = buildSubprocessEnv();
 	const telemetryEnv = buildClaudeTelemetryEnv(input.telemetry, input.traceContext);
 	Object.assign(subprocessEnv, telemetryEnv);
 	const resolvedRgDiskPath = await rgDiskPath();
 	const settingsEnv: Record<string, string> = {
 		...telemetryEnv,
-		// Proxied (Copilot-routed) mode points the SDK at the local proxy on a
-		// per-session bearer. Native (BYO-Anthropic) mode omits both so the SDK
-		// uses its own credential resolution from the subprocess env
-		// (`ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` from `claude
-		// setup-token` — both forwarded by `buildSubprocessEnv`).
-		...(transport.kind === 'proxy'
-			? {
-				ANTHROPIC_BASE_URL: transport.handle.baseUrl,
-				ANTHROPIC_AUTH_TOKEN: `${transport.handle.nonce}.${input.sessionId}`,
-			}
-			: {}),
+		// Point the SDK at the local loopback proxy on a per-session bearer.
+		ANTHROPIC_BASE_URL: proxy.baseUrl,
+		ANTHROPIC_AUTH_TOKEN: `${proxy.nonce}.${input.sessionId}`,
 		CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
 		USE_BUILTIN_RIPGREP: '0',
 		// Attribute the CLI's tool subprocesses (`gh`, …) to VS Code.
@@ -270,30 +260,6 @@ export function toClaudeMcpServers(
 }
 
 /**
- * Build a minimal {@link Options} bag for an ephemeral model-enumeration
- * query (Phase 19, native transport). No workspace (`cwd = os.tmpdir()`), no
- * proxy env, and the user's `ANTHROPIC_API_KEY` preserved so the SDK can
- * authenticate. Reads the user's real `~/.claude` config so subscription
- * models (e.g. Opus) surface; verified not to write any session transcript
- * because the enumeration never iterates a turn. The caller (`_fetchNativeModels`)
- * aborts the returned `abortController` during teardown, alongside `query.close()`.
- */
-export function buildModelEnumerationOptions(): Options {
-	return {
-		cwd: tmpdir(),
-		executable: process.execPath as 'node',
-		env: buildSubprocessEnv(false),
-		abortController: new AbortController(),
-		systemPrompt: { type: 'preset', preset: 'claude_code' },
-		settings: {
-			env: {
-				CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-			},
-		},
-	};
-}
-
-/**
  * Build the {@link Options.env} payload for the Claude subprocess.
  *
  * SDK >= 0.3 **replaces** the subprocess environment with `Options.env` — it is
@@ -301,25 +267,15 @@ export function buildModelEnumerationOptions(): Options {
  * subprocess environment entirely … Spread `process.env` yourself"). Keys whose
  * value is `undefined` are dropped from the spawned env.
  *
- * Two modes, gated by `proxied`:
+ * The env is *sparse*: credentials reach the CLI via `settings.env` (the
+ * per-session loopback-proxy bearer), so the subprocess env stays minimal and
+ * the user's personal `ANTHROPIC_API_KEY` must not leak to the proxy
+ * (stripped). `PATH` for ripgrep is supplied through `settings.env`, not here.
  *
- * - **Proxied (Copilot-routed), `true` (default):** a *sparse* env. Credentials
- *   reach the CLI via `settings.env` (the per-session proxy bearer), so the
- *   subprocess env stays minimal and the user's personal `ANTHROPIC_API_KEY`
- *   must not leak to the Copilot proxy (stripped). `PATH` for ripgrep is
- *   supplied through `settings.env`, not here.
- *
- * - **Native (BYO-Anthropic), `false`:** inherit the real `process.env` so the
- *   user's own credentials (`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`,
- *   or `ANTHROPIC_API_KEY`) and `PATH` actually reach the `claude` subprocess.
- *   Without this spread, replace semantics wipe the inherited token and the CLI
- *   reports "Not logged in".
- *
- * In both modes the agent host's own `NODE_OPTIONS`, `ELECTRON_*`, and
- * `VSCODE_*` variables are stripped (they break the Electron-node subprocess),
+ * The agent host's own `NODE_OPTIONS`, `ELECTRON_*`, and `VSCODE_*` variables
+ * are stripped (they break the Electron-node subprocess),
  * `ELECTRON_RUN_AS_NODE=1` is set, and `AI_AGENT` is pinned so the sparse
- * proxied env still announces the originating VS Code surface. Mirror of the
- * strip pattern in `CopilotAgent._ensureClient()`.
+ * env still announces the originating VS Code surface.
  *
  * Exported for unit testing as a pure function over `process.env`.
  */
@@ -383,24 +339,20 @@ function resolveSignalEndpoint(endpoint: string, signal: 'logs' | 'metrics', pro
 	}
 }
 
-export function buildSubprocessEnv(proxied: boolean = true): Record<string, string | undefined> {
-	// Proxy mode: a sparse env (creds arrive via settings.env), and the user's
-	// personal ANTHROPIC_API_KEY must not leak to the Copilot proxy.
-	// Native mode: inherit the real env so the user's own credentials + PATH
-	// reach the subprocess (replace semantics wipe anything not present here).
-	const env: Record<string, string | undefined> = proxied
-		? {
-			ELECTRON_RUN_AS_NODE: '1',
-			NODE_OPTIONS: undefined,
-			ANTHROPIC_API_KEY: undefined,
-			HOME: process.env['HOME'],
-			USERPROFILE: process.env['USERPROFILE'],
-			// Load rules from additional directories https://code.claude.com/docs/en/memory#load-from-additional-directories
-			CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1'
-		}
-		: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: undefined };
-	// Replace semantics mean the sparse (proxied) env would otherwise drop the
-	// agent host's own marker, so set it in both modes. See `AiAgentEnvVar`.
+export function buildSubprocessEnv(): Record<string, string | undefined> {
+	// Sparse env: creds arrive via settings.env (the loopback-proxy bearer), and
+	// the user's personal ANTHROPIC_API_KEY must not leak to the proxy.
+	const env: Record<string, string | undefined> = {
+		ELECTRON_RUN_AS_NODE: '1',
+		NODE_OPTIONS: undefined,
+		ANTHROPIC_API_KEY: undefined,
+		HOME: process.env['HOME'],
+		USERPROFILE: process.env['USERPROFILE'],
+		// Load rules from additional directories https://code.claude.com/docs/en/memory#load-from-additional-directories
+		CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1'
+	};
+	// Replace semantics mean the sparse env would otherwise drop the agent
+	// host's own marker. See `AiAgentEnvVar`.
 	env[AiAgentEnvVar] = AiAgentEnvValue;
 	for (const key of Object.keys(process.env)) {
 		if (key === 'ELECTRON_RUN_AS_NODE') { continue; }

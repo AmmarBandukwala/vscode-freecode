@@ -11,7 +11,7 @@ import { StopWatch } from '../../../base/common/stopwatch.js';
 import { AgentHostProviderTiming } from '../common/agentHostProviderTiming.js';
 import { createDecorator } from '../../instantiation/common/instantiation.js';
 import { URI } from '../../../base/common/uri.js';
-import type { AgentModelCallFinishedOutcome, AgentSubagentKind, AgentSubagentTaskModelSource, IAgent, IAgentPrewarmClaim, IAgentTelemetryContext, IAgentTokenUsageSummary, IAgentTurnDiagnosticSnapshot, IAgentTurnTokenUsage, IAgentTurnInteraction } from '../common/agent.js';
+import type { AgentModelCallFinishedOutcome, AgentSubagentKind, AgentSubagentTaskModelSource, IAgent, IAgentPrewarmClaim, IAgentTokenUsageSummary, IAgentTurnDiagnosticSnapshot, IAgentTurnTokenUsage, IAgentTurnInteraction } from '../common/agent.js';
 import type { SessionMode } from '../common/agentHostSchema.js';
 import { type AgentHostPrewarmSkipReason, type CodexModelProvider, createUnknownAgentHostClientTelemetryContext, type AgentHostProviderSendStage, type IAgentHostClientTelemetryContext, type IAgentProviderSendStageRecorder, type IAgentProviderTurnTelemetryContext } from '../common/agentHostTelemetry.js';
 import { AgentHostClientType } from '../common/agentHostClientInfo.js';
@@ -102,7 +102,6 @@ interface ITurnTiming {
 	readonly subagentTaskModelSource: AgentSubagentTaskModelSource | undefined;
 	readonly subagentKind: AgentSubagentKind | undefined;
 	readonly clientContext: IAgentHostClientTelemetryContext;
-	telemetryContext: IAgentTelemetryContext | undefined;
 	providerTelemetryContext: IAgentProviderTurnTelemetryContext | undefined;
 	codexModelProvider?: CodexModelProvider;
 	readonly initiatorClientId: string | undefined;
@@ -214,7 +213,6 @@ export interface IAgentHostTurnTracker extends IDisposable {
 	modelCallFinished(session: string, turnId: string, modelCallId: string, dispatchDurationMs: number, outcome: AgentModelCallFinishedOutcome, containsBuiltInFileEditRequest: boolean | undefined): void;
 	getModelTelemetryContext(session: string, turnId: string): { model: string | undefined; modelTelemetryKind: AgentHostModelTelemetryKind | undefined } | undefined;
 	getClientTelemetryContext(session: string, turnId: string): IAgentHostClientTelemetryContext | undefined;
-	getTelemetryContext(session: string, turnId: string): IAgentTelemetryContext | undefined;
 	setCodexModelProvider(session: string, turnId: string, provider: CodexModelProvider): void;
 	/** Records that the turn's send used a pre-warmed provider session (with how it found it), or, with a reason, that it discarded one. */
 	markPrewarmedSession(session: string, turnId: string, discardReason: string | undefined, claim?: IAgentPrewarmClaim): void;
@@ -321,7 +319,6 @@ export class AgentHostTurnTracker extends Disposable implements IAgentHostTurnTr
 			// A tool-spawned turn is a subagent turn even when the spawner names no kind; reports read the role from this.
 			subagentKind: subagentKind ?? (parentToolCallId !== undefined ? 'task' : undefined),
 			clientContext,
-			telemetryContext: agent.getTelemetryContext?.(),
 			providerTelemetryContext: undefined,
 			initiatorClientId,
 			completedModelCallIds: new Set(),
@@ -468,7 +465,6 @@ export class AgentHostTurnTracker extends Disposable implements IAgentHostTurnTr
 		if (timing) {
 			this._closeSendStage(timing);
 			timing.sendDispatchedMs = timing.stopWatch.elapsed();
-			timing.telemetryContext = timing.agent.getTelemetryContext?.();
 		}
 		this._onDidDispatchTurn.fire({ chat: session, turnId });
 	}
@@ -749,10 +745,6 @@ export class AgentHostTurnTracker extends Disposable implements IAgentHostTurnTr
 		return this._turnTimings.get(this._key(session, turnId))?.clientContext;
 	}
 
-	getTelemetryContext(session: string, turnId: string): IAgentTelemetryContext | undefined {
-		return this._turnTimings.get(this._key(session, turnId))?.telemetryContext;
-	}
-
 	setCodexModelProvider(session: string, turnId: string, provider: CodexModelProvider): void {
 		const timing = this._turnTimings.get(this._key(session, turnId));
 		if (timing?.agent.id === 'codex') {
@@ -855,7 +847,6 @@ export class AgentHostTurnTracker extends Disposable implements IAgentHostTurnTr
 		const report: IAgentHostTurnCompletedReport = {
 			turnInteraction,
 			clientContext: timing.clientContext,
-			telemetryContext: timing.telemetryContext,
 			providerTelemetryContext: timing.providerTelemetryContext,
 			codexModelProvider: timing.codexModelProvider,
 			provider: timing.agent.id,
@@ -904,8 +895,7 @@ export class AgentHostTurnTracker extends Disposable implements IAgentHostTurnTr
 		if (timing.lastHangReason !== undefined) {
 			this._reporter.hungTurnCompleted({
 				clientContext: timing.clientContext,
-				telemetryContext: timing.telemetryContext,
-				provider: timing.agent.id,
+					provider: timing.agent.id,
 				session: timing.session,
 				owner: timing.owner,
 				turnId,
@@ -923,7 +913,6 @@ export class AgentHostTurnTracker extends Disposable implements IAgentHostTurnTr
 			try {
 				this._reporter.requestTokenUsage({
 					clientContext: timing.clientContext, provider: timing.agent.id,
-					telemetryContext: timing.telemetryContext,
 					session, owner: timing.owner, requestId: turnId, parentTurnId: timing.parentTurnId, parentToolCallId: timing.parentToolCallId, subagentKind: timing.subagentKind,
 					selectedModel: timing.selectedModel, selectedModelTelemetryKind: timing.selectedModelTelemetryKind,
 					modelTelemetryKind: summary.model ? getModelTelemetryContext(timing.agent, summary.model).modelTelemetryKind : undefined,
@@ -1020,8 +1009,7 @@ export class AgentHostTurnTracker extends Disposable implements IAgentHostTurnTr
 			const providerDiagnostics = this._getProviderDiagnostics(timing);
 			const report: IAgentHostTurnHungReport = {
 				clientContext: timing.clientContext,
-				telemetryContext: timing.telemetryContext,
-				providerTelemetryContext: timing.providerTelemetryContext,
+					providerTelemetryContext: timing.providerTelemetryContext,
 				provider: timing.agent.id,
 				session: timing.session,
 				owner: timing.owner,

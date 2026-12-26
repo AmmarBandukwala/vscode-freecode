@@ -170,7 +170,7 @@ export class PromptToolsCodeLensProvider extends Disposable implements CodeLensP
 				const checked = selectableTools.filter(item => item.checked === true).map(item => item.id);
 				if (!checked.length && !unlistedTools.length) {
 					picker.severity = Severity.Warning;
-					picker.validationMessage = localize('toolsEmptySelection', "Select at least one tool, or select All Tools. An empty tools list allows all tools in Copilot.");
+					picker.validationMessage = localize('toolsEmptySelection', "Select at least one tool, or select All Tools. An empty tools list allows all tools in the agent harness.");
 					return;
 				}
 				const wildcards = checked.filter(name => name.endsWith('/*'));
@@ -187,7 +187,7 @@ export class PromptToolsCodeLensProvider extends Disposable implements CodeLensP
 			picker.enabled = true;
 			if (!catalogue.isResolved) {
 				picker.severity = Severity.Warning;
-				picker.validationMessage = localize('toolsInventoryUnavailable', "The Copilot tool inventory is unavailable. Open a Copilot session and run Configure Tools again.");
+				picker.validationMessage = localize('toolsInventoryUnavailable', "The agent tool inventory is unavailable. Open an agent session and run Configure Tools again.");
 				await hidden;
 				return undefined;
 			}

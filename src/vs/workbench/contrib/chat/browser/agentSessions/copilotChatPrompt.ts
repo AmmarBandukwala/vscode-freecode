@@ -23,7 +23,7 @@ export async function startCopilotChatWithPrompt(prompt: string, isSessionsWindo
 	const sessionResource = await commandService.executeCommand<URI | undefined>(`workbench.action.chat.openNewSessionSidebar.${AgentSessionProviders.AgentHostCopilot}`);
 	const widget = sessionResource ? chatWidgetService.getWidgetBySessionResource(sessionResource) : undefined;
 	if (!widget) {
-		throw new Error(localize('marketplaceDetail.chatUnavailable', "The new Copilot session input is unavailable."));
+		throw new Error(localize('marketplaceDetail.chatUnavailable', "The new agent session input is unavailable."));
 	}
 	if (modelId) {
 		widget.input.switchModelByIdentifier(modelId);

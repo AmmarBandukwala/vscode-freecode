@@ -30,13 +30,6 @@ export interface IClaudeSessionOverlay {
 	 * overlay DB), so callers treat absence as single-root.
 	 */
 	readonly workingDirectories?: readonly URI[];
-	/**
-	 * Transport the session most recently materialized under (Phase 19).
-	 * Forward-compat only — written at materialize time but NOT read for
-	 * transport resolution in v1 (transport is resolved host-level). Lets a
-	 * future per-session-transport feature land without a data migration.
-	 */
-	readonly transport?: 'proxy' | 'native';
 }
 
 /**
@@ -50,7 +43,6 @@ export interface IClaudeSessionOverlayUpdate {
 	readonly permissionMode?: ClaudePermissionMode;
 	readonly agent?: AgentSelection | null;
 	readonly workingDirectories?: readonly URI[];
-	readonly transport?: 'proxy' | 'native';
 }
 
 /**
@@ -75,7 +67,6 @@ export class ClaudeSessionMetadataStore {
 	private static readonly KEY_MODEL = 'claude.model';
 	private static readonly KEY_PERMISSION_MODE = 'claude.permissionMode';
 	private static readonly KEY_AGENT = 'claude.agent';
-	private static readonly KEY_TRANSPORT = 'claude.transport';
 	private static readonly KEY_WORKING_DIRECTORIES = 'claude.workingDirectories';
 
 	constructor(
@@ -95,7 +86,6 @@ export class ClaudeSessionMetadataStore {
 				[ClaudeSessionMetadataStore.KEY_MODEL]: true,
 				[ClaudeSessionMetadataStore.KEY_PERMISSION_MODE]: true,
 				[ClaudeSessionMetadataStore.KEY_AGENT]: true,
-				[ClaudeSessionMetadataStore.KEY_TRANSPORT]: true,
 				[ClaudeSessionMetadataStore.KEY_WORKING_DIRECTORIES]: true,
 			});
 			return Object.values(metadata).some(value => value !== undefined);
@@ -105,10 +95,8 @@ export class ClaudeSessionMetadataStore {
 	}
 
 	/**
-	 * Persist the supplied overlay fields to the per-session DB. Mirrors
-	 * CopilotAgent's `_storeSessionMetadata` pattern
-	 * (`copilotAgent.ts:1532`): single `openDatabase` ref, `Promise.all`
-	 * batching, only-write-on-defined.
+	 * Persist the supplied overlay fields to the per-session DB: single
+	 * `openDatabase` ref, `Promise.all` batching, only-write-on-defined.
 	 */
 	async write(session: URI, fields: IClaudeSessionOverlayUpdate): Promise<void> {
 		const dbRef = this._sessionDataService.openDatabase(session);
@@ -130,9 +118,6 @@ export class ClaudeSessionMetadataStore {
 					fields.agent === null ? '' : JSON.stringify({ uri: fields.agent.uri }),
 				));
 			}
-			if (fields.transport) {
-				work.push(db.setMetadata(ClaudeSessionMetadataStore.KEY_TRANSPORT, fields.transport));
-			}
 			if (fields.workingDirectories) {
 				work.push(db.setMetadata(
 					ClaudeSessionMetadataStore.KEY_WORKING_DIRECTORIES,
@@ -148,9 +133,8 @@ export class ClaudeSessionMetadataStore {
 	/**
 	 * Read all overlay fields from the per-session DB. Returns `{}` when
 	 * no DB is present (external Claude CLI session, fresh install).
-	 * Mirrors CopilotAgent's `_readSessionMetadata` (`copilotAgent.ts:1559`)
-	 * — `tryOpenDatabase` so absence is not an error, single `Promise.all`
-	 * for the parallel reads.
+	 * Uses `tryOpenDatabase` so absence is not an error, with a single
+	 * `Promise.all` for the parallel reads.
 	 */
 	async read(session: URI): Promise<IClaudeSessionOverlay> {
 		const ref = await this._sessionDataService.tryOpenDatabase(session);
@@ -158,12 +142,11 @@ export class ClaudeSessionMetadataStore {
 			return {};
 		}
 		try {
-			const [customizationDirectoryRaw, modelRaw, permissionModeRaw, agentRaw, transportRaw, workingDirectoriesRaw] = await Promise.all([
+			const [customizationDirectoryRaw, modelRaw, permissionModeRaw, agentRaw, workingDirectoriesRaw] = await Promise.all([
 				ref.object.getMetadata(ClaudeSessionMetadataStore.KEY_CUSTOMIZATION_DIRECTORY),
 				ref.object.getMetadata(ClaudeSessionMetadataStore.KEY_MODEL),
 				ref.object.getMetadata(ClaudeSessionMetadataStore.KEY_PERMISSION_MODE),
 				ref.object.getMetadata(ClaudeSessionMetadataStore.KEY_AGENT),
-				ref.object.getMetadata(ClaudeSessionMetadataStore.KEY_TRANSPORT),
 				ref.object.getMetadata(ClaudeSessionMetadataStore.KEY_WORKING_DIRECTORIES),
 			]);
 			return {
@@ -171,7 +154,6 @@ export class ClaudeSessionMetadataStore {
 				model: parseModelSelection(modelRaw),
 				permissionMode: narrowClaudePermissionMode(permissionModeRaw),
 				agent: parseAgentSelection(agentRaw),
-				transport: transportRaw === 'proxy' || transportRaw === 'native' ? transportRaw : undefined,
 				workingDirectories: parseWorkingDirectories(workingDirectoriesRaw),
 			};
 		} finally {

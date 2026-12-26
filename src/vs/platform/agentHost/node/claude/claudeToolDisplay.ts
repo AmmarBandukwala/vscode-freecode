@@ -18,8 +18,7 @@ import { getServerToolDisplay } from '../shared/serverToolGroups.js';
 /**
  * Phase 7 S4 — pure tool-name → display/permission helpers for Claude.
  *
- * Mirrors the shape of [copilotToolDisplay.ts](../copilot/copilotToolDisplay.ts)
- * but is keyed off the SDK's built-in tool list. The mapping table lives
+ * Keyed off the SDK's built-in tool list. The mapping table lives
  * here (and is snapshot-tested in
  * [claudeToolDisplay.test.ts](../../test/node/claudeToolDisplay.test.ts))
  * so renames of either the SDK tool names or the host's `permissionKind`
@@ -32,8 +31,7 @@ import { getServerToolDisplay } from '../shared/serverToolGroups.js';
  * Phase 8.5 — rendering hint for the workbench. Drives terminal /
  * search / subagent renderers (the workbench picks a renderer off
  * `_meta.toolKind`; unknown values fall through to the generic tool
- * renderer). Mirror of
- * [`copilotToolDisplay.getToolKind`](../copilot/copilotToolDisplay.ts).
+ * renderer).
  */
 export type ClaudeToolKind = ToolKind;
 
@@ -241,9 +239,9 @@ export const INTERACTIVE_CLAUDE_TOOLS: ReadonlySet<string> = new Set(
 
 /**
  * Confirmation-card title shown when a tool needs explicit user
- * approval (S3.4 `pending_confirmation` flow). Mirrors the per-kind
- * titles in {@link getPermissionDisplay} for CopilotAgent so both
- * agents render identical wording. The workbench keys off
+ * approval (S3.4 `pending_confirmation` flow). The per-kind titles in
+ * {@link getPermissionDisplay} keep every agent rendering identical
+ * wording. The workbench keys off
  * `confirmationTitle` to render the Approve/Deny buttons — when it
  * is absent, the tool card silently flips to "auto-approved" state
  * even though the agent is parked. See `sessionPermissions.ts`'s
@@ -357,8 +355,7 @@ function readTaskUpdateStatus(input: unknown): 'in_progress' | 'completed' | 'de
  * Phase 8.5 — rich invocation message for a `pending_confirmation`
  * card or a streaming `ChatToolCallStart` action. Reads the
  * SDK's `tool_use.input` defensively and falls back to the static
- * `displayName` on any shape mismatch. Mirror of
- * [`copilotToolDisplay.getInvocationMessage`](../copilot/copilotToolDisplay.ts#L473).
+ * `displayName` on any shape mismatch.
  */
 export function getClaudeInvocationMessage(
 	toolName: string,
@@ -504,9 +501,8 @@ export function getClaudeStreamingInvocationMessage(toolName: string, input: Rec
 }
 
 /**
- * Phase 8.5 — success-aware rich past-tense message. Mirror of
- * [`copilotToolDisplay.getPastTenseMessage`](../copilot/copilotToolDisplay.ts#L572).
- * Failure path returns a generic "failed" message; success path
+ * Phase 8.5 — success-aware rich past-tense message. Failure path
+ * returns a generic "failed" message; success path
  * mirrors the {@link getClaudeInvocationMessage} structure with
  * past-tense verbs.
  */

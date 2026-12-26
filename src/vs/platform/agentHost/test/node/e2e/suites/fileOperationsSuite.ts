@@ -2,15 +2,12 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
-
 import assert from 'assert';
 import { execSync } from 'child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from '../../../../../../base/common/path.js';
 import { URI } from '../../../../../../base/common/uri.js';
-import { CopilotCliConfigKey } from '../../../../common/copilotCliConfig.js';
-import { SessionConfigKey } from '../../../../common/sessionConfigKeys.js';
 import { parseSessionDbUri } from '../../../../common/sessionDbUri.js';
 import { getInlineToolInput, ResponsePartKind, ROOT_STATE_URI, ToolCallCancellationReason, ToolCallStatus, ToolResultContentType, TurnState, type ChatState, type ToolResultFileEditContent } from '../../../../common/state/sessionState.js';
 import type { StringOrMarkdown } from '../../../../common/state/protocol/state.js';
@@ -36,8 +33,6 @@ function fileReadToolNames(provider: string): readonly string[] {
 	switch (provider) {
 		case 'claude':
 			return ['Read'];
-		case 'copilotcli':
-			return ['view'];
 		default:
 			return ['Read', 'view', 'shell'];
 	}
@@ -65,7 +60,7 @@ function fileOperationTest(context: IAgentHostE2ETestContext, title: string, run
 export function defineFileOperationsTests(context: IAgentHostE2ETestContext): void {
 	const { config, createdSessions, tempDirs, portableShellToolReplayEnabled, isWindows } = context;
 	const shellResultTextAvailable = !config.shellToolResultTextUnreliable;
-	const shellOutputOracleAvailable = shellResultTextAvailable && !(isWindows && config.provider === 'copilotcli');
+	const shellOutputOracleAvailable = shellResultTextAvailable;
 	const BEHAVIOR_SNAPSHOT = {
 		profile: 'behavior',
 		// Codex occasionally omits command completion; direct filesystem and response assertions are the success oracle.
@@ -251,99 +246,6 @@ export function defineFileOperationsTests(context: IAgentHostE2ETestContext): vo
 		});
 	}
 
-	if (config.provider === 'copilotcli') {
-		test('auto-approve mode executes a file creation without prompting', async function () {
-			this.timeout(180_000);
-			const workspace = createTestDirectory(join(tmpdir(), 'ahp-auto-approve-create-'));
-			tempDirs.push(workspace);
-			const sessionUri = await createRealSession(context.client, config, 'auto-approve-create', createdSessions, URI.file(workspace));
-			context.client.dispatch({
-				channel: sessionUri,
-				clientSeq: 1,
-				action: {
-					type: ActionType.SessionConfigChanged,
-					config: { [SessionConfigKey.AutoApprove]: 'autoApprove' },
-				},
-			});
-			await context.client.waitForNotification(n =>
-				isActionNotification(n, 'session/configChanged') && getActionEnvelope(n).channel === sessionUri,
-				30_000,
-			);
-
-			const result = await driveTurnToCompletion(
-				context.client,
-				sessionUri,
-				'turn-auto-approve-create',
-				'Create approved.txt containing exactly APPROVED_CONTENT using your file creation tool, then reply exactly "created".',
-				2,
-			);
-
-			assert.deepStrictEqual({
-				file: readFileSync(join(workspace, 'approved.txt'), 'utf8'),
-				sawPendingConfirmation: result.sawPendingConfirmation,
-				responseEndsWithCreated: result.responseText.trim().endsWith('created'),
-			}, {
-				file: 'APPROVED_CONTENT',
-				sawPendingConfirmation: false,
-				responseEndsWithCreated: true,
-			});
-		});
-
-		(portableShellToolReplayEnabled && shellOutputOracleAvailable ? test : test.skip)('shell init script runs before the shell command', async function () {
-			this.timeout(180_000);
-			const workspace = createTestDirectory(join(tmpdir(), 'ahp-shell-init-'));
-			tempDirs.push(workspace);
-			const sessionUri = await createRealSession(context.client, config, 'shell-init-script', createdSessions, URI.file(workspace));
-			// The host applies a published script only while the client's setting
-			// is forwarded as root config. Set it before the recorded round so the
-			// snapshot stays limited to the session config and the turn.
-			await context.client.call('subscribe', { channel: ROOT_STATE_URI });
-			context.client.dispatch({
-				channel: ROOT_STATE_URI,
-				clientSeq: 1,
-				action: { type: ActionType.RootConfigChanged, config: { [CopilotCliConfigKey.EnableShellInitScript]: true } },
-			});
-			await context.client.waitForNotification(n =>
-				isActionNotification(n, ActionType.RootConfigChanged)
-				&& getActionEnvelope(n).channel === ROOT_STATE_URI
-				&& (getActionEnvelope(n).action as { readonly config?: Record<string, unknown> }).config?.[CopilotCliConfigKey.EnableShellInitScript] === true,
-				30_000,
-			);
-			// Leave the root channel so its later notifications stay out of the
-			// recorded round, then drop the root exchange from the recorder.
-			context.client.notify('unsubscribe', { channel: ROOT_STATE_URI });
-			context.client.clearAhpSnapshot();
-			// Session config carries script text; the host materializes the file
-			// and registers it through the SDK's `shell.initScripts`. The first
-			// turn is dispatched immediately afterward: dispatch is ordered per
-			// connection and the host applies config before starting the turn,
-			// so no server echo is awaited.
-			context.client.beginAhpSnapshotRound();
-			context.client.dispatch({
-				channel: sessionUri,
-				clientSeq: 1,
-				action: {
-					type: ActionType.SessionConfigChanged,
-					config: { [SessionConfigKey.ShellInitScripts]: [{ shell: 'bash', script: 'export AHP_E2E_INIT_MARKER=init_marker_91\nbuiltin true\n' }] },
-				},
-			});
-
-			// `node -e` keeps the recorded command platform-neutral; the marker can
-			// only be present if the registered init script ran first.
-			const markerCommand = `node -e "console.log('marker=' + process.env.AHP_E2E_INIT_MARKER)"`;
-			const result = await driveTurnToCompletion(context.client, sessionUri, 'turn-shell-init', `Run exactly this shell command, with no modifications: \`${markerCommand}\`. Then reply with its exact output only.`, 2);
-			assert.match(result.responseText, /marker=init_marker_91/);
-			assertToolCallCompleteText(context.client, {
-				channel: defaultChatChannel(sessionUri),
-				turnId: 'turn-shell-init',
-				toolNames: [config.shellToolName],
-				workspace,
-				expected: [/marker=init_marker_91/],
-				success: true,
-			});
-			await assertRecordedAhpSnapshot(this.test!, context.client, BEHAVIOR_SNAPSHOT);
-		});
-	}
 
 	fileOperationTest(context, 'reads an existing text file', async function () {
 		this.timeout(180_000);
@@ -355,7 +257,7 @@ export function defineFileOperationsTests(context: IAgentHostE2ETestContext): vo
 		context.client.beginAhpSnapshotRound();
 		const prompt = fileOperationPrompt(
 			context,
-			`Read note.txt and reply with its exact contents only.${config.provider === 'copilotcli' ? PREFER_FILE_TOOLS : ''}`,
+			`Read note.txt and reply with its exact contents only.`,
 			`node -e "process.stdout.write(require('fs').readFileSync('note.txt','utf8'))"`,
 			'Then reply with its exact output only.',
 		);
@@ -486,7 +388,7 @@ Use your file creation tool; do not run a shell command. Then reply exactly "don
 		context.client.beginAhpSnapshotRound();
 		const prompt = fileOperationPrompt(
 			context,
-			`Read config.json and reply with the numeric value of "answer" only.${config.provider === 'copilotcli' ? PREFER_FILE_TOOLS : ''}`,
+			`Read config.json and reply with the numeric value of "answer" only.`,
 			`node -e "console.log(JSON.parse(require('fs').readFileSync('config.json','utf8')).answer)"`,
 			'Then reply with its exact output only.',
 		);
@@ -576,8 +478,7 @@ Use your file creation tool; do not run a shell command. Then reply exactly "don
 			'Create result.txt containing exactly CREATED_VALUE.',
 			`node -e "require('fs').writeFileSync('result.txt','CREATED_VALUE')"`,
 			'Then reply exactly "done".',
-			// Copilot does not consistently emit completion for its native create tool.
-			config.provider === 'copilotcli' ? 'shell' : config.fileOperationStrategy,
+			config.fileOperationStrategy,
 		);
 		await driveTurnToCompletion(context.client, sessionUri, 'turn-create', prompt, 1);
 		assert.strictEqual(readFileSync(join(workspace, 'result.txt'), 'utf8'), 'CREATED_VALUE');
@@ -603,15 +504,14 @@ Use your file creation tool; do not run a shell command. Then reply exactly "don
 			`Replace the complete contents of edit.txt with exactly AFTER_VALUE and no trailing newline.${PREFER_FILE_TOOLS}`,
 			`node -e "require('fs').writeFileSync('edit.txt','AFTER_VALUE')"`,
 			'Then reply exactly "done".',
-			// Copilot searches with a POSIX-only shell command despite the file-tool instruction.
-			config.provider === 'copilotcli' ? 'shell' : config.fileOperationStrategy,
+			config.fileOperationStrategy,
 		);
 		await driveTurnToCompletion(context.client, sessionUri, 'turn-edit', prompt, 1);
 		assert.strictEqual(readFileSync(join(workspace, 'edit.txt'), 'utf8'), 'AFTER_VALUE');
 		await assertRecordedAhpSnapshot(this.test!, context.client, BEHAVIOR_SNAPSHOT);
 	});
 
-	if (config.provider === 'claude' || config.provider === 'copilotcli') {
+	if (config.provider === 'claude') {
 		test('file edit before and after content can be read from session storage', async function () {
 			this.timeout(180_000);
 			const workspace = createTestDirectory(join(tmpdir(), 'ahp-session-db-file-edit-'));
@@ -624,9 +524,7 @@ Use your file creation tool; do not run a shell command. Then reply exactly "don
 				context.client,
 				sessionUri,
 				turnId,
-				config.provider === 'copilotcli'
-					? `Use edit exactly once to replace BEFORE_STORED_VALUE with AFTER_STORED_VALUE in ${join(workspace, 'stored-edit.txt')}. Do not inspect or search for the file and do not run a shell command. Then reply exactly "done".`
-					: 'Replace the complete contents of stored-edit.txt with AFTER_STORED_VALUE using your file edit tool; do not run a shell command. Then reply exactly "done".',
+				'Replace the complete contents of stored-edit.txt with AFTER_STORED_VALUE using your file edit tool; do not run a shell command. Then reply exactly "done".',
 				1,
 			);
 			const subscribed = await context.client.call<SubscribeResult>('subscribe', { channel: defaultChatChannel(sessionUri) });

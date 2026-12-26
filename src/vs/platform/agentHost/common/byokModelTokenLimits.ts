@@ -7,9 +7,8 @@
  * The token limits of a BYOK model the user configures. The Copilot extension's
  * providers list models with these limits, and VS Code registers them with
  * agent hosts without waiting for the providers, so this module is their single
- * source of truth. The extension uses a copy made by
- * `extensions/copilot/script/setup/copySources.ts`, so this file must not
- * import anything.
+ * source of truth. The extension uses a generated copy of this
+ * file, so this file must not import anything.
  */
 
 /** The token limits a BYOK model's settings declare. */

@@ -11,11 +11,11 @@ import type { IChatUserInteractionTiming } from '../../../otel/common/chatUserIn
 
 
 /**
- * Lean service that wires the @microsoft/copilot-sdk telemetry hook to either:
+ * Lean service that wires the agent runtime's telemetry hook to either:
  *
  *  - **External-only mode**: pass user-configured exporter settings straight through
- *    so the SDK's spawned CLI exports OTel data directly to the user's sink.
- *  - **DB mode** (`COPILOT_OTEL_DB_SPAN_EXPORTER_ENABLED=true`): point the SDK at a
+ *    so the spawned agent runtime exports OTel data directly to the user's sink.
+ *  - **DB mode** (`COPILOT_OTEL_DB_SPAN_EXPORTER_ENABLED=true`): point the runtime at a
  *    loopback OTLP/HTTP receiver, persist all spans into a local SQLite store, and
  *    optionally fan-out to a user-configured external sink as well.
  *

@@ -792,7 +792,7 @@ suite('Agents Window draft handoff and Copilot introduction', () => {
 		}, {
 			introduction: {
 				count: 1,
-				title: 'You\'re using a new Copilot experience',
+				title: 'You\'re using a new agent experience',
 				actions: ['Learn More', '$(thumbsup) Got it!'],
 			},
 			parallel: {
@@ -834,7 +834,7 @@ suite('Agents Window draft handoff and Copilot introduction', () => {
 		}, {
 			id: 'chat.agentsParallelWork',
 			telemetryId: 'copilotHarnessIntroduction.newSession',
-			title: 'You\'re using a new Copilot experience',
+			title: 'You\'re using a new agent experience',
 			description: {
 				value: 'This agent harness opens up new ways to work across windows and apps. Continue as usual, and [let us know](https://github.com/microsoft/vscode/issues) how it goes.',
 				isTrusted: false,
@@ -861,7 +861,7 @@ suite('Agents Window draft handoff and Copilot introduction', () => {
 			title: h.notification?.message,
 			action: h.notification?.actions[0]?.label,
 		}, {
-			title: 'You\'re using a new Copilot experience',
+			title: 'You\'re using a new agent experience',
 			action: 'Learn More',
 		});
 	});
@@ -882,7 +882,7 @@ suite('Agents Window draft handoff and Copilot introduction', () => {
 			emptyAgain: h.notification,
 		}, {
 			emptyWorkspace: undefined,
-			folderTitle: 'You\'re using a new Copilot experience',
+			folderTitle: 'You\'re using a new agent experience',
 			emptyAgain: undefined,
 		});
 	});
@@ -903,8 +903,8 @@ suite('Agents Window draft handoff and Copilot introduction', () => {
 		}, {
 			opened: ['https://aka.ms/vscode-copilot-harness'],
 			enabled: false,
-			afterOpen: { id: 'chat.agentsParallelWork', title: 'You\'re using a new Copilot experience' },
-			nextTitle: 'You\'re using a new Copilot experience',
+			afterOpen: { id: 'chat.agentsParallelWork', title: 'You\'re using a new agent experience' },
+			nextTitle: 'You\'re using a new agent experience',
 		});
 	});
 
@@ -956,7 +956,7 @@ suite('Agents Window draft handoff and Copilot introduction', () => {
 			parallelTitle: h.notification?.message,
 			parallelAction: h.notification?.actions[0]?.label,
 		}, {
-			educationTitle: 'You\'re using a new Copilot experience',
+			educationTitle: 'You\'re using a new agent experience',
 			afterDismissal: undefined,
 			nextEducation: undefined,
 			enabled: true,
@@ -983,7 +983,7 @@ suite('Agents Window draft handoff and Copilot introduction', () => {
 			configurationUpdates: h.configuration.updates,
 		}, {
 			afterOptOut: undefined,
-			title: 'You\'re using a new Copilot experience',
+			title: 'You\'re using a new agent experience',
 			mode: CopilotHarnessIntroductionMode.NewSession,
 			parallelWorkEnabled: false,
 			configurationUpdates: [],
@@ -993,19 +993,19 @@ suite('Agents Window draft handoff and Copilot introduction', () => {
 	suite('Copilot introduction treatments', () => {
 		const copies = [{
 			variant: 'current',
-			title: 'You\'re using a new Copilot experience',
+			title: 'You\'re using a new agent experience',
 			description: 'This agent harness opens up new ways to work across windows and apps. Continue as usual, and [let us know](https://github.com/microsoft/vscode/issues) how it goes.',
 		}, {
 			variant: 'capabilities',
-			title: 'You\'re using a new Copilot experience',
+			title: 'You\'re using a new agent experience',
 			description: 'This agent harness brings new capabilities to the way you already work. If anything seems off, [let us know](https://github.com/microsoft/vscode/issues).',
 		}, {
 			variant: 'agent',
-			title: 'You\'re using a new Copilot agent',
+			title: 'You\'re using a new agent harness',
 			description: 'Continue your sessions across windows and apps, without changing how you work. [Let us know](https://github.com/microsoft/vscode/issues) how it goes.',
 		}, {
 			variant: 'original',
-			title: 'You\'re using a new Copilot experience',
+			title: 'You\'re using a new agent experience',
 			description: 'This new implementation unlocks exciting new capabilities, while previous agent harnesses remain available. If anything seems off, [let us know](https://github.com/microsoft/vscode/issues).',
 		}];
 

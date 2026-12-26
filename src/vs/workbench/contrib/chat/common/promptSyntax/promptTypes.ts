@@ -184,9 +184,9 @@ export function getSourceDescription(source: PromptFileSource): string | undefin
 		case PromptFileSource.AgentsPersonal:
 			return localize('source.agentsPersonal', "Global");
 		case PromptFileSource.GitHubWorkspace:
-			return localize('source.githubWorkspace', "Workspace (only used by Copilot agents)");
+			return localize('source.githubWorkspace', "Workspace (only used by Agent Host agents)");
 		case PromptFileSource.CopilotPersonal:
-			return localize('source.copilotPersonal', "Global (only used by Copilot agents)");
+			return localize('source.copilotPersonal', "Global (only used by Agent Host agents)");
 		case PromptFileSource.ClaudeWorkspace:
 			return localize('source.claudeWorkspace', "Workspace (only used by Claude agents)");
 		case PromptFileSource.ClaudeWorkspaceLocal:

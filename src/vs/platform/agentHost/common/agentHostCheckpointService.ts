@@ -60,7 +60,7 @@ export interface IAgentHostCheckpointService {
 	 *
 	 * Called once per session, immediately after the session's working
 	 * directories have been resolved and any worktree metadata has been
-	 * persisted (e.g. `CopilotAgent._materializeProvisional`).
+	 * persisted during materialize.
 	 *
 	 * The caller must pass the directories it just resolved rather than
 	 * letting this service look them up: at that point the resolved set

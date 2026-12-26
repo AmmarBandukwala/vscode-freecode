@@ -435,13 +435,13 @@ suite('Turn On Computer Use', () => {
 			notInstalled: await turnOn('notInstalled'),
 			notPublished: await turnOn(undefined),
 		}, {
-			turnedOn: { requests: 1, ...ended('turnedOn', Severity.Info, 'Computer Use is on. It stays on for Copilot on this computer until you run /computer off.') },
+			turnedOn: { requests: 1, ...ended('turnedOn', Severity.Info, 'Computer Use is on. It stays on for the agent on this computer until you run /computer off.') },
 			blockedWhileAsking: { requests: 1, ...ended('blocked', Severity.Info, 'Your organization turned off Computer Use.') },
-			noAnswer: { requests: 1, ...ended('failed', Severity.Warning, 'Couldn\'t turn on Computer Use. Type /computer on in a Copilot chat to try again.') },
+			noAnswer: { requests: 1, ...ended('failed', Severity.Warning, 'Couldn\'t turn on Computer Use. Type /computer on in an agent chat to try again.') },
 			alreadyOn: { requests: 0, ...ended('alreadyOn', Severity.Info, 'Computer Use is already on.') },
 			blocked: { requests: 0, ...ended('blocked', Severity.Info, 'Your organization turned off Computer Use.') },
-			notInstalled: { requests: 0, ...ended('unavailable', Severity.Info, 'Computer Use isn\'t available in Copilot chats right now.') },
-			notPublished: { requests: 0, ...ended('unavailable', Severity.Info, 'Computer Use isn\'t available in Copilot chats right now.') },
+			notInstalled: { requests: 0, ...ended('unavailable', Severity.Info, 'Computer Use isn\'t available in agent chats right now.') },
+			notPublished: { requests: 0, ...ended('unavailable', Severity.Info, 'Computer Use isn\'t available in agent chats right now.') },
 		});
 	}));
 });

@@ -29,16 +29,12 @@ import { AgentHostSdkSetupNotificationContribution } from './agentHostSdkSetupNo
 import { AgentHostSandboxNotifications } from './agentHostSandboxNotifications.js';
 import { AgentHostRemoteByokNotificationContribution } from './agentHostRemoteByokNotification.js';
 import { AgentHostTerminalContribution } from './agentHostTerminalContribution.js';
-import { CopilotConfigSlashSubmitHandlerContribution } from './copilotConfigSlashSubmitHandler.js';
-import { CopilotAgentSlashSubmitHandler } from './copilotAgentSlashSubmitHandler.js';
 import './agentHostManagedPluginRetry.js';
 import './agentHostSettings.contribution.js';
 import './agentSessionSettings.contribution.js';
 
 registerWorkbenchContribution2(AgentHostContribution.ID, AgentHostContribution, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(AgentHostExistingSessionHarnessPickerEnablement.ID, AgentHostExistingSessionHarnessPickerEnablement, WorkbenchPhase.BlockRestore);
-registerWorkbenchContribution2(CopilotConfigSlashSubmitHandlerContribution.ID, CopilotConfigSlashSubmitHandlerContribution, WorkbenchPhase.AfterRestored);
-registerWorkbenchContribution2(CopilotAgentSlashSubmitHandler.ID, CopilotAgentSlashSubmitHandler, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(AgentHostSessionListContribution.ID, AgentHostSessionListContribution, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(AgentHostOpenSessionLinkOpenerContribution.ID, AgentHostOpenSessionLinkOpenerContribution, WorkbenchPhase.BlockStartup);
 registerWorkbenchContribution2(AgentHostTerminalContribution.ID, AgentHostTerminalContribution, WorkbenchPhase.AfterRestored);

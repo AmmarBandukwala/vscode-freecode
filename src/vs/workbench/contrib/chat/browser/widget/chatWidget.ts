@@ -2422,7 +2422,7 @@ export class ChatWidget extends Disposable implements IChatWidget {
 	private getReadOnlyBannerContent(historyStatus: IChatSessionHistoryStatus | undefined): IChatReadOnlyBannerContent {
 		const resource = this.viewModel?.sessionResource;
 		if (this.policyReadOnly) {
-			const message = localize('chatReadOnlyBanner.managedPolicy', "This chat is read-only because your organization requires the new Copilot experience.");
+			const message = localize('chatReadOnlyBanner.managedPolicy', "This chat is read-only because your organization requires the new agent experience.");
 			if (!resource) {
 				return { message, action: historyStatus?.action };
 			}
@@ -2432,15 +2432,15 @@ export class ChatWidget extends Disposable implements IChatWidget {
 				message,
 				action: {
 					label: !hasRequests
-						? localize('chatReadOnlyBanner.newCopilot', "New Copilot Chat")
+						? localize('chatReadOnlyBanner.newCopilot', "New Agent Chat")
 						: canMove
-							? localize('chatReadOnlyBanner.continueInCopilot', "Move to Copilot")
-							: localize('chatReadOnlyBanner.continueWithTranscript', "Continue in Copilot"),
+							? localize('chatReadOnlyBanner.continueInCopilot', "Move to Agent Host")
+							: localize('chatReadOnlyBanner.continueWithTranscript', "Continue in Agent Host"),
 					tooltip: !hasRequests
-						? localize('chatReadOnlyBanner.newDescription', "Start a new Copilot chat with your draft. Nothing will be sent automatically.")
+						? localize('chatReadOnlyBanner.newDescription', "Start a new Agent Host chat with your draft. Nothing will be sent automatically.")
 						: canMove
-							? localize('chatReadOnlyBanner.continueDescription', "Keep your conversation and draft in Copilot, then archive this chat. Nothing will be sent automatically.")
-							: localize('chatReadOnlyBanner.continueWithTranscriptDescription', "Start a new Copilot chat with this conversation attached as context and your draft. This chat stays available. Nothing will be sent automatically."),
+							? localize('chatReadOnlyBanner.continueDescription', "Keep your conversation and draft in the Agent Host, then archive this chat. Nothing will be sent automatically.")
+							: localize('chatReadOnlyBanner.continueWithTranscriptDescription', "Start a new Agent Host chat with this conversation attached as context and your draft. This chat stays available. Nothing will be sent automatically."),
 					run: () => this.moveLocalChatToCopilot(resource, 'manual'),
 				},
 			};
@@ -2559,7 +2559,7 @@ export class ChatWidget extends Disposable implements IChatWidget {
 					return;
 				}
 				attempted = true;
-				const movingMessage = localize('chatReadOnlyBanner.movingToCopilot', "Moving this chat to Copilot…");
+				const movingMessage = localize('chatReadOnlyBanner.movingToCopilot', "Moving this chat to the Agent Host…");
 				if (this.readOnlyBanner) {
 					this.readOnlyBanner.setContent({ ...this.readOnlyBanner.content, message: movingMessage });
 				} else {
@@ -2586,8 +2586,8 @@ export class ChatWidget extends Disposable implements IChatWidget {
 						this.logService.error(provider ? 'Failed to automatically continue Agent Host chat in Copilot' : 'Failed to automatically move Local chat to Copilot', error);
 						if (this.viewModel?.model === model) {
 							const failedMessage = provider
-								? localize('chatReadOnlyBanner.continueFailed', "Couldn't move this chat to Copilot. Use Continue in Copilot to try again.")
-								: localize('chatReadOnlyBanner.moveFailed', "Couldn't move this chat to Copilot. Use Move to Copilot to try again.");
+								? localize('chatReadOnlyBanner.continueFailed', "Couldn't move this chat to the Agent Host. Use Continue in Agent Host to try again.")
+								: localize('chatReadOnlyBanner.moveFailed', "Couldn't move this chat to the Agent Host. Use Move to Agent Host to try again.");
 							if (this.readOnlyBanner) {
 								this.readOnlyBanner.setContent({ ...this.readOnlyBanner.content, message: failedMessage });
 							} else {

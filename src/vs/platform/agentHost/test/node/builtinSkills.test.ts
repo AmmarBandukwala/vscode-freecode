@@ -10,7 +10,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import type { IAgentModelInfo } from '../../common/agent.js';
 import { parseModelRouter, resolveModelRouter } from '../../common/modelRouter.js';
 import { ReasoningEffortConfigKey } from '../../common/reasoningEffort.js';
-import { CopilotBuiltinSkillResourceProvider, getCopilotBuiltinSkillSource } from '../../node/shared/builtinSkills.js';
+import { BuiltinSkillResourceProvider, getBuiltinSkillSource } from '../../node/shared/builtinSkills.js';
 import { AhpErrorCodes, ContentEncoding } from '../../common/state/sessionProtocol.js';
 
 suite('Copilot builtin troubleshoot skill', () => {
@@ -23,7 +23,7 @@ suite('Copilot builtin troubleshoot skill', () => {
 	];
 
 	test('reads the published built-in source templates and historical message URIs', async () => {
-		const provider = new CopilotBuiltinSkillResourceProvider();
+		const provider = new BuiltinSkillResourceProvider();
 		const results = await Promise.all(skills.map(async skill => {
 			const uri = URI.parse(skill.uri);
 			const source = await provider.read(uri, ContentEncoding.Utf8);
@@ -44,14 +44,14 @@ suite('Copilot builtin troubleshoot skill', () => {
 	});
 
 	test('rejects unknown built-in skill resources', async () => {
-		const provider = new CopilotBuiltinSkillResourceProvider();
+		const provider = new BuiltinSkillResourceProvider();
 		for (const resource of ['agent-builtin-skill:/unknown/SKILL.md', 'agent-builtin:/skill/review', 'agent-builtin-skill://other/troubleshoot/SKILL.md']) {
 			await assert.rejects(provider.read(URI.parse(resource), ContentEncoding.Utf8), { code: AhpErrorCodes.NotFound });
 		}
 	});
 
 	test('the model-router skill\'s examples are valid routers whose every route finds a model', () => {
-		const content = getCopilotBuiltinSkillSource(URI.parse('agent-builtin-skill:/model-router/SKILL.md')) ?? '';
+		const content = getBuiltinSkillSource(URI.parse('agent-builtin-skill:/model-router/SKILL.md')) ?? '';
 		const models = ['claude-opus-5.5', 'claude-sonnet-5.5', 'claude-haiku-5.5', 'gpt-6.1-sol'].map((id): IAgentModelInfo => ({
 			provider: 'copilotcli', id, name: id, supportsVision: true,
 			configSchema: { type: 'object', properties: { [ReasoningEffortConfigKey]: { type: 'string', title: 'Effort', enum: ['low', 'medium', 'high'] } } },

@@ -285,7 +285,7 @@ suite('DelegationSessionPickerActionItem', () => {
 		});
 	});
 
-	test('reports post-request delegation into the Copilot harness', () => {
+	test('reports post-request delegation into the Agent Host harness', () => {
 		const { picker, selectItem, telemetryEvents } = createPicker(AgentSessionProviders.Local);
 		picker.show();
 		selectItem('Copilot');

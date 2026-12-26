@@ -368,7 +368,6 @@ export class AgentSideEffects extends Disposable {
 			this._telemetryReporter,
 			undefined,
 			(session, turnId) => this._turnTracker.getClientTelemetryContext(session, turnId),
-			(session, turnId) => this._turnTracker.getTelemetryContext(session, turnId),
 			(session, turnId) => this._turnTracker.getSubagentKind(session, turnId),
 		);
 		this._permissionManager = this._register(this._instantiationService.createInstance(SessionPermissionManager, this._stateManager, {}));

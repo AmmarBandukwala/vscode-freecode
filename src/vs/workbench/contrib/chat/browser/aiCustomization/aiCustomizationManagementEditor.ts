@@ -2848,7 +2848,7 @@ export class AICustomizationManagementEditor extends EditorPane {
 			categoryErrors: this.pluginMarketplaceMigrationDiscoveryError ? [{
 				id: CustomizationMigrationCategoryId.PluginMarketplaces,
 				label: localize('pluginMarketplaceMigrationLoadError', "Couldn't load Copilot's plugin marketplaces"),
-				description: localize('pluginMarketplaceMigrationLoadErrorDescription', "Check the Copilot connection, then try again."),
+				description: localize('pluginMarketplaceMigrationLoadErrorDescription', "Check the Agent Host connection, then try again."),
 			}] : undefined,
 			manualReviewItems: storages.flatMap(storage => this.getMcpMigrationExclusions(storage).map(exclusion => ({
 				id: `${CustomizationMigrationCategoryId.McpServers}:${storage}:exclusion:${exclusion.id}`,
@@ -3088,7 +3088,7 @@ export class AICustomizationManagementEditor extends EditorPane {
 				return {
 					id, count,
 					label: this.getMigrationDashboardCategoryLabel(id),
-					description: localize('migrationChecklistHooksDescription', "These hooks use the deprecated Local hook format and may not work in Copilot sessions. Migrate them with the agent in a local Copilot session, which updates each hook file and its scripts and asks you to review the changes."),
+					description: localize('migrationChecklistHooksDescription', "These hooks use the deprecated Local hook format and may not work in Agent Host sessions. Migrate them with the agent in a local Agent Host session, which updates each hook file and its scripts and asks you to review the changes."),
 					countLabel: count === 1
 						? localize('migrationChecklistOneHookFile', "1 hook file")
 						: localize('migrationChecklistHookFilesCount', "{0} hook files", count),

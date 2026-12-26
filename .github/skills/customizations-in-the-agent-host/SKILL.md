@@ -12,7 +12,7 @@ Read this before changing anything in:
 - `src/vs/platform/agentHost/node/agentHostCustomizationEnablementService.ts`
 - `src/vs/platform/agentHost/node/shared/customizationEnablementGate.ts`
 - `src/vs/platform/agentHost/common/customizationEnablement.ts`
-- the per-provider customization paths under `node/copilot/`, `node/claude/`, `node/codex/`
+- the per-provider customization paths under `node/claude/`, `node/codex/`
 
 ## The mental model
 
@@ -70,7 +70,7 @@ A pending child MCP server also marks its **containing plugin** pending, because
 
 > **Every publication, emit and SDK-handoff path must go through resolution.**
 
-Three separate production bugs on this feature came from paths that skipped it (four sites in `copilotAgent`, one in `mcpCustomizationController`, plus the post-startup reconcile). When you add a new place that publishes a customization or hands one to a provider, route it through `resolveCustomizationEnablement()` — do not read a stored snapshot.
+Three separate production bugs on this feature came from paths that skipped it (plus the post-startup reconcile). When you add a new place that publishes a customization or hands one to a provider, route it through `resolveCustomizationEnablement()` — do not read a stored snapshot.
 
 The corollary: **state computed once must be rebuilt when its inputs change.** Merged per-client enablement maps that are only appended to will leak stale decisions onto a newly parsed plugin with the same URI.
 
@@ -78,17 +78,16 @@ The corollary: **state computed once must be rebuilt when its inputs change.** M
 
 | Provider | Launch | Mid-session |
 |---|---|---|
-| Copilot | `disabledMcpServers` on `SessionConfig` at open/resume | `rpc.mcp.enable` / `rpc.mcp.disable` |
 | Claude | session options at materialize | live reconcile |
 | Codex | MCP servers supplied only at `thread/start` / resume | **not possible** — documented limitation |
 
 Enforcement traps:
 
-- The post-startup reconcile runs ~800 ms after launch. Anything gated *only* there can still start, and request authentication, during the launch window. Gate at launch too.
-- The SDK's `not_configured` status must **not** be translated as `enabled: true`. That bug made a correct "skip this disabled server" decision look like "enable it".
-- Copilot launch gating must include names from user `mcp.config.list`, not only the client snapshot. Reconcile and authentication also resolve newly discovered names before the host retains them; later publication must not turn an inherited enabled default into explicit intent to enable an SDK-configured-disabled server.
+- The post-startup reconcile runs after the provider has started. Anything gated *only* there can still start, and request authentication, during the launch window. Gate at launch too.
+- An unresolved or unconfigured MCP status must **not** be translated as `enabled: true`. That bug made a correct "skip this disabled server" decision look like "enable it".
+- Launch gating must include names discovered from user provider configuration (such as a user `mcpServers` block), not only the client snapshot. Reconcile and authentication also resolve newly discovered names before the host retains them; later publication must not turn an inherited enabled default into explicit intent to enable an SDK-configured-disabled server.
 - Root MCP customization IDs use the owning AHP session ID, not its SDK backing ID. On restoration, derive declared MCP names from the applied root/plugin definitions, never from the retained host-published runtime inventory.
-- Connection lifecycle (`pending`, `connected`, `stopped`) is not enablement intent. Confirm external toggles against passive `mcp.listConfigured` enablement, ignoring stale asynchronous snapshots and host-requested changes.
+- Connection lifecycle (`starting`, `ready`, `authRequired`, `error`, `stopped`) is not enablement intent. Confirm external toggles against the passive enablement resolution (`getSdkMcpServerEnablement()`), ignoring stale asynchronous snapshots and host-requested changes.
 
 Client-provided MCP servers (ones the client bundled rather than the host discovering) must route their global Disable to the **client**, not the host — the host correctly refuses to store a client-owned global, so routing it to the host is a silent no-op. `isClientBundled` is the discriminator; see `getBuiltinMcpServerEnablementActions` in `mcpListWidget.ts`.
 
@@ -97,7 +96,7 @@ Client-provided MCP servers (ones the client bundled rather than the host discov
 Rank your signals. They disagree, and the model lies:
 
 1. **Primary** — the published customization object and the host's stored decision.
-2. **Definitive for tool exposure** — `tool_search override … clientMatched=[…]` in `Agent Host.log`.
+2. **Definitive for tool exposure** — the provider's launch inventory in `Agent Host.log` (for example `[Codex] thread/start … with N MCP server(s): …` and `active client … tools=[…]`).
 3. **Secondary** — the customizations UI.
 4. **Corroborating only** — what the model says. A model answered "yes, I have azure tools" while the server was `stopped`. Never conclude from this alone.
 

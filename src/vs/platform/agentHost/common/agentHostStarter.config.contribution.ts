@@ -255,7 +255,7 @@ configurationRegistry.registerConfiguration({
 		...workPresentationConfigurationProperties,
 		[CanvasesEnabledSettingId]: {
 			type: 'boolean',
-			markdownDescription: nls.localize('chat.canvases.enabled', "Controls whether Agent Host Copilot sessions can open Canvases with interactive content in the Agents Window and the Editor Window. Sessions on remote agent hosts also require `#{0}#`, so canvas pages load through the agent host's network. Running sessions pick up changes to this setting when they next send a request or open a canvas.", 'workbench.browser.enableRemoteProxy'),
+			markdownDescription: nls.localize('chat.canvases.enabled', "Controls whether Agent Host sessions can open Canvases with interactive content in the Agents Window and the Editor Window. Sessions on remote agent hosts also require `#{0}#`, so canvas pages load through the agent host's network. Running sessions pick up changes to this setting when they next send a request or open a canvas.", 'workbench.browser.enableRemoteProxy'),
 			default: true,
 			scope: ConfigurationScope.APPLICATION,
 			tags: ['preview'],
@@ -269,7 +269,7 @@ configurationRegistry.registerConfiguration({
 				localization: {
 					description: {
 						key: 'chat.canvases.enabled.policy',
-						value: nls.localize('chat.canvases.enabled.policy', "Controls whether Copilot sessions can use Canvases to present interactive content."),
+						value: nls.localize('chat.canvases.enabled.policy', "Controls whether agent sessions can use Canvases to present interactive content."),
 					},
 				},
 			},
@@ -303,7 +303,7 @@ configurationRegistry.registerConfiguration({
 		},
 		[ModelRouterEnabledSettingId]: {
 			type: 'boolean',
-			markdownDescription: nls.localize('chat.copilot.modelRouter.enabled', "When enabled, Copilot in Agent Host sessions offers each model router in `~/.agents/model-routers/` and `~/.copilot/model-routers/` as a model. A router picks a model for each turn from the routes you write. The routers on this machine are also registered with the remote agent hosts that VS Code connects to directly, such as over SSH, a tunnel, WSL or a dev container, so that sessions there offer them too. Every client connected to such a host can read the text of a registered router. Routers are not registered with a machine reached through GitHub Environments, which offers the routers in its own folders. The built-in `model-router` skill can write and check routers."),
+			markdownDescription: nls.localize('chat.copilot.modelRouter.enabled', "When enabled, Agent Host sessions offer each model router in `~/.agents/model-routers/` and `~/.copilot/model-routers/` as a model. A router picks a model for each turn from the routes you write. The routers on this machine are also registered with the remote agent hosts that VS Code connects to directly, such as over SSH, a tunnel, WSL or a dev container, so that sessions there offer them too. Every client connected to such a host can read the text of a registered router. Routers are not registered with a machine reached through GitHub Environments, which offers the routers in its own folders. The built-in `model-router` skill can write and check routers."),
 			default: false,
 			scope: ConfigurationScope.APPLICATION,
 			tags: ['preview', 'advanced', 'experimental'],
@@ -311,7 +311,7 @@ configurationRegistry.registerConfiguration({
 		},
 		[ModelRouterDecisionModelSettingId]: {
 			type: 'string',
-			markdownDescription: nls.localize('chat.copilot.modelRouter.decisionModel', "The id of the Copilot decision model that picks a model router's route for each turn, such as `{0}` or `{1}`. The model must be one your account can use; otherwise routers use their first route. Empty uses the default decision model. Requires `#{2}#`.", MODEL_ROUTER_DEFAULT_DECISION_MODEL, 'microsoft-decision-1-1', ModelRouterEnabledSettingId),
+			markdownDescription: nls.localize('chat.copilot.modelRouter.decisionModel', "The id of the decision model that picks a model router's route for each turn, such as `{0}` or `{1}`. The model must be one your account can use; otherwise routers use their first route. Empty uses the default decision model. Requires `#{2}#`.", MODEL_ROUTER_DEFAULT_DECISION_MODEL, 'microsoft-decision-1-1', ModelRouterEnabledSettingId),
 			default: MODEL_ROUTER_DEFAULT_DECISION_MODEL,
 			scope: ConfigurationScope.APPLICATION,
 			tags: ['preview', 'advanced', 'experimental'],
@@ -328,7 +328,7 @@ configurationRegistry.registerConfiguration({
 		},
 		[AgentHostPrewarmSessionsSettingId]: {
 			type: 'boolean',
-			description: nls.localize('chat.agentHost.experimental.prewarmSessions', "When enabled, new Agent Host Copilot chats start their runtime and MCP servers before the first message is sent, so connectors are ready sooner. Changes apply to new chats."),
+			description: nls.localize('chat.agentHost.experimental.prewarmSessions', "When enabled, new Agent Host chats start their runtime and MCP servers before the first message is sent, so connectors are ready sooner. Changes apply to new chats."),
 			default: true,
 			scope: ConfigurationScope.APPLICATION,
 			tags: ['experimental', 'advanced'],
@@ -337,7 +337,7 @@ configurationRegistry.registerConfiguration({
 		},
 		[AgentHostResumeSessionsAfterRestartSettingId]: {
 			...agentHostResumeSessionsConfiguration,
-			markdownDescription: nls.localize('chat.agentHost.resumeSessionsAfterRestart', "Controls when local Copilot sessions that are working as VS Code shuts down continue automatically once it has started again. VS Code doesn't ask for confirmation before such a shutdown while only these sessions are working. Sessions waiting for your input, such as a confirmation or an answer, don't continue."),
+			markdownDescription: nls.localize('chat.agentHost.resumeSessionsAfterRestart', "Controls when local Agent Host sessions that are working as VS Code shuts down continue automatically once it has started again. VS Code doesn't ask for confirmation before such a shutdown while only these sessions are working. Sessions waiting for your input, such as a confirmation or an answer, don't continue."),
 			scope: ConfigurationScope.APPLICATION,
 			tags: ['experimental'],
 			experiment: { mode: 'auto' },
@@ -345,7 +345,7 @@ configurationRegistry.registerConfiguration({
 		},
 		[AgentHostMcpSkillsEnabledSettingId]: {
 			type: 'boolean',
-			description: nls.localize('chat.agentHost.mcpSkills.enabled', "When enabled, Copilot agent sessions discover and use skills served by MCP servers. Changes apply to new sessions."),
+			description: nls.localize('chat.agentHost.mcpSkills.enabled', "When enabled, Agent Host sessions discover and use skills served by MCP servers. Changes apply to new sessions."),
 			default: true,
 			scope: ConfigurationScope.APPLICATION,
 			experiment: { mode: 'auto' },
@@ -353,7 +353,7 @@ configurationRegistry.registerConfiguration({
 		},
 		[AgentHostWorkspaceSnapshotEnabledSettingId]: {
 			type: 'boolean',
-			description: nls.localize('chat.experimental.workspaceSnapshot', "When enabled, the first turn of a new Copilot agent host chat includes a bounded file-name snapshot of its working directories, so the agent can orient itself without listing the workspace first. File contents are never included."),
+			description: nls.localize('chat.experimental.workspaceSnapshot', "When enabled, the first turn of a new Agent Host chat includes a bounded file-name snapshot of its working directories, so the agent can orient itself without listing the workspace first. File contents are never included."),
 			default: false,
 			scope: ConfigurationScope.APPLICATION,
 			tags: ['experimental', 'advanced'],
@@ -399,7 +399,7 @@ configurationRegistry.registerConfiguration({
 		},
 		[AgentHostSystemProxyEnabledSettingId]: {
 			type: 'boolean',
-			description: nls.localize('chat.agentHost.systemProxy.enabled', "When enabled, Copilot sessions automatically discover and use the operating system's proxy configuration when no proxy environment variable is set."),
+			description: nls.localize('chat.agentHost.systemProxy.enabled', "When enabled, Agent Host sessions automatically discover and use the operating system's proxy configuration when no proxy environment variable is set."),
 			default: true,
 			tags: ['experimental', 'advanced'],
 			experiment: { mode: 'startup' },
@@ -408,7 +408,7 @@ configurationRegistry.registerConfiguration({
 		...computerUseConfigurationProperties,
 		[AgentHostBrowserUseEnabledSettingId]: {
 			type: 'boolean',
-			markdownDescription: nls.localize('chat.agentHost.browserUse.enabled', "When enabled, local Copilot agent sessions offer GitHub's Browser Use plugin, which can operate pages in Google Chrome or Microsoft Edge through the [GitHub Copilot browser extension](https://chromewebstore.google.com/detail/github-copilot/hblomdgalaelcilcdepgohfcogjiijhe). Turn it on with `/plugin enable browser-use` in a Copilot chat, then run `/browser-use:doctor` to check your setup. Requires Node.js 22 or later on your `PATH`. Changes take effect after a restart."),
+			markdownDescription: nls.localize('chat.agentHost.browserUse.enabled', "When enabled, local Agent Host sessions offer GitHub's Browser Use plugin, which can operate pages in Google Chrome or Microsoft Edge through the [GitHub Copilot browser extension](https://chromewebstore.google.com/detail/github-copilot/hblomdgalaelcilcdepgohfcogjiijhe). Turn it on with `/plugin enable browser-use` in an agent chat, then run `/browser-use:doctor` to check your setup. Requires Node.js 22 or later on your `PATH`. Changes take effect after a restart."),
 			default: false,
 			tags: ['preview', 'advanced'],
 			experiment: { mode: 'startup' },
@@ -499,7 +499,7 @@ configurationRegistry.registerConfiguration({
 		},
 		[AgentHostOTelEnabledSettingId]: {
 			type: 'boolean',
-			markdownDescription: nls.localize('chat.agentHost.otel.enabled', "When enabled, the agent host emits OpenTelemetry traces from the Copilot SDK. Configurable in user settings only. Either configure `#chat.agentHost.otel.otlpEndpoint#` to ship traces to an external collector or enable `#chat.agentHost.otel.dbSpanExporter.enabled#` to capture them locally."),
+			markdownDescription: nls.localize('chat.agentHost.otel.enabled', "When enabled, the agent host emits OpenTelemetry traces from its agent runtime. Configurable in user settings only. Either configure `#chat.agentHost.otel.otlpEndpoint#` to ship traces to an external collector or enable `#chat.agentHost.otel.dbSpanExporter.enabled#` to capture them locally."),
 			default: false,
 			scope: ConfigurationScope.APPLICATION,
 			tags: ['experimental', 'advanced'],
@@ -517,7 +517,7 @@ configurationRegistry.registerConfiguration({
 				localization: {
 					description: {
 						key: 'chat.agentHost.otel.enabled.policy',
-						value: nls.localize('chat.agentHost.otel.enabled.policy', "Controls whether Copilot OpenTelemetry export is enabled. When managed, users cannot override the enterprise value."),
+						value: nls.localize('chat.agentHost.otel.enabled.policy', "Controls whether Agent Host OpenTelemetry export is enabled. When managed, users cannot override the enterprise value."),
 					}
 				},
 			},
@@ -525,7 +525,7 @@ configurationRegistry.registerConfiguration({
 		[AgentHostOTelExporterTypeSettingId]: {
 			type: 'string',
 			enum: ['otlp-http', 'otlp-grpc', 'console', 'file'],
-			markdownDescription: nls.localize('chat.agentHost.otel.exporterType', "Exporter backend used by the Copilot SDK when `#chat.agentHost.otel.enabled#` is on. Configurable in user settings only. `otlp-grpc` is downgraded to `otlp-http` transparently in the CLI runtime."),
+			markdownDescription: nls.localize('chat.agentHost.otel.exporterType', "Exporter backend used by the agent runtime when `#chat.agentHost.otel.enabled#` is on. Configurable in user settings only. `otlp-grpc` is downgraded to `otlp-http` transparently in the CLI runtime."),
 			default: 'otlp-http',
 			scope: ConfigurationScope.APPLICATION,
 			tags: ['experimental', 'advanced'],
@@ -542,7 +542,7 @@ configurationRegistry.registerConfiguration({
 				localization: {
 					description: {
 						key: 'chat.agentHost.otel.protocol.policy',
-						value: nls.localize('chat.agentHost.otel.protocol.policy', "Controls the enterprise-managed OTLP protocol for Copilot OpenTelemetry export."),
+						value: nls.localize('chat.agentHost.otel.protocol.policy', "Controls the enterprise-managed OTLP protocol for Agent Host OpenTelemetry export."),
 					},
 					enumDescriptions: [
 						{ key: 'chat.agentHost.otel.protocol.policy.otlpHttp', value: nls.localize('chat.agentHost.otel.protocol.policy.otlpHttp', "Use OTLP over HTTP."), },
@@ -555,7 +555,7 @@ configurationRegistry.registerConfiguration({
 		},
 		[AgentHostOTelOtlpProtocolSettingId]: {
 			type: 'string',
-			markdownDescription: nls.localize('chat.agentHost.otel.otlpProtocol', "Enterprise-managed OTLP wire protocol (`http/json`, `http/protobuf`, or `grpc`) for Copilot OpenTelemetry export. Policy-only: there is no user-facing setting; it carries the managed `telemetry.protocol` so the agent host's `OTEL_EXPORTER_OTLP_PROTOCOL` distinguishes protobuf from json."),
+			markdownDescription: nls.localize('chat.agentHost.otel.otlpProtocol', "Enterprise-managed OTLP wire protocol (`http/json`, `http/protobuf`, or `grpc`) for Agent Host OpenTelemetry export. Policy-only: there is no user-facing setting; it carries the managed `telemetry.protocol` so the agent host's `OTEL_EXPORTER_OTLP_PROTOCOL` distinguishes protobuf from json."),
 			default: '',
 			scope: ConfigurationScope.APPLICATION,
 			// Policy-only delivery slot — no user-writable surface (mirrors `chat.plugins.extraMarketplaces`).
@@ -575,7 +575,7 @@ configurationRegistry.registerConfiguration({
 				localization: {
 					description: {
 						key: 'chat.agentHost.otel.otlpProtocol.policy',
-						value: nls.localize('chat.agentHost.otel.otlpProtocol.policy', "Controls the enterprise-managed OTLP wire protocol (protobuf vs JSON) for Copilot OpenTelemetry export."),
+						value: nls.localize('chat.agentHost.otel.otlpProtocol.policy', "Controls the enterprise-managed OTLP wire protocol (protobuf vs JSON) for Agent Host OpenTelemetry export."),
 					}
 				},
 			},
@@ -598,7 +598,7 @@ configurationRegistry.registerConfiguration({
 				localization: {
 					description: {
 						key: 'chat.agentHost.otel.otlpEndpoint.policy',
-						value: nls.localize('chat.agentHost.otel.otlpEndpoint.policy', "Controls the enterprise-managed OTLP collector endpoint for Copilot OpenTelemetry export."),
+						value: nls.localize('chat.agentHost.otel.otlpEndpoint.policy', "Controls the enterprise-managed OTLP collector endpoint for Agent Host OpenTelemetry export."),
 					}
 				},
 			},
@@ -623,7 +623,7 @@ configurationRegistry.registerConfiguration({
 				localization: {
 					description: {
 						key: 'chat.agentHost.otel.captureContent.policy',
-						value: nls.localize('chat.agentHost.otel.captureContent.policy', "Controls whether Copilot OpenTelemetry export captures prompt, response, and tool content."),
+						value: nls.localize('chat.agentHost.otel.captureContent.policy', "Controls whether Agent Host OpenTelemetry export captures prompt, response, and tool content."),
 					}
 				},
 			},
@@ -645,7 +645,7 @@ configurationRegistry.registerConfiguration({
 				localization: {
 					description: {
 						key: 'chat.agentHost.otel.captureIdentity.policy',
-						value: nls.localize('chat.agentHost.otel.captureIdentity.policy', "Controls whether Copilot OpenTelemetry captures the authenticated account name, operating system username, and machine hostname. Independent of content capture."),
+						value: nls.localize('chat.agentHost.otel.captureIdentity.policy', "Controls whether Agent Host OpenTelemetry captures the authenticated account name, operating system username, and machine hostname. Independent of content capture."),
 					}
 				},
 			},
@@ -670,7 +670,7 @@ configurationRegistry.registerConfiguration({
 				localization: {
 					description: {
 						key: 'chat.agentHost.otel.outfile.policy',
-						value: nls.localize('chat.agentHost.otel.outfile.policy', "Controls the enterprise-managed file export destination for Copilot OpenTelemetry and prevents local file export when an enterprise OTLP destination is configured."),
+						value: nls.localize('chat.agentHost.otel.outfile.policy', "Controls the enterprise-managed file export destination for Agent Host OpenTelemetry and prevents local file export when an enterprise OTLP destination is configured."),
 					}
 				},
 			},
@@ -684,7 +684,7 @@ configurationRegistry.registerConfiguration({
 		},
 		[AgentHostOTelServiceNameSettingId]: {
 			type: 'string',
-			markdownDescription: nls.localize('chat.agentHost.otel.serviceName', "Enterprise-managed OTel `service.name` resource attribute for Copilot OpenTelemetry export. Policy-only: there is no user-facing setting; it carries the managed `telemetry.serviceName` so the agent host's `OTEL_SERVICE_NAME` identifies spans from this deployment."),
+			markdownDescription: nls.localize('chat.agentHost.otel.serviceName', "Enterprise-managed OTel `service.name` resource attribute for Agent Host OpenTelemetry export. Policy-only: there is no user-facing setting; it carries the managed `telemetry.serviceName` so the agent host's `OTEL_SERVICE_NAME` identifies spans from this deployment."),
 			default: '',
 			scope: ConfigurationScope.APPLICATION,
 			// Policy-only delivery slot — no user-writable surface (mirrors `chat.agentHost.otel.otlpProtocol`).
@@ -703,7 +703,7 @@ configurationRegistry.registerConfiguration({
 				localization: {
 					description: {
 						key: 'chat.agentHost.otel.serviceName.policy',
-						value: nls.localize('chat.agentHost.otel.serviceName.policy', "Controls the enterprise-managed OTel `service.name` resource attribute for Copilot OpenTelemetry export."),
+						value: nls.localize('chat.agentHost.otel.serviceName.policy', "Controls the enterprise-managed OTel `service.name` resource attribute for Agent Host OpenTelemetry export."),
 					}
 				},
 			},
@@ -717,7 +717,7 @@ configurationRegistry.registerConfiguration({
 			scope: ConfigurationScope.APPLICATION,
 			included: false,
 			tags: ['experimental', 'advanced'],
-			markdownDescription: nls.localize('chat.agentHost.otel.resourceAttributes', "Enterprise-managed OTel resource attributes for Copilot OpenTelemetry export. Policy-only: there is no user-facing setting; it carries the managed `telemetry.resourceAttributes` map so the agent host's `OTEL_RESOURCE_ATTRIBUTES` includes the deployment's attributes."),
+			markdownDescription: nls.localize('chat.agentHost.otel.resourceAttributes', "Enterprise-managed OTel resource attributes for Agent Host OpenTelemetry export. Policy-only: there is no user-facing setting; it carries the managed `telemetry.resourceAttributes` map so the agent host's `OTEL_RESOURCE_ATTRIBUTES` includes the deployment's attributes."),
 			policy: {
 				name: 'CopilotOtelResourceAttributes',
 				category: PolicyCategory.InteractiveSession,
@@ -729,7 +729,7 @@ configurationRegistry.registerConfiguration({
 				localization: {
 					description: {
 						key: 'chat.agentHost.otel.resourceAttributes.policy',
-						value: nls.localize('chat.agentHost.otel.resourceAttributes.policy', "Controls the enterprise-managed OTel resource attributes for Copilot OpenTelemetry export."),
+						value: nls.localize('chat.agentHost.otel.resourceAttributes.policy', "Controls the enterprise-managed OTel resource attributes for Agent Host OpenTelemetry export."),
 					}
 				},
 			},
@@ -745,7 +745,7 @@ configurationRegistry.registerConfiguration({
 			scope: ConfigurationScope.APPLICATION,
 			included: false,
 			tags: ['experimental', 'advanced'],
-			markdownDescription: nls.localize('chat.agentHost.otel.headers', "Enterprise-managed OTLP exporter headers (e.g. auth tokens) for Copilot OpenTelemetry export. Policy-only and extension-only: applied directly to the Copilot Chat extension's OTLP exporter, never delivered to the agent host process."),
+			markdownDescription: nls.localize('chat.agentHost.otel.headers', "Enterprise-managed OTLP exporter headers (e.g. auth tokens) for Agent Host OpenTelemetry export. Policy-only and extension-only: applied directly to the Copilot Chat extension's OTLP exporter, never delivered to the agent host process."),
 			policy: {
 				name: 'CopilotOtelHeaders',
 				category: PolicyCategory.InteractiveSession,
@@ -757,7 +757,7 @@ configurationRegistry.registerConfiguration({
 				localization: {
 					description: {
 						key: 'chat.agentHost.otel.headers.policy',
-						value: nls.localize('chat.agentHost.otel.headers.policy', "Controls the enterprise-managed OTLP exporter headers for Copilot OpenTelemetry export."),
+						value: nls.localize('chat.agentHost.otel.headers.policy', "Controls the enterprise-managed OTLP exporter headers for Agent Host OpenTelemetry export."),
 					}
 				},
 			},

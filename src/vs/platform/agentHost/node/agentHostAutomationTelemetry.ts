@@ -7,7 +7,7 @@ import { StringSHA1 } from '../../../base/common/hash.js';
 import type { ITelemetryService } from '../../telemetry/common/telemetry.js';
 import { getAgentHostScheduledChat } from '../common/meta/agentHostAutomationsMeta.js';
 import type { AutomationDefinition } from '../common/state/protocol/channels-automation/state.js';
-import type { IAgentHostCopilotSkuClassification, IAgentHostCopilotSkuTelemetry, toTelemetryModel } from './agentHostTelemetryReporter.js';
+import type { toTelemetryModel } from './agentHostTelemetryReporter.js';
 
 export type AutomationRunOutcome = 'success' | 'error' | 'cancelled' | 'interrupted';
 
@@ -15,7 +15,7 @@ export type AutomationRunOutcome = 'success' | 'error' | 'cancelled' | 'interrup
 export type AutomationScheduleKind = 'manual' | 'scheduled' | 'scheduledChat';
 
 /** The content-free, saved session configuration; omitted selections retain the provider default. */
-export interface IAutomationConfigurationTelemetry extends IAgentHostCopilotSkuTelemetry {
+export interface IAutomationConfigurationTelemetry {
 	readonly provider: 'default' | 'other' | 'copilot' | 'copilotcli' | 'claude' | 'codex' | 'copilot-cloud';
 	readonly model: ReturnType<typeof toTelemetryModel>;
 	readonly modelSelectionKind: 'default' | 'auto' | 'explicit';
@@ -28,7 +28,7 @@ export interface IAutomationConfigurationTelemetry extends IAgentHostCopilotSkuT
 }
 
 /** Opaque definition/run identities and the native identifiers of a created session, when one exists. */
-export interface IAutomationRunTelemetry extends IAgentHostCopilotSkuTelemetry {
+export interface IAutomationRunTelemetry {
 	readonly automationId: string;
 	readonly runId: string;
 	readonly trigger: 'manual' | 'schedule' | 'catch_up' | 'event';
@@ -39,7 +39,7 @@ export interface IAutomationRunTelemetry extends IAgentHostCopilotSkuTelemetry {
 	readonly sessionCreated: boolean;
 }
 
-type AutomationConfigurationClassification = IAgentHostCopilotSkuClassification & {
+type AutomationConfigurationClassification = {
 	provider: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Bounded saved provider category, or default/other; session-linked runs report the actual provider.' };
 	model: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Trusted catalog model identifier, byokModel or unknown; omitted for the provider default.' };
 	modelSelectionKind: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Whether the saved model selection is default, auto or explicit.' };
@@ -51,7 +51,7 @@ type AutomationConfigurationClassification = IAgentHostCopilotSkuClassification 
 	hasCustomAgent: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; isMeasurement: true; comment: 'Whether a custom agent is selected, without its name or URI.' };
 };
 
-type AutomationRunClassification = IAgentHostCopilotSkuClassification & {
+type AutomationRunClassification = {
 	automationId: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'SHA-1 of the complete automation resource URI, stable across ownership migration.' };
 	runId: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Native Agent Host automation run identifier.' };
 	trigger: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Whether the run was manual, scheduled, catch-up or event-triggered.' };

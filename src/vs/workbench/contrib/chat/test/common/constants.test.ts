@@ -95,7 +95,7 @@ suite('ChatConfiguration defaults', () => {
 		);
 	}
 
-	test('normalizes the Copilot harness introduction mode', () => {
+	test('normalizes the Agent Host harness introduction mode', () => {
 		assert.deepStrictEqual([
 			getCopilotHarnessIntroductionMode(new TestConfigurationService({ [ChatConfiguration.CopilotHarnessIntroductionMode]: CopilotHarnessIntroductionMode.NewSession })),
 			getCopilotHarnessIntroductionMode(new TestConfigurationService({ [ChatConfiguration.CopilotHarnessIntroductionMode]: CopilotHarnessIntroductionMode.AfterRequest })),
@@ -891,7 +891,7 @@ suite('ChatConfiguration defaults', () => {
 		const chatSessionsService = createChatSessionsService(SessionType.AgentHostCopilot);
 		const storageService = disposables.add(new TestStorageService());
 
-		// With the agent host disabled (e.g. on web), the Copilot harness is unavailable.
+		// With the agent host disabled (e.g. on web), the Agent Host harness is unavailable.
 		const resolved = resolveSessionType(configurationService, chatSessionsService, storageService, localWorkspace, false, { currentSessionType: localChatSessionType });
 
 		assert.deepStrictEqual({
@@ -1072,7 +1072,7 @@ suite('ChatConfiguration defaults', () => {
 		});
 	});
 
-	test('virtual workspace follows the Copilot harness default and rejects other local harnesses', () => {
+	test('virtual workspace follows the Agent Host harness default and rejects other local harnesses', () => {
 		const configurationService = new TestConfigurationService({
 			[ChatConfiguration.DefaultToCopilotHarness]: true,
 			[ChatConfiguration.EditorLocalAgentEnabled]: false,
@@ -1230,7 +1230,7 @@ suite('ChatConfiguration defaults', () => {
 			assert.deepStrictEqual(results, types.map(type => ({ usable: false, remembered: computed, current: computed, explicit: computed, stored: type })));
 		});
 
-		test('New Chat falls back to the Copilot harness when it is the default or required', () => {
+		test('New Chat falls back to the Agent Host harness when it is the default or required', () => {
 			const configuration = createConfiguration([AgentHostClaudeAgentEnabledSettingId], { [ChatConfiguration.DefaultToCopilotHarness]: true });
 			const sessions = createChatSessionsService(SessionType.AgentHostCopilot);
 			const storage = disposables.add(new TestStorageService());
@@ -1245,7 +1245,7 @@ suite('ChatConfiguration defaults', () => {
 			});
 		});
 
-		test('New Chat does not fall back to Local when only the Copilot harness is allowed', () => {
+		test('New Chat does not fall back to Local when only the Agent Host harness is allowed', () => {
 			const sessions = createChatSessionsService(SessionType.AgentHostCopilot);
 			const cases = [
 				{ localDisabledBy: 'managed policy requires the Agent Host', settings: {}, managedSandboxEnforced: false, managedPolicyRequiresAgentHost: true },

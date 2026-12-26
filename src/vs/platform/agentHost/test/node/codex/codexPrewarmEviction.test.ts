@@ -2614,7 +2614,7 @@ suite('CodexAgent prewarm eviction', () => {
 					},
 					dispose() { },
 				},
-				proxyHandle: { setToken() { }, dispose() { } },
+				proxyHandle: { dispose() { } },
 				child: { kill: () => true },
 			};
 		}) as never;

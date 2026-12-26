@@ -41,7 +41,7 @@ import { MissionControlSessionMirror } from './missionControlSessionMirror.js';
 import { MissionControlSessionPublisher } from './missionControlSessionPublisher.js';
 import { MissionControlTaskArchiveSync } from './missionControlTaskArchiveSync.js';
 import { MissionControlProjects } from './missionControlProjects.js';
-import { MissionControlCopilotExtension } from './missionControlCopilotExtension.js';
+import { MissionControlProjectManagementExtension } from './missionControlProjectManagementExtension.js';
 import { missionControlSessionConfigAdapter } from './missionControlSessionConfig.js';
 import { toMissionControlSessionList } from './missionControlSessionList.js';
 import { isObject } from '../../../../base/common/types.js';
@@ -591,7 +591,7 @@ export class MissionControlHost extends Disposable {
 				sessionConfigAdapter: missionControlSessionConfigAdapter,
 				sessionSummaryFilter: summary => !readSessionExternal(summary._meta),
 				sessionListAdapter: toMissionControlSessionList,
-				extension: relay.rootMeta ? this._instantiationService.createInstance(MissionControlCopilotExtension, this._projects) : undefined,
+				extension: relay.rootMeta ? this._instantiationService.createInstance(MissionControlProjectManagementExtension, this._projects) : undefined,
 				devTunnel: this._options.devTunnel,
 				relayResourceRoots: readOnly => this._resourceRoots(readOnly, getRoots()),
 				defaultDirectory: directory ? URI.file(directory).toString() : undefined,

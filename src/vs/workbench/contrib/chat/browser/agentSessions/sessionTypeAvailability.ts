@@ -182,7 +182,7 @@ export function getSessionTypeUnavailableHover(availability: SessionTypeAvailabi
 		case SessionTypeAvailability.NoModels:
 			return new MarkdownString(localize('chat.sessionType.noModelsHover', "No models are available for this agent."));
 		case SessionTypeAvailability.DisabledByPolicy:
-			return new MarkdownString(localize('chat.sessionType.disabledByPolicyHover', "Your organization requires the Copilot harness. [Learn why Local is disabled]({0}).", copilotHarnessPolicyUrl));
+			return new MarkdownString(localize('chat.sessionType.disabledByPolicyHover', "Your organization requires the Agent Host harness. [Learn why Local is disabled]({0}).", copilotHarnessPolicyUrl));
 		default:
 			return undefined;
 	}

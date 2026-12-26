@@ -321,7 +321,7 @@ suite('PromptToolsCodeLensProvider', () => {
 		selectedNames = [];
 		const model = createModel('target: github-copilot\ntools: [read]');
 		await runLens(model);
-		assert.deepStrictEqual({ content: model.getValue(), warning: await validation.p }, { content: '---\ntarget: github-copilot\ntools: [read]\n---\n', warning: 'Select at least one tool, or select All Tools. An empty tools list allows all tools in Copilot.' });
+		assert.deepStrictEqual({ content: model.getValue(), warning: await validation.p }, { content: '---\ntarget: github-copilot\ntools: [read]\n---\n', warning: 'Select at least one tool, or select All Tools. An empty tools list allows all tools in the agent harness.' });
 	});
 
 	for (const tools of ['[]', '[\'*\']']) {
@@ -472,7 +472,7 @@ suite('PromptToolsCodeLensProvider', () => {
 		picker.accept();
 		picker.hide();
 		await operation;
-		assert.deepStrictEqual({ offeredTools, content: model.getValue(), warning: await validation.p }, { offeredTools: [], content: '---\ntarget: github-copilot\ntools: [read]\n---\n', warning: 'The Copilot tool inventory is unavailable. Open a Copilot session and run Configure Tools again.' });
+		assert.deepStrictEqual({ offeredTools, content: model.getValue(), warning: await validation.p }, { offeredTools: [], content: '---\ntarget: github-copilot\ntools: [read]\n---\n', warning: 'The agent tool inventory is unavailable. Open an agent session and run Configure Tools again.' });
 	});
 
 	test('prompt files retain the VS Code target even in a Copilot session', async () => {

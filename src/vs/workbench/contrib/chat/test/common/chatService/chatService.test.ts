@@ -6791,8 +6791,8 @@ suite('ChatService', () => {
 					const historyStatus = ref.object.historyStatus?.get();
 					assert.deepStrictEqual({ kind: historyStatus?.kind, message: historyStatus?.message, action: historyStatus?.action?.label }, {
 						kind: 'history',
-						message: 'Your organization has disabled this agent. This conversation is read-only. Continue in Copilot to copy the conversation and keep the original.',
-						action: 'Continue in Copilot',
+						message: 'Your organization has disabled this agent. This conversation is read-only. Continue in the Agent Host to copy the conversation and keep the original.',
+						action: 'Continue in Agent Host',
 					});
 					assert.deepStrictEqual(await service.sendRequest(resource, 'Do not send'), { kind: 'rejected', reason: 'Session is read-only' });
 				});

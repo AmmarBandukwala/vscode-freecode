@@ -284,8 +284,8 @@ suite('SessionTypePickerActionItem', () => {
 				assert.deepStrictEqual({ snapshots, removed: fixture.getLocal()?.disabled, commands: fixture.commands }, {
 					snapshots: Array.from({ length: 6 }, () => ({
 						label: 'Local', disabled: true, description: '$(briefcase) Disabled by your organization · [Learn why](https://aka.ms/vscode-copilot-harness-policy)',
-						hover: 'Your organization requires the Copilot harness. [Learn why Local is disabled](https://aka.ms/vscode-copilot-harness-policy).',
-						ariaDescription: 'Disabled by your organization · Learn why. Your organization requires the Copilot harness. Learn why Local is disabled.',
+						hover: 'Your organization requires the Agent Host harness. [Learn why Local is disabled](https://aka.ms/vscode-copilot-harness-policy).',
+						ariaDescription: 'Disabled by your organization · Learn why. Your organization requires the Agent Host harness. Learn why Local is disabled.',
 					})),
 					removed: false, commands: ['workbench.action.chat.openNewChatSessionInPlace.local'],
 				});
@@ -449,7 +449,7 @@ suite('SessionTypePickerActionItem', () => {
 		});
 	});
 
-	test('reports categorized switches away from the Copilot harness', () => {
+	test('reports categorized switches away from the Agent Host harness', () => {
 		const events: { readonly name: string; readonly data: unknown }[] = [];
 		let selected: AgentSessionTarget = AgentSessionProviders.AgentHostCopilot;
 		const run = Reflect.get(SessionTypePickerActionItem.prototype, '_run') as (this: {

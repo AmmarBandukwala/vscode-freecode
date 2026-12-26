@@ -45,7 +45,6 @@ class SavedSdk extends mock<IClaudeAgentSdkService>() {
 		];
 	}
 	override async startup(): Promise<never> { throw new Error('Saved completion must not start Claude'); }
-	override async query(): Promise<never> { throw new Error('Saved completion must not execute Claude'); }
 }
 
 class SourceAgent extends MockAgent {

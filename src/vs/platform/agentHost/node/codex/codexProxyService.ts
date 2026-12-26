@@ -26,8 +26,8 @@ import {
  *
  * The handle owns a nonce that the codex CLI passes as `Bearer <nonce>` on
  * every request. The proxy validates that nonce before routing the request.
- * The GitHub token cell is retained for handle bookkeeping; call
- * {@link setToken} when it changes.
+ * Every served request goes to an on-machine upstream, so the proxy holds
+ * no credential.
  *
  * Subprocess-ownership invariant: any subprocess given `baseUrl` / `nonce`
  * MUST be killed before this handle is disposed; otherwise the proxy may
@@ -39,11 +39,6 @@ export interface ICodexProxyHandle extends ILoopbackProxyHandle {
 	readonly baseUrl: string;
 	/** Random per-process nonce used as `Bearer <nonce>` by the codex CLI. */
 	readonly nonce: string;
-	/**
-	 * Replace the retained GitHub token on the shared bind. The codex
-	 * process and its nonce are unchanged.
-	 */
-	setToken(githubToken: string): void;
 }
 
 export interface ICodexProxyService {
@@ -51,10 +46,9 @@ export interface ICodexProxyService {
 
 	/**
 	 * Start the proxy (if not already running) and return a refcounted
-	 * handle. The provided token is the initial value; rotate via
-	 * {@link ICodexProxyHandle.setToken}.
+	 * handle. Concurrent callers share one bind.
 	 */
-	start(githubToken: string): Promise<ICodexProxyHandle>;
+	start(): Promise<ICodexProxyHandle>;
 
 	/** Force-close the proxy regardless of refcount. Idempotent. */
 	dispose(): void;
@@ -64,10 +58,8 @@ export const ICodexProxyService = createDecorator<ICodexProxyService>('codexProx
 
 export const CODEX_PORTABLE_HISTORY_HEADER = 'x-vscode-codex-portable-history';
 
-/** Subclass-owned per-bind mutable state: the retained GitHub token (kept for handle bookkeeping). */
+/** Subclass-owned per-bind mutable state. */
 interface ICodexProxyState {
-	/** Token cell — retained per bind. */
-	githubToken: string;
 	/**
 	 * Most recent *primary* (non-reviewer) model id forwarded on this bind,
 	 * observed from normal turn requests. Used to remap the unsupported
@@ -162,7 +154,7 @@ function readResponsesModelId(body: string): string | undefined {
  * Lifecycle: refcounted handles, single shared bind, in-flight requests
  * aborted on teardown.
  */
-export class CodexProxyService extends LoopbackProxyServer<ICodexProxyState, string> implements ICodexProxyService {
+export class CodexProxyService extends LoopbackProxyServer<ICodexProxyState> implements ICodexProxyService {
 
 	declare readonly _serviceBrand: undefined;
 
@@ -174,29 +166,17 @@ export class CodexProxyService extends LoopbackProxyServer<ICodexProxyState, str
 		super(PROXY_USER_FACING_NAME, logService);
 	}
 
-	protected createState(githubToken: string): ICodexProxyState {
-		return { githubToken, lastPrimaryModel: undefined };
+	protected createState(): ICodexProxyState {
+		return { lastPrimaryModel: undefined };
 	}
 
-	async start(githubToken: string): Promise<ICodexProxyHandle> {
-		const { runtime, release } = await this.acquire(githubToken);
-		// Most recent token wins for the runtime — single-tenant assumption.
-		// Covers concurrent callers that awaited the same bind.
-		runtime.state.githubToken = githubToken;
+	async start(): Promise<ICodexProxyHandle> {
+		const { runtime, release } = await this.acquire();
 
 		let disposed = false;
 		return {
 			baseUrl: runtime.baseUrl,
 			nonce: runtime.nonce,
-			setToken: (newToken: string) => {
-				if (disposed) {
-					return;
-				}
-				// Update the shared runtime's token cell. In-flight requests
-				// keep the value they captured at dispatch; new requests
-				// pick up the fresh value on `_handleResponses`.
-				runtime.state.githubToken = newToken;
-			},
 			dispose: () => {
 				if (disposed) {
 					return;

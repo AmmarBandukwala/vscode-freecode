@@ -6,14 +6,11 @@
 import { hostname, release } from 'os';
 import { raceTimeout } from '../../../base/common/async.js';
 import type { CancellationToken } from '../../../base/common/cancellation.js';
-import { Disposable, isDisposable, toDisposable, type DisposableStore, type IDisposable } from '../../../base/common/lifecycle.js';
+import { Disposable, isDisposable, toDisposable, type DisposableStore } from '../../../base/common/lifecycle.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
-import { joinPath } from '../../../base/common/resources.js';
-import { URI } from '../../../base/common/uri.js';
 import { getDevDeviceId, getMachineId, getSqmMachineId } from '../../../base/node/id.js';
 import type { IRequestContext, IRequestOptions } from '../../../base/parts/request/common/request.js';
 import { INativeEnvironmentService } from '../../environment/common/environment.js';
-import { IFileService } from '../../files/common/files.js';
 import { ILogService, ILoggerService } from '../../log/common/log.js';
 import { IProductService } from '../../product/common/productService.js';
 import { IRequestService, type AuthInfo, type Credentials, type IRequestCompleteEvent } from '../../request/common/request.js';
@@ -28,13 +25,11 @@ import { AgentHostTelemetryLevelConfigKey, agentHostConfigValueToTelemetryLevel 
 import { AgentHostDevDeviceIdEnvKey, AgentHostMachineIdEnvKey, AgentHostSqmIdEnvKey, AgentHostTelemetryLevelEnvKey } from '../common/agentHostTelemetryEnv.js';
 import { AgentHostRestrictedTelemetrySender, IAgentHostGitHubTelemetryContext, IAgentHostRestrictedTelemetry, IAgentHostInternalTelemetryContext, IAgentHostRestrictedTelemetryContext, TelemetryMeasurements, TelemetryProps } from './agentHostRestrictedTelemetry.js';
 import { AgentHostInternalTelemetrySender } from './agentHostMicrosoftTelemetry.js';
-import type { IAgentTelemetryContext } from '../common/agent.js';
 import { ASSIGNMENT_CONTEXT_TELEMETRY_PROPERTY, readAssignmentContextTelemetry } from '../../telemetry/common/assignmentContext.js';
 
 export interface IAgentHostTelemetryServiceOptions {
 	readonly environmentService: INativeEnvironmentService;
 	readonly productService: IProductService;
-	readonly fileService: IFileService;
 	readonly loggerService: ILoggerService | undefined;
 	readonly logService: ILogService;
 	readonly disposables: DisposableStore;
@@ -47,10 +42,6 @@ export interface IAgentHostTelemetryServiceOptions {
 export interface IAgentHostTelemetryService extends ITelemetryService, IAgentHostRestrictedTelemetry {
 	readonly onDidChangeTelemetryLevel: Event<TelemetryLevel>;
 	updateTelemetryLevel(telemetryLevel: TelemetryLevel): void;
-	/** Register an account reader with provider-owned lifetime, never process-wide account properties. */
-	registerCopilotTelemetryProvider(provider: string, getContext: () => IAgentTelemetryContext): IDisposable;
-	/** Read the current account for point-in-time events. Delayed events must capture their own account context. */
-	getCopilotTelemetryContext(provider: string): IAgentTelemetryContext | undefined;
 	/**
 	 * Sends the events queued for the telemetry collector and resolves once
 	 * every collector request has completed. That can take seconds, for
@@ -78,32 +69,20 @@ export class AgentHostTelemetryService extends Disposable implements IAgentHostT
 
 	/** Whether the machine itself is internal, captured before any account can override it. */
 	private readonly _internalMachine: boolean;
-	private readonly _copilotTelemetryProviders = new Map<string, () => IAgentTelemetryContext>();
 	/** Applied here rather than by the delegate, which would overwrite an initiating client's assignment context. */
 	private readonly _experimentProperties = new Map<string, string>();
 
 	constructor(
 		private readonly _delegate: ITelemetryService,
 		private readonly _restricted?: IAgentHostRestrictedTelemetry,
-		copilotSdkVersion?: string,
-		copilotRuntimeVersion?: string,
 		initialTelemetryLevel: TelemetryLevel = TelemetryLevel.USAGE,
 		private readonly _flushCollector?: () => Promise<void>,
 	) {
 		super();
 		this._telemetryLevel = initialTelemetryLevel;
 		this._internalMachine = _delegate.msftInternal === true;
-		this._register(toDisposable(() => this._copilotTelemetryProviders.clear()));
 		if (isDisposable(_delegate)) {
 			this._register(_delegate);
-		}
-		if (copilotSdkVersion) {
-			// __GDPR__COMMON__ "common.copilotSdkVersion" : { "classification": "SystemMetaData", "purpose": "PerformanceAndHealth", "comment": "The version of the Copilot SDK used by the Agent Host process." }
-			this._delegate.setCommonProperty('common.copilotSdkVersion', copilotSdkVersion);
-		}
-		if (copilotRuntimeVersion) {
-			// __GDPR__COMMON__ "common.copilotRuntimeVersion" : { "classification": "SystemMetaData", "purpose": "PerformanceAndHealth", "comment": "The version of the Copilot runtime used by the Agent Host process." }
-			this._delegate.setCommonProperty('common.copilotRuntimeVersion', copilotRuntimeVersion);
 		}
 	}
 
@@ -266,19 +245,6 @@ export class AgentHostTelemetryService extends Disposable implements IAgentHostT
 		this._restricted?.setCommonProperty(name, value);
 	}
 
-	registerCopilotTelemetryProvider(provider: string, getContext: () => IAgentTelemetryContext): IDisposable {
-		this._copilotTelemetryProviders.set(provider, getContext);
-		return toDisposable(() => {
-			if (this._copilotTelemetryProviders.get(provider) === getContext) {
-				this._copilotTelemetryProviders.delete(provider);
-			}
-		});
-	}
-
-	getCopilotTelemetryContext(provider: string): IAgentTelemetryContext | undefined {
-		return this._copilotTelemetryProviders.get(provider)?.();
-	}
-
 	updateTelemetryLevel(telemetryLevel: TelemetryLevel): void {
 		const previous = this.telemetryLevel;
 		this._telemetryLevel = Math.min(this._telemetryLevel, telemetryLevel);
@@ -375,21 +341,8 @@ export function isAgentHostTelemetryService(telemetryService: ITelemetryService)
 	return typeof (telemetryService as IAgentHostTelemetryService).updateTelemetryLevel === 'function';
 }
 
-async function resolveCopilotExtensionVersion(environmentService: INativeEnvironmentService, fileService: IFileService, logService: ILogService): Promise<string | undefined> {
-	if (!environmentService.builtinExtensionsPath) {
-		return undefined;
-	}
-	try {
-		const manifest = JSON.parse((await fileService.readFile(joinPath(URI.file(environmentService.builtinExtensionsPath), 'copilot', 'package.json'))).value.toString()) as { version?: unknown };
-		return typeof manifest.version === 'string' ? manifest.version : undefined;
-	} catch (error) {
-		logService.debug(`[agentHostTelemetry] Failed to resolve Copilot extension version: ${error instanceof Error ? error.message : String(error)}`);
-		return undefined;
-	}
-}
-
 export async function createAgentHostTelemetryService(options: IAgentHostTelemetryServiceOptions): Promise<IAgentHostTelemetryService> {
-	const { environmentService, productService, fileService, loggerService, logService, disposables } = options;
+	const { environmentService, productService, loggerService, logService, disposables } = options;
 	if (options.disableTelemetry || !loggerService || !supportsTelemetry(productService, environmentService)) {
 		return disposables.add(new AgentHostTelemetryService(NullTelemetryService));
 	}
@@ -440,11 +393,10 @@ export async function createAgentHostTelemetryService(options: IAgentHostTelemet
 		telemetryLevel: initialTelemetryLevel,
 	}, productService);
 
-	const extensionVersion = loggingOnly ? undefined : await resolveCopilotExtensionVersion(environmentService, fileService, logService);
-	const internalSender = loggingOnly ? undefined : disposables.add(new AgentHostInternalTelemetrySender({ requestService: options.requestService, commonProperties, extensionVersion }));
+	const internalSender = loggingOnly ? undefined : disposables.add(new AgentHostInternalTelemetrySender({ requestService: options.requestService, commonProperties }));
 	const restricted = loggingOnly ? undefined : new AgentHostRestrictedTelemetrySender(commonProperties, logService, undefined, internalSender, options.fetchFn);
 
-	return disposables.add(new AgentHostTelemetryService(telemetryService, restricted, productService.copilotVersions?.sdk, productService.copilotVersions?.runtime, initialTelemetryLevel, flushCollector));
+	return disposables.add(new AgentHostTelemetryService(telemetryService, restricted, initialTelemetryLevel, flushCollector));
 }
 
 function parseLaunchTelemetryLevel(value: string | undefined): TelemetryLevel {

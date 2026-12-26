@@ -47,7 +47,6 @@ import { IAgentPluginService } from '../../common/plugins/agentPluginService.js'
 import { matchesCustomizationSearchQuery } from '../../common/aiCustomizationSearch.js';
 import { getMcpServerDisplayLabel, IAgentHostCustomizationService } from '../agentSessions/agentHost/agentHostCustomizationService.js';
 import { countEnabledCustomizationTools, getToolSetTriState, IAgentHostToolSetEnablementService, isToolEnabledInSet, IToolEnablementState } from '../agentSessions/agentHost/agentHostToolSetEnablementService.js';
-import { COPILOT_CLI_BUILTIN_TOOL_SET_ID, getCustomizationToolSets } from '../agentSessions/agentHost/copilotCliBuiltinToolSet.js';
 import { IMcpService, IMcpWorkbenchService } from '../../../mcp/common/mcpTypes.js';
 import { IMcpRegistry } from '../../../mcp/common/mcpRegistryTypes.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
@@ -681,7 +680,7 @@ export class ToolsListWidget extends Disposable {
 		}));
 		this._register(autorun(reader => {
 			// Badge counts enabled individual tools across all visible sets, ignoring the search filter.
-			const count = countEnabledCustomizationTools(getCustomizationToolSets(this._toolsService.toolSets.read(reader)), this._readState(reader), reader);
+			const count = countEnabledCustomizationTools(this._toolsService.toolSets.read(reader), this._readState(reader), reader);
 			if (count !== this._lastCount) {
 				this._lastCount = count;
 				this._onDidChangeItemCount.fire(count);
@@ -698,7 +697,7 @@ export class ToolsListWidget extends Disposable {
 		DOM.append(DOM.append(this._header, $('.section-title-row')), $('h2.section-title')).textContent = localize('toolsListTitle', "Tools");
 
 		const description = DOM.append(this._header, $('p.section-title-description'));
-		DOM.append(description, $('span.section-title-description-text')).textContent = localize('toolsListSubtitle', "Enable or disable the tools available to chat. Disabled tools are not advertised to the agent. Tools other than Copilot's built-in tools run on the client and require it to be connected.");
+		DOM.append(description, $('span.section-title-description-text')).textContent = localize('toolsListSubtitle', "Enable or disable the tools available to chat. Disabled tools are not advertised to the agent. Tools other than the agent's built-in tools run on the client and require it to be connected.");
 		// Whitespace node so the gap collapses when the link wraps.
 		description.appendChild(document.createTextNode(' '));
 
@@ -828,7 +827,7 @@ export class ToolsListWidget extends Disposable {
 			const query = this._searchQuery.read(reader).trim();
 
 			const result: IToolSetViewModel[] = [];
-			for (const ts of getCustomizationToolSets(this._toolsService.toolSets.read(reader))) {
+			for (const ts of this._toolsService.toolSets.read(reader)) {
 				const vm = this._toViewModel(reader, ts, query);
 				if (vm) {
 					result.push(vm);
@@ -883,7 +882,7 @@ export class ToolsListWidget extends Disposable {
 			visibleTools,
 			nameMatches,
 			forceExpanded: query !== '',
-			readOnly: ts.id === COPILOT_CLI_BUILTIN_TOOL_SET_ID,
+			readOnly: false,
 			detail: this._resolveSetDetail(ts)
 		};
 	}
@@ -926,11 +925,10 @@ export class ToolsListWidget extends Disposable {
 		// or the agent under Built-in.
 		const connected = this._computeConnectedEntriesByScope(query);
 		const workspaceGroups = getAICustomizationWorkspaceGroups(this._workspaceContextService);
-		const agentSets = this._currentModel.filter(vm => vm.toolSet.id === COPILOT_CLI_BUILTIN_TOOL_SET_ID);
-		const vscodeSets = this._currentModel.filter(vm => vm.toolSet.id !== COPILOT_CLI_BUILTIN_TOOL_SET_ID && (vm.toolSet.source.type === 'internal' || vm.toolSet.source.type === 'external'));
+		const vscodeSets = this._currentModel.filter(vm => vm.toolSet.source.type === 'internal' || vm.toolSet.source.type === 'external');
 		const extensionSets = this._currentModel.filter(vm => vm.toolSet.source.type === 'extension');
 		const userEntries = [...connected.get('user')!, ...this._computeSectionEntries(extensionSets)];
-		const builtinSets = [...vscodeSets, ...agentSets];
+		const builtinSets = vscodeSets;
 		const scopeDescription = localize('connectedToolsScopeDescription', "Plugins, MCP servers, and extension tools available to the agent.");
 		const getConnected = (key: string) => connected.get(key)!;
 		const groups = [
@@ -1381,7 +1379,6 @@ export class ToolsListWidget extends Disposable {
 }
 
 const CUSTOM_TOOL_SET_ORDER: Record<string, number> = {
-	[COPILOT_CLI_BUILTIN_TOOL_SET_ID]: 0,
 	'vscode-general': 1,
 	'vscode-tasks': 2,
 	'vscode-browser': 3,

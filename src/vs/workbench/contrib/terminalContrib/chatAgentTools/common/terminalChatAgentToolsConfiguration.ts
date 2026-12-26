@@ -301,14 +301,14 @@ export const terminalChatAgentToolsConfiguration: IStringDictionary<IConfigurati
 		type: 'boolean',
 		default: true,
 		tags: ['experimental'],
-		markdownDescription: localize('agentSandbox.repairEnabled', "Whether the sandbox warning offers **Repair**, which installs missing sandbox dependencies on the session's agent host and then restarts it. Requires an agent host whose Copilot runtime can check sandbox requirements."),
+		markdownDescription: localize('agentSandbox.repairEnabled', "Whether the sandbox warning offers **Repair**, which installs missing sandbox dependencies on the session's agent host and then restarts it. Requires an agent host whose agent runtime can check sandbox requirements."),
 	},
 	[AgentSandboxSettingId.AgentSandboxEnabled]: {
 		managedSettingsPresentation: read => SandboxSettingsResolutionHelper.resolveEnabled(undefined, read(COPILOT_SANDBOX_ENABLED_KEY) === true),
 		order: 10,
 		keywords: ['Sandbox', 'sandboxing'],
 		tags: ['chatPermissions'],
-		markdownDescription: localize('agentSandbox.enabledSetting2', "Controls whether agent mode uses sandboxing to restrict what tools can do. When enabled, tools like the terminal are run in a sandboxed environment to limit access to the system. The Local harness supports sandboxing on Linux and macOS only. The Copilot Agent Host harness uses the SDK runtime's sandbox, including on supported Windows hosts."),
+		markdownDescription: localize('agentSandbox.enabledSetting2', "Controls whether agent mode uses sandboxing to restrict what tools can do. When enabled, tools like the terminal are run in a sandboxed environment to limit access to the system. The Local harness supports sandboxing on Linux and macOS only. The Agent Host harness uses its runtime's sandbox, including on supported Windows hosts."),
 		type: 'string',
 		enum: [AgentSandboxEnabledValue.Off, AgentSandboxEnabledValue.On],
 		enumDescriptions: [
@@ -327,7 +327,7 @@ export const terminalChatAgentToolsConfiguration: IStringDictionary<IConfigurati
 			localization: {
 				description: {
 					key: 'agentSandbox.enabledPolicy',
-					value: localize('agentSandbox.enabledPolicy', "Deprecated. Controls whether the Local agent uses sandboxing to restrict what tools can do. In Copilot Agent Host, this legacy policy supplies an overridable sandbox default, not a mandatory requirement. Use the runtime-native sandbox.enabled managed setting to require sandboxing in Copilot Agent Host."),
+					value: localize('agentSandbox.enabledPolicy', "Deprecated. Controls whether the Local agent uses sandboxing to restrict what tools can do. In the Agent Host, this legacy policy supplies an overridable sandbox default, not a mandatory requirement. Use the runtime-native sandbox.enabled managed setting to require sandboxing in the Agent Host."),
 				},
 				enumDescriptions: [
 					{
@@ -358,7 +358,7 @@ export const terminalChatAgentToolsConfiguration: IStringDictionary<IConfigurati
 			localization: {
 				description: {
 					key: 'agentSandbox.allowNetworkPolicy',
-					value: localize('agentSandbox.allowNetworkPolicy', "Deprecated. Controls whether the Local agent sandbox allows outbound connections to all network domains while preserving file system restrictions. Use the sandbox.userPolicy.network.allowOutbound managed setting to enforce outbound network restrictions in Copilot Agent Host."),
+					value: localize('agentSandbox.allowNetworkPolicy', "Deprecated. Controls whether the Local agent sandbox allows outbound connections to all network domains while preserving file system restrictions. Use the sandbox.userPolicy.network.allowOutbound managed setting to enforce outbound network restrictions in the Agent Host."),
 				}
 			}
 		}
@@ -392,14 +392,14 @@ export const terminalChatAgentToolsConfiguration: IStringDictionary<IConfigurati
 			localization: {
 				description: {
 					key: 'agentSandbox.allowUnsandboxedCommandsPolicy',
-					value: localize('agentSandbox.allowUnsandboxedCommandsPolicy', "Deprecated. Controls whether Local agent terminal commands can run outside the sandbox after user confirmation when sandbox restrictions would block the command. Use the sandbox.allowBypass managed setting to control sandbox bypass in Copilot Agent Host."),
+					value: localize('agentSandbox.allowUnsandboxedCommandsPolicy', "Deprecated. Controls whether Local agent terminal commands can run outside the sandbox after user confirmation when sandbox restrictions would block the command. Use the sandbox.allowBypass managed setting to control sandbox bypass in the Agent Host."),
 				}
 			}
 		}
 	},
 	[AgentSandboxSettingId.AgentSandboxRetryWithAllowNetworkRequests]: {
 		markdownDescription: localize('agentSandbox.retryWithAllowNetworkRequests', "Controls whether agent mode terminal commands can retry in the sandbox with unrestricted network access after user confirmation. This applies only when {0} is enabled and preserves file system sandboxing while relaxing network restrictions for an approved command.", `\`#${AgentSandboxSettingId.AgentSandboxEnabled}#\``),
-		markdownDeprecationMessage: localize('agentSandbox.retryWithAllowNetworkRequests.deprecated', "This setting will be deprecated soon. It does not apply to the Copilot Agent Host sandbox."),
+		markdownDeprecationMessage: localize('agentSandbox.retryWithAllowNetworkRequests.deprecated', "This setting will be deprecated soon. It does not apply to the Agent Host sandbox."),
 		deprecationMessageShowInSettings: true,
 		type: 'boolean',
 		default: true,
@@ -431,7 +431,7 @@ export const terminalChatAgentToolsConfiguration: IStringDictionary<IConfigurati
 		order: 51,
 		keywords: ['Sandbox', 'sandboxing'],
 		tags: ['chatPermissions'],
-		markdownDescription: localize('agentSandbox.authenticateGit', "Use your credentials for HTTPS git operations inside the sandbox. Applies only to the Copilot Agent Host harness."),
+		markdownDescription: localize('agentSandbox.authenticateGit', "Use your credentials for HTTPS git operations inside the sandbox. Applies only to the Agent Host harness."),
 		type: 'boolean',
 		default: true,
 		restricted: true,
@@ -441,7 +441,7 @@ export const terminalChatAgentToolsConfiguration: IStringDictionary<IConfigurati
 		order: 52,
 		keywords: ['Sandbox', 'sandboxing'],
 		tags: ['chatPermissions'],
-		markdownDescription: localize('agentSandbox.authenticateGh', "Use your GitHub account for gh commands inside the sandbox. Applies only to the Copilot Agent Host harness."),
+		markdownDescription: localize('agentSandbox.authenticateGh', "Use your GitHub account for gh commands inside the sandbox. Applies only to the Agent Host harness."),
 		type: 'boolean',
 		default: true,
 		restricted: true,
@@ -450,7 +450,7 @@ export const terminalChatAgentToolsConfiguration: IStringDictionary<IConfigurati
 		order: 53,
 		keywords: ['Sandbox', 'sandboxing'],
 		tags: ['chatPermissions'],
-		markdownDescription: localize('agentSandbox.credentialEnvVars', "Mask the named environment variables inside the Copilot Agent Host sandbox. For each variable, list the HTTPS hosts that may receive its value in `injectHosts`. Enter variable names, not secret values."),
+		markdownDescription: localize('agentSandbox.credentialEnvVars', "Mask the named environment variables inside the Agent Host sandbox. For each variable, list the HTTPS hosts that may receive its value in `injectHosts`. Enter variable names, not secret values."),
 		type: ['object', 'null'],
 		default: null,
 		defaultSnippets: [{
@@ -541,19 +541,19 @@ export const terminalChatAgentToolsConfiguration: IStringDictionary<IConfigurati
 		properties: {
 			readwritePaths: {
 				type: 'array',
-				description: localize('agentSandbox.userConfiguredPaths.readwritePaths', "Read/Write: paths the Copilot Agent Host sandbox can read and write."),
+				description: localize('agentSandbox.userConfiguredPaths.readwritePaths', "Read/Write: paths the Agent Host sandbox can read and write."),
 				items: { type: 'string' },
 				default: [],
 			},
 			readonlyPaths: {
 				type: 'array',
-				description: localize('agentSandbox.userConfiguredPaths.readonlyPaths', "Read-Only: paths the Copilot Agent Host sandbox can read but not write."),
+				description: localize('agentSandbox.userConfiguredPaths.readonlyPaths', "Read-Only: paths the Agent Host sandbox can read but not write."),
 				items: { type: 'string' },
 				default: [],
 			},
 			deniedPaths: {
 				type: 'array',
-				description: localize('agentSandbox.userConfiguredPaths.deniedPaths', "Denied: paths the Copilot Agent Host sandbox cannot access."),
+				description: localize('agentSandbox.userConfiguredPaths.deniedPaths', "Denied: paths the Agent Host sandbox cannot access."),
 				items: { type: 'string' },
 				default: [],
 			},
@@ -565,7 +565,7 @@ export const terminalChatAgentToolsConfiguration: IStringDictionary<IConfigurati
 	[TerminalChatAgentToolsSettingId.AgentSandboxLinuxFileSystem]: {
 		order: 70,
 		keywords: ['Sandbox', 'sandboxing'],
-		markdownDeprecationMessage: localize('agentSandbox.fileSystem.deprecated', "This setting will be deprecated soon. For the Copilot Agent Host sandbox, use {0} instead.", `\`#${AgentSandboxSettingId.AgentSandboxUserConfiguredPaths}#\``),
+		markdownDeprecationMessage: localize('agentSandbox.fileSystem.deprecated', "This setting will be deprecated soon. For the Agent Host sandbox, use {0} instead.", `\`#${AgentSandboxSettingId.AgentSandboxUserConfiguredPaths}#\``),
 		deprecationMessageShowInSettings: true,
 		markdownDescription: localize('agentSandbox.linuxFileSystemSetting', "Note: this setting is applicable only when {0} is enabled. Controls file system access in sandbox on Linux. Paths do not support glob patterns, only literal paths (ex: ./src/, ~/.ssh, .env). **bubblewrap** and **socat** should be installed for this setting to work.", `\`#${AgentSandboxSettingId.AgentSandboxEnabled}#\``),
 		type: 'object',
@@ -607,7 +607,7 @@ export const terminalChatAgentToolsConfiguration: IStringDictionary<IConfigurati
 	[TerminalChatAgentToolsSettingId.AgentSandboxMacFileSystem]: {
 		order: 80,
 		keywords: ['Sandbox', 'sandboxing'],
-		markdownDeprecationMessage: localize('agentSandbox.fileSystem.deprecated', "This setting will be deprecated soon. For the Copilot Agent Host sandbox, use {0} instead.", `\`#${AgentSandboxSettingId.AgentSandboxUserConfiguredPaths}#\``),
+		markdownDeprecationMessage: localize('agentSandbox.fileSystem.deprecated', "This setting will be deprecated soon. For the Agent Host sandbox, use {0} instead.", `\`#${AgentSandboxSettingId.AgentSandboxUserConfiguredPaths}#\``),
 		deprecationMessageShowInSettings: true,
 		markdownDescription: localize('agentSandbox.macFileSystemSetting', "Note: this setting is applicable only when {0} is enabled. Controls file system access in sandbox on macOS. Paths also support git-style glob patterns(ex: *.ts, ./src, ./src/**/*.ts, file?.txt).", `\`#${AgentSandboxSettingId.AgentSandboxEnabled}#\``),
 		type: 'object',
@@ -648,7 +648,7 @@ export const terminalChatAgentToolsConfiguration: IStringDictionary<IConfigurati
 	},
 	[TerminalChatAgentToolsSettingId.AgentSandboxAdvancedRuntime]: {
 		markdownDescription: localize('agentSandbox.runtimeSetting', "Note: this setting is applicable only when {0} is enabled. Key/value pairs are passed through to the root of the sandbox runtime configuration.", `\`#${AgentSandboxSettingId.AgentSandboxEnabled}#\``),
-		markdownDeprecationMessage: localize('agentSandbox.runtimeSetting.deprecated', "This setting will be deprecated soon. It does not apply to the Copilot Agent Host sandbox."),
+		markdownDeprecationMessage: localize('agentSandbox.runtimeSetting.deprecated', "This setting will be deprecated soon. It does not apply to the Agent Host sandbox."),
 		deprecationMessageShowInSettings: true,
 		type: 'object',
 		default: {

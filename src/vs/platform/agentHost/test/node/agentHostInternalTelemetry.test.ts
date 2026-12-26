@@ -29,14 +29,13 @@ suite('AgentHostInternalTelemetrySender', () => {
 		const requestService = { _serviceBrand: undefined } as IRequestService;
 		const commonProperties = { version: '1.130.0', 'common.machineId': 'machine-id' } as ICommonProperties;
 		const sender = disposables.add(new AgentHostInternalTelemetrySender({
-			requestService, commonProperties, extensionVersion: '0.58.0', createAppender: (actualRequestService, actualCommonProperties, eventPrefix) => {
+			requestService, commonProperties, createAppender: (actualRequestService, actualCommonProperties, eventPrefix) => {
 				assert.deepStrictEqual({
 					actualRequestService,
 					eventPrefix,
 					commonProperties: {
 						version: actualCommonProperties?.['version'],
 						extensionName: actualCommonProperties?.['common.extname'],
-						extensionVersion: actualCommonProperties?.['common.extversion'],
 						vscodeMachineId: actualCommonProperties?.['common.vscodemachineid'],
 						vscodeVersion: actualCommonProperties?.['common.vscodeversion'],
 					},
@@ -46,7 +45,6 @@ suite('AgentHostInternalTelemetrySender', () => {
 					commonProperties: {
 						version: '1.130.0',
 						extensionName: 'GitHub.copilot-chat',
-						extensionVersion: '0.58.0',
 						vscodeMachineId: 'machine-id',
 						vscodeVersion: '1.130.0',
 					},

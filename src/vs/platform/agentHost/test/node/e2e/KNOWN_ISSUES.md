@@ -16,91 +16,61 @@ When a valid E2E scenario exposes a gap:
 
 Capability skips are tracked separately from suspected bugs. A provider that does not advertise a capability is expected to skip positive-path tests for that capability.
 
-### Copilot native Entra accounts are unavailable on Linux
+### Historical binary Git changeset content loses non-UTF-8 bytes
 
-The native runtime currently enables Microsoft Entra account login only on Windows and macOS. A host-supplied token source does not bypass that platform gate. Linux cannot complete the positive setup-session or current-account conversation scenarios; this is not evidence that the account has no usable services.
+A user can inspect both sides of an agent's binary-file change through the changeset's content references. The current working file preserves its bytes, but reading the historical Git-blob reference converts invalid UTF-8 bytes into replacement characters, so binary content cannot be recovered exactly.
 
-- Test: `authenticates and configures a new conversation and resumes its live SDK binding without global login` in `../providerIntegration/copilotAccountContext.integrationTest.ts`.
-- Scope: Linux with the bundled SDK `1.0.29-preview.10` / runtime `1.0.106-11`.
-- Expected on supported platforms: discover through resource authentication, resolve conversation policy with the runtime's normal managed-settings call, create a fully configured conversation and sign it in on that same session through the current Entra authority, read its session-owned catalog, and resume the live SDK binding once without login or switching. A conversation closed before its first message has no history, so its resume is rejected and a replacement is created and signed in under the same ID. A conversation created on the Auto model is given its tier after the sign-in; this account lists no Auto, so the runtime refuses the tier and the conversation is removed. Microsoft catalog policy is temporarily omitted independently of conversation policy. This fixture does not send a turn or establish cold-history persistence. Global queries must not accept a session-owned selection handle.
-- Observed: Linux CI rejected discovery before readiness in all three attempts. The runtime's Entra `SUPPORTED` predicate enables only Windows/macOS, and its host-owned Entra SDK suite also excludes Linux.
-- Gate: skip only this native positive-path case on Linux, matching the existing Entra transport test's platform scope. Keep protocol, credential and client tests enabled. Remove this gate when native Entra support includes Linux; do not weaken the account-confirmation assertions.
-- Reproduce on a supported platform: `./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/providerIntegration/copilotAccountContext.integrationTest.ts`. Re-enable the test before checking future Linux support. Cross-platform CI must distinguish this unsupported capability from a successful Entra journey.
-
-### Copilot empty-mode native plugin agent selection
-
-A user selects an agent supplied by a plugin for a chat backed by the SDK's `empty` client mode. This mode is used by storage-scoped Copilot clients. The native plugin agent is absent from the session catalog even when its directory is supplied and configuration discovery is enabled, so the requested agent cannot be selected. Retrying as the default agent would silently change the user's request.
-
-- Tests: `empty create`, `empty resume`, and `empty recover` in `../copilotSdkNativeAgents.integrationTest.ts`.
-- Scope: bundled SDK `1.0.27-unstable.40031404408.gba6c003`; reproduced locally on macOS without credentials or model requests. Cross-platform Azure validation remains required before merge.
-- Expected: construct without an initial agent, await `agent.list()`, select the native SDK ID, and retain existing history on resume.
-- Observed: `copilot-cli` supports this sequence; `empty` reports `Custom agent 'review-native:reviewer' not found`. An explicit `customAgentsLocalOnly: false` also failed in the isolated SDK reproduction.
-- Gate: the empty-mode cases currently assert explicit launch rejection, not successful support. When the SDK supports native plugin catalogs in this mode, replace these assertions with the same success contract as `copilot-cli`. The PR remains blocked meanwhile; no client-mode or discovery-ownership workaround is applied.
-- Tracking: [microsoft/vscode#344780](https://github.com/microsoft/vscode/pull/344780#issuecomment-6477591086).
-- Reproduce: `./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/copilotSdkNativeAgents.integrationTest.ts`.
-
-### Copilot sandboxed MCP servers restart at the start of the first turn
-
-A user with the sandbox enabled starts a session that has a stdio MCP server, then sends a first message. The server should start once inside the sandbox. Instead, the runtime first starts it with the settings it had before the sandbox update, then cancels it and starts it again inside the sandbox while the first turn is being prepared. Users with several MCP servers see the turn wait for every server to start twice, one after another, before the first response.
-
-- Test: `runtime MCP: first turn does not restart MCP servers` in `suites/copilotRuntimeMcpSuite.ts`.
-- Scope: Copilot provider with the sandbox enabled and `sandboxMcpServers` on, all platforms. Observed with bundled runtime `1.0.99-2`, and live with `1.0.99-1`.
-- Expected: one probe process start, and no `stopped` or `starting` state for the server after it first reports `Ready`.
-- Observed: two or three process starts. Runtime log: `mcp graph load: ensure_loaded (first load)`, then `apply_session_settings {"sandbox_changed":false}`, then `apply_session_settings {"sandbox_changed":true}`, then `serve finished {"quit_reason":"Cancelled"}`, then `sandbox_spawn sandbox launch directory`. The host sends exactly one `options.update({ sandboxConfig })` after `createSession` and no other sandbox, MCP, or agent-selection requests before the restart. The recording run passed once, so the outcome is timing-dependent.
-- Gate: only this test is skipped. It asserts the desired contract. Remove the skip after the runtime starts sandboxed MCP servers once.
-- Reproduce: temporarily replace this test's `test.skip` with `test`, then repeat:
-
-  ```bash
-  ./scripts/test-integration.sh \
-    --run src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts \
-    --grep "first turn does not restart MCP servers"
-  ```
-
-### Copilot strict managed-model resume is nondeterministic
-
-An SDK client can opt into mandatory model-option locks. If an administrator changes the required effort after a conversation was saved with another effort, resuming should apply the new lock and retain the conversation history. The runtime intermittently rejects that resume instead. VS Code's current integration deliberately omits the strict opt-in, and its default-only resume tests remain enabled.
-
-- Test: `strict SDK opt-in resumes under a changed effort lock without deleting history (#26739)` in `providerIntegration/copilotAutoTier.integrationTest.ts`.
-- Scope: the separate `enforceManagedModelDefaults: true` SDK mode on all platforms. Local repetitions with runtime `1.0.99-0` observed both outcomes; Linux CI also resumed successfully where the old characterization expected rejection.
-- Expected: resume `gpt-5` with managed effort `high` and preserve the earlier assistant message after saving the conversation at effort `low`.
-- Observed: either `reasoningEffort is locked to 'high'` rejects resume, or resume succeeds with effort `high` and the original history. Asserting that the defect must occur makes successful reconciliation fail CI.
-- Tracking: [github/copilot-agent-runtime#26739](https://github.com/github/copilot-agent-runtime/issues/26739).
-- Gate: only this strict-mode test is skipped. It asserts the desired success contract, not an expected rejection or acceptance of either outcome. Remove the skip after the shared runtime fixes the resume race.
-- Reproduce: temporarily replace this test's `test.skip` with `test`, then repeat the following focused command; a single passing run is not sufficient:
-
-  ```bash
-  env -u COPILOT_HOME -u COPILOT_CACHE_HOME ./scripts/test-integration.sh \
-    --run src/vs/platform/agentHost/test/node/providerIntegration/copilotAutoTier.integrationTest.ts \
-    --grep "strict SDK opt-in resumes under a changed effort lock"
-  ```
-
-### Copilot managed identity denial retains an inherited account resource attribute
-
-An administrator can disable identity capture while the runtime inherits an explicit `user.name` resource attribute. The native runtime removes `process.user.name` and `host.name`, but the inherited `user.name` still reaches the managed collector. This scenario concerns native Copilot export, not the separate Agent Host metadata pipeline.
-
-- Test: `managed identity denial removes inherited identity from native spans`.
-- Scope: Copilot SDK `1.0.26` / runtime `1.0.103`; reproduced in local strict replay on macOS. The expected-failure marker remains enabled on all platforms.
-- Expected: managed `telemetry.capture.identity=false` removes all three identity attributes from native spans and events despite local opt-in and inherited resource attributes.
-- Observed: native spans still retain `user.name=synthetic-account`. The runtime's identity-resource predicate still includes only `process.user.name` and `host.name`.
-- Tracking: the [bundled runtime's identity-resource predicate](https://github.com/github/copilot-agent-runtime/blob/131fc866123af5df4451497f183cadef4ddf20f2/src/runtime/src/otel/sdk.rs#L2546) includes only `process.user.name` and `host.name`. Stephen Toub introduced this predicate on September 14, 2026, in [github/copilot-agent-runtime#19723](https://github.com/github/copilot-agent-runtime/pull/19723). No upstream issue was filed by this task.
-- Gate: a strict expected-failure marker accepts only the identity-redaction assertion. An unexpected pass fails and requires removing the marker. Recording skips the case to preserve its complete existing fixture.
+- Test: `regression coverage: binary changeset references preserve both byte sequences`.
+- Scope: conformance reference host on all platforms; no model traffic.
+- Expected: the before and after content references preserve the exact binary byte sequences, using the encoding reported by `resourceRead`.
+- Observed: historical bytes containing `0xff` and `0xfe` are returned as UTF-8 replacement characters; the current-file reference still returns the correct bytes.
+- Source evidence: `AgentService._fetchGitBlobContent` converts the Git buffer to a string and always reports UTF-8.
+- Gate: a strict expected-failure marker accepts only the historical-byte assertion. Current-file corruption, unavailable content references, setup/teardown failures, and an unexpected pass still fail the test.
 - Reproduce:
 
   ```bash
-  ./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/e2e/providers/copilotOtelAgentHostE2E.integrationTest.ts \
-    --grep "managed identity denial"
+  ./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/e2e/conformance/agentHostConformance.integrationTest.ts \
+    --grep "regression coverage: binary changeset references"
   ```
 
-### Copilot canvas consent retry cannot ask again after Not Now
+### Codex rejects a schema-valid mixed-content MCP tool response
 
-A user opens a canvas whose extension asks to read a sensitive environment variable, picks Not Now, then selects Try Again in the warning. Try Again replaces the chat's runtime so that the extension asks again. Since runtime 1.0.115, the runtime records the decline in the session and restores it on every resume, so the replacement runtime declines the extension without asking. The user cannot allow the extension again in that session, including after restarting VS Code; a new session asks again.
+An MCP application can call a tool that returns ordered text, an image, embedded text, and embedded binary content. The host forwards this schema-valid result, but the bundled Codex provider rejects it while decoding the response, preventing the application from consuming the tool output.
 
-- Tests: `asks before a canvas opened from the UI reads a sensitive variable, reports a decline the runtime keeps across a retry, and keeps the approval across the refresh` (default and peer chat) in `../providerIntegration/copilotExtensionEnvConsent.integrationTest.ts`, and `asks for sensitive environment consent without a tool call, keeps a denial across a resume, and forgets session approvals on resume` in `../copilotSdkCanvas.integrationTest.ts`.
-- Scope: runtimes `1.0.115` through `1.0.117`. Runtime `1.0.114` forgot the decline on resume, so Try Again asked again.
-- Expected: after a retry, the replacement runtime asks again and Allow opens the canvas.
-- Observed: the replacement runtime does not call the permission handler for the declined variable, and `canvas.open` fails with `extension did not become ready`. On `1.0.117` it still asks for the extension to start, which the session's earlier approval answers. An in-place extension reload on `1.0.116` leaves the denied canvas unregistered. No host API clears the restored decline: `permissions.resetSessionApprovals` and `permissions.modifyRules` succeed but leave it in place.
-- Gate: the tests assert the current behavior. The Agent Host reports such a retry as a decline kept for the session, which tells the user that a new session asks again and offers no Try Again. When the runtime lets a retry ask again, restore the original assertions and remove that reporting.
-- Reproduce: `./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/providerIntegration/copilotExtensionEnvConsent.integrationTest.ts --run src/vs/platform/agentHost/test/node/copilotSdkCanvas.integrationTest.ts`.
+- Test: `MCP side channel: regression coverage: preserves ordered text image and embedded resource tool content`.
+- Scope: bundled Codex `0.157.0`; this precise mixed-content response.
+- Expected: preserve every content block, annotation, byte encoding, and order.
+- Observed: `JsonRpcError: tool call failed for side_channel/echo: Unexpected response type`. The current evidence does not isolate which block Codex rejects.
+- Prerequisites checked independently: MCP schema validation, a fully drained warm-up turn, the exact ready advertised channel, and a real server witness confirming the requested `echo` call.
+- Gate: Codex-only strict expected failure accepts only the exact decoding error and its optional stack frames. Other errors, content mismatches, and an unexpected pass fail. Default recording skips only this Codex variant and preserves its complete one-turn warm-up fixture.
+- Reevaluate after a Codex upgrade by running:
+
+  ```bash
+  ./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/e2e/providers/codexAgentHostE2E.integrationTest.ts \
+    --grep "MCP side channel: regression coverage: preserves ordered text image"
+  ```
+
+### Expanded provider history coverage retains existing platform limitations
+
+The new `regression coverage:` history and fork scenarios exercise cold resume, completed tool pairing, peer isolation, and selected-turn fork boundaries. They retain the existing provider limitations rather than treating recorded assistant text as proof of correct restoration.
+
+# Disabled and conditional E2E tests
+
+Current inventory of bundled-provider E2E tests disabled for at least one provider, platform, or execution mode. The test is the executable specification; this file records only active gaps. See the [README](./README.md) for test-authoring and troubleshooting guidance.
+
+## Process
+
+When a valid E2E scenario exposes a gap:
+
+1. Minimize it and identify the affected provider, platform, and mode.
+2. Keep the test, but gate only the affected variant.
+3. For a suspected product bug, first explain in complete sentences what the user is trying to do, what fails, and how that failure is likely to affect the user. Define feature-specific terms instead of assuming that the test title or an implementation detail such as "full context" is self-explanatory.
+4. After the user-facing explanation, record the exact test title, scope, expected and observed behavior, gate, and focused reproduction.
+5. Record symptoms, not unverified root-cause hypotheses.
+6. Keep generated captures for variants expected to run again; never hand-edit them.
+7. Remove the gate, entry, stale comments, and orphaned artifacts together when the gap closes.
+
+Capability skips are tracked separately from suspected bugs. A provider that does not advertise a capability is expected to skip positive-path tests for that capability.
 
 ### Historical binary Git changeset content loses non-UTF-8 bytes
 
@@ -121,7 +91,7 @@ A user can inspect both sides of an agent's binary-file change through the chang
 
 ### Codex rejects a schema-valid mixed-content MCP tool response
 
-An MCP application can call a tool that returns ordered text, an image, embedded text, and embedded binary content. Copilot forwards this schema-valid result, but the bundled Codex provider rejects it while decoding the response, preventing the application from consuming the tool output.
+An MCP application can call a tool that returns ordered text, an image, embedded text, and embedded binary content. The host forwards this schema-valid result, but the bundled Codex provider rejects it while decoding the response, preventing the application from consuming the tool output.
 
 - Test: `MCP side channel: regression coverage: preserves ordered text image and embedded resource tool content`.
 - Scope: bundled Codex `0.157.0`; this precise mixed-content response.
@@ -140,7 +110,6 @@ An MCP application can call a tool that returns ordered text, an image, embedded
 
 The new `regression coverage:` history and fork scenarios exercise cold resume, completed tool pairing, peer isolation, and selected-turn fork boundaries. They retain the existing provider limitations rather than treating recorded assistant text as proof of correct restoration.
 
-- Copilot Windows: cold tool-history, peer, and resumed-fork variants use the existing provider-session restart gate described under [Copilot provider sessions can disappear across a Windows host restart](#copilot-provider-sessions-can-disappear-across-a-windows-host-restart). Ordered text and identical-prompt resume checks remain enabled.
 - Recording does not bypass these known unsupported paths by default. Reevaluate the gates using the same actual tool/result and provider-bound history assertions when the underlying provider fixes are bundled.
 - Focused reproduction: use `--grep "regression coverage:"` with the affected provider's E2E entrypoint; the individual history/fork test titles identify the requested boundary.
 
@@ -235,138 +204,6 @@ A user can configure ignored files to be copied into an isolated worktree, compl
     --grep "worktree materialization copies configured ignored files"
   ```
 
-### Client plugin skill is missing from Copilot slash completions
-
-A user can add a skill through a client-pushed plugin and invoke it by name in a Copilot session. The skill works when named explicitly, but it is absent from slash completions, so users cannot discover or select it through completion UI.
-
-- Tests:
-  - `plugin skill is included in leading slash completions`
-  - `plugin skill is included in whitespace slash completions without runtime commands`
-- Scope: Copilot client-pushed plugins.
-- Expected: the AHP `completions` command returns the enabled plugin skill for both a leading slash token and a whitespace-delimited slash token.
-- Observed: the completions response contains no item for the enabled `probe-skill`, including when the plugin has the canonical space-free name `e2e-probe`. An explicit model-driven invocation of the same skill succeeds.
-- Gate: both variants require `AGENT_HOST_RUN_KNOWN_ISSUES=1`.
-- Reproduce:
-
-  ```bash
-  AGENT_HOST_RUN_KNOWN_ISSUES=1 AGENT_HOST_UPDATE_SNAPSHOTS=1 ./scripts/test-integration.sh --run \
-    src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts \
-    --grep "plugin skill is included"
-  ```
-
-### Asynchronous Copilot shell lifecycles are record-only
-
-A user can start a shell command in the background, inspect or list the running shell, and stop it. The lifecycle works live, but deterministic replay cannot preserve whether the command-completion system notification reaches the model before its next request, so the captured request history changes with process timing.
-
-- Tests:
-  - `managed shell can be read and stopped after asynchronous execution`
-  - `managed shell sessions can be listed after asynchronous execution`
-  - `custom terminal tool manages an asynchronous shell lifecycle`
-- Scope: Copilot deterministic replay.
-- Expected: the same fixture replays whether the short-lived background command completes just before or just after the model's next request.
-- Observed: focused replay can include the completion system notification while a broad shared-process run omits it, causing strict model-request mismatches.
-- Gate: the scenarios run only when `AGENT_HOST_REPLAY_RECORD=1` through `context.runRecordOnlyTests`.
-- Reproduce:
-
-  ```bash
-  AGENT_HOST_REPLAY_RECORD=1 ./scripts/test-integration.sh --run \
-    src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts \
-    --grep "managed shell|custom terminal tool manages"
-  ```
-
-### Copilot deferred tool search cannot be replayed
-
-A Copilot session can defer client-provided tools, search for the relevant tool on demand, and then execute the selected tool. The live workflow succeeds, but the recorded Responses fixture loses the hosted tool-search output that triggers the AHP client-tool exchange, so replay ends the turn before either tool appears.
-
-- Tests:
-  - `tool search exposes deferred client tools and executes the selected result`
-  - `tool search tolerates a malformed client result without activating a deferred tool`
-- Scope: Copilot deterministic replay with `gpt-5.6-sol`.
-- Expected: replay regenerates the hosted tool-search output and reaches the same `toolSearch` AHP lifecycle as recording.
-- Observed: recording observes `toolSearch` and the deferred tool, while the normalized fixture stores the first response as empty content; replay therefore completes without either tool call.
-- Gate: both scenarios run only when `AGENT_HOST_REPLAY_RECORD=1` through `context.runRecordOnlyTests`.
-- Reproduce:
-
-  ```bash
-  AGENT_HOST_REPLAY_RECORD=1 ./scripts/test-integration.sh --run \
-    src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts \
-    --grep "tool search"
-  ```
-
-### Copilot config slash commands are missing from completions
-
-A user can type Copilot configuration commands such as `/autopilot` to change the session mode. The commands work when sent directly, but the AHP completions response does not include their state-aware forms, so users cannot discover `/autopilot on` before entering autopilot mode or `/autopilot off` after entering it.
-
-- Test: `config slash completions reflect the current Copilot session mode`.
-- Scope: Copilot.
-- Expected: completions include `/autopilot ` and the state-changing `on` or `off` form based on the current session mode.
-- Observed: the completions response contains no `/autopilot` items before or after changing the session mode, although sending `/goal <prompt>` directly changes the mode to `plan` and forwards the prompt successfully.
-- Gate: the scenario requires `AGENT_HOST_RUN_KNOWN_ISSUES=1`.
-- Reproduce:
-
-  ```bash
-  AGENT_HOST_RUN_KNOWN_ISSUES=1 AGENT_HOST_UPDATE_SNAPSHOTS=1 ./scripts/test-integration.sh --run \
-    src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts \
-    --grep "config slash completions"
-  ```
-
-### Copilot shell and plugin-skill tool rows disappear after a host restart
-
-A user can reopen a Copilot session after restarting Agent Host and expects the completed transcript to retain its tool rows. Ordinary edit tool history is restored, but completed shell and plugin-skill lifecycles disappear entirely, so reopened conversations lose important evidence of what the agent did.
-
-- Tests:
-  - `shell failure metadata is reconstructed after a host restart`
-  - `plugin skill lifecycle is reconstructed after a host restart`
-- Scope: Copilot.
-- Expected: restored turns retain the completed shell tool call and both the skill and nested MCP tool calls that were visible before restart.
-- Observed: the source turn remains, but its restored `responseParts` contain no matching tool calls. A control using an ordinary edit tool retains its tool row across the same restart flow.
-- Gate: both scenarios require `AGENT_HOST_RUN_KNOWN_ISSUES=1`.
-- Reproduce:
-
-  ```bash
-  AGENT_HOST_RUN_KNOWN_ISSUES=1 AGENT_HOST_UPDATE_SNAPSHOTS=1 ./scripts/test-integration.sh --run \
-    src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts \
-    --grep "shell failure metadata|plugin skill lifecycle is reconstructed"
-  ```
-
-### Copilot provider sessions can disappear across a Windows host restart
-
-A user can restart Agent Host and reopen a Copilot session with a persisted conversation or peer chat. On Windows, the provider session can no longer be found after restart, so the host cannot reconstruct the conversation, tool rows, or peer-chat catalog.
-
-- Tests:
-  - `tool-rich provider history is reconstructed after a host restart`
-  - `peer chat catalog and transcript survive a host restart`
-- Scope: Copilot on Windows.
-- Expected: restarting Agent Host preserves the provider session and restores the completed edit tool call or peer-chat catalog and transcript.
-- Observed: reopening fails with `Session not found on backend`, although the same deterministic replay passes on macOS and Linux.
-- Gate: the Windows variants are skipped at their declarations in `copilotCoverageSuite.ts` and `sessionPersistenceSuite.ts`.
-- Reproduce on Windows:
-
-  ```powershell
-  $env:AGENT_HOST_RUN_KNOWN_ISSUES = '1'
-  $env:AGENT_HOST_UPDATE_SNAPSHOTS = '1'
-  .\scripts\test-integration.bat --run `
-    src\vs\platform\agentHost\test\node\e2e\providers\copilotAgentHostE2E.integrationTest.ts `
-    --grep "tool-rich provider history|peer chat catalog"
-  ```
-
-### Persisted Copilot request errors are restored as cancelled on Windows
-
-A user can restart Agent Host after a Copilot request fails and expects the reopened turn to retain its error state and diagnostic details. On Windows, the reopened turn is instead marked cancelled with no error, hiding why the request failed.
-
-- Test: `request error survives a host restart`.
-- Scope: Copilot on Windows.
-- Expected: the reopened turn remains in the error state and contains the same request error published before restart.
-- Observed: the reopened turn has state `cancelled` and no error, although the same deterministic replay passes on macOS and Linux.
-- Gate: the Windows variant is skipped at the test declaration in `copilotAgentHostE2E.integrationTest.ts`.
-- Reproduce on Windows:
-
-  ```powershell
-  .\scripts\test-integration.bat --run `
-    src\vs\platform\agentHost\test\node\e2e\providers\copilotAgentHostE2E.integrationTest.ts `
-    --grep "request error survives a host restart"
-  ```
-
 ### Changeset discard state does not refresh on Windows
 
 A user can discard changed files from a session. On Windows, the discard restores the requested files on disk but affected changesets and session summaries do not refresh, leaving the UI stale.
@@ -386,81 +223,6 @@ A user can discard changed files from a session. On Windows, the discard restore
     --grep "discarding one file preserves sibling changes|discarding the last tracked change"
   ```
 
-### Copilot workspaceless scratch directories survive session disposal on Windows
-
-A user can create a Copilot session without selecting a workspace, which makes the provider allocate a temporary scratch directory. Disposing that session on Windows leaves the directory behind, leaking temporary files and disk space.
-
-- Test: `workspaceless session uses and cleans up a provider scratch directory`.
-- Scope: Copilot on Windows.
-- Expected: disposing the session removes its provider scratch directory.
-- Observed: the scratch directory still exists after the disposal command completes and the cleanup retry expires.
-- Gate: the Windows variant is skipped at the test declaration in `copilotCoverageSuite.ts`.
-- Reproduce on Windows:
-
-  ```powershell
-  .\scripts\test-integration.bat --run `
-    src\vs\platform\agentHost\test\node\e2e\providers\copilotAgentHostE2E.integrationTest.ts `
-    --grep "workspaceless session uses and cleans up"
-  ```
-
-### Copilot custom-terminal command metadata is incomplete on Windows
-
-A user can run a failing command through Copilot's custom terminal tool and expects the terminal transcript to report that the command completed with its real exit code. On Windows, command detection is enabled but the matching command entry has neither completion state nor an exit code.
-
-- Test: `custom terminal tool preserves a nonzero shell exit code`.
-- Scope: Copilot custom terminal tool on Windows.
-- Expected: the terminal command is complete and reports exit code `9`.
-- Observed: the terminal resource exists and supports command detection, but the command entry cannot be found, so completion and exit-code metadata are absent.
-- Gate: the Windows variant is skipped at the test declaration in `copilotCoverageSuite.ts`.
-- Reproduce on Windows:
-
-  ```powershell
-  .\scripts\test-integration.bat --run `
-    src\vs\platform\agentHost\test\node\e2e\providers\copilotAgentHostE2E.integrationTest.ts `
-    --grep "custom terminal tool preserves a nonzero"
-  ```
-
-### Copilot client-plugin hooks do not execute on Windows
-
-A user can contribute lifecycle hooks through a client-pushed Copilot plugin to observe session creation, submitted prompts, tool calls, results, and session disposal. On Windows, the plugin's skill and MCP server work, but none of its hook commands write their expected output, so hook-driven automation never runs.
-
-- Tests:
-  - `plugin SessionStart hook runs when the provider materializes`
-  - `plugin UserPromptSubmit hook receives the submitted prompt`
-  - `plugin PreToolUse hook runs before an MCP tool`
-  - `plugin PostToolUse hook runs after an MCP tool result`
-  - `plugin SessionEnd hook runs when the session is disposed`
-  - `failing plugin hook is non-fatal to the provider turn`
-  - `non-JSON plugin hook output is ignored without failing the provider turn`
-- Scope: Copilot client-pushed plugins on Windows.
-- Expected: each configured hook executes and writes its event payload; failure and non-JSON variants remain non-fatal to the provider turn.
-- Observed: each scenario completes its provider turn, but the expected hook log is never created or updated.
-- Gate: all seven Windows variants use the platform-scoped `pluginHookTest` registration in `mcpPluginSuite.ts`.
-- Reproduce on Windows:
-
-  ```powershell
-  .\scripts\test-integration.bat --run `
-    src\vs\platform\agentHost\test\node\e2e\providers\copilotAgentHostE2E.integrationTest.ts `
-    --grep "plugin .* hook|failing plugin hook|non-JSON plugin hook"
-  ```
-
-### Copilot file edit metadata is lost after a host restart
-
-A user can reopen an Agent Host session and ask Copilot to edit a file. The file changes successfully, but the restored provider does not publish the before-and-after edit metadata, so the completed edit renders as a generic tool call instead of an edit pill and edit attribution is unavailable.
-
-- Test: `file edit metadata survives a host restart`.
-- Scope: Copilot on all platforms.
-- Expected: an edit made after the host restores the provider session includes readable before-and-after content references in the completed tool result.
-- Observed: the edit tool succeeds, but its completed tool result contains no file edit metadata.
-- Gate: the scenario requires `AGENT_HOST_RUN_KNOWN_ISSUES=1`.
-- Reproduce:
-
-  ```bash
-  AGENT_HOST_RUN_KNOWN_ISSUES=1 ./scripts/test-integration.sh --run \
-    src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts \
-    --grep "file edit metadata survives a host restart"
-  ```
-
 ### Client-pushed plugin MCP coverage is provider-scoped
 
 - Tests: the `client plugin …` and `plugin MCP …` scenarios in `mcpPluginSuite.ts`.
@@ -468,8 +230,8 @@ A user can reopen an Agent Host session and ask Copilot to edit a file. The file
 - Expected: providers that consume client-pushed plugin customizations expose the parsed plugin and can execute its MCP tools through deterministic replay.
 - Observed:
   - Claude does not publish the client-pushed plugin through this customization path; its native customization discovery uses separate `.claude` roots.
-  - Codex publishes the plugin catalog, and catalog/toggle/removal coverage runs in deterministic replay. Model-backed plugin MCP scenarios are still registered only for Copilot and have no Codex captures.
-- Gate: the suite excludes Claude; Codex runs host-only catalog/toggle coverage while model-backed MCP scenarios run only for Copilot.
+  - Codex publishes the plugin catalog, and catalog/toggle/removal coverage runs in deterministic replay. Model-backed plugin MCP scenarios have no captures for any provider.
+- Gate: the suite excludes Claude; Codex runs host-only catalog/toggle coverage.
 - Reproduce:
 
   ```bash
@@ -478,20 +240,20 @@ A user can reopen an Agent Host session and ask Copilot to edit a file. The file
     --grep "client plugin exposes"
   ```
 
-  To evaluate the Codex model-backed path, include Codex in `modelBackedEnabled` in `mcpPluginSuite.ts`, record one scenario at a time, and review the resulting Responses fixtures before enabling the group.
+  To evaluate the Codex model-backed path, add a model-backed scenario to `mcpPluginSuite.ts`, record it, and review the resulting Responses fixtures before enabling the group.
 
-### Automation restart execution coverage is Copilot-scoped
+### Automation restart execution has no model-backed coverage
 
-Users can save independent Mode and Approvals choices on an Automation and expect every later run to use them, including after the Agent Host restarts. The black-box restart scenario currently covers Copilot only, so equivalent Claude and Codex configuration persistence could regress without this suite detecting it.
+Users can save independent Mode and Approvals choices on an Automation and expect every later run to use them, including after the Agent Host restarts. No provider currently registers the black-box restart scenario, so Automation configuration persistence could regress without this suite detecting it.
 
-- Test: `an automation run restores Mode and Approvals after host restart`.
+- Test: none registered; `an automation run restores Mode and Approvals after host restart` was removed with the provider that had the only captures.
 - Scope: Claude and Codex.
 - Expected: after the host restarts, the Automation definition retains its provider Mode and Approvals and the next manual run creates a session with those same effective values.
-- Observed: Copilot has deterministic model-backed replay coverage. Claude and Codex variants are not registered and have no captures.
-- Gate: `automationsSuite.ts` registers the model-backed scenario only when `config.provider === 'copilotcli'`.
+- Observed: no provider has deterministic model-backed replay coverage.
+- Gate: none; the scenario is not registered.
 - Reproduce:
 
-  Extend the provider gate and adapt the provider-specific Mode and Approvals values, then record one provider at a time:
+  Register the model-backed scenario in `automationsSuite.ts` with provider-specific Mode and Approvals values, then record one provider at a time:
 
   ```bash
   AGENT_HOST_REPLAY_RECORD=1 ./scripts/test-integration.sh --run \
@@ -514,17 +276,7 @@ The blanket `!isWindows` shell exclusion is gone. Permission approval, file oper
 The following tests remain scoped at their call sites:
 
 - `a bang command runs locally and exposes terminal output` — the successful bang command produces output but does not complete reliably. Not a portability problem.
-- `worktree session uses the resolved worktree as working directory` — skipped on Windows for providers that use the host terminal tool (Copilot), because that tool does not expose a terminal resource there, as described below. Claude asserts the worktree path in its own shell tool's text result instead and runs the scenario on Windows.
-
-The prompt and skill-budget tests in `providers/copilotPromptsE2E.integrationTest.ts` are also POSIX-only, by construction rather than because of an observed failure.
-
-- Expected: one committed baseline per model describes the prompt the bundled CLI assembles.
-- Observed: the Windows prompt is not a renaming of the POSIX one. Beyond the shell tool names, the CLI runtime carries PowerShell-only sections that POSIX never emits — no-heredoc guidance ("avoid `python - <<'PY'`", use a single-quoted here-string), `; with explicit checks such as `if ($?) { ... }`` for dependent steps, and the caveat that "the PATH/LIB/INCLUDE changes from the .bat will not be available". A fixture handles the name difference by storing a `${shell}` placeholder that `expandShellToolName` swaps back in, but here the prose *is* the asserted artifact — projecting it away would delete the tool instructions the snapshot exists to pin.
-- Reproduction: `.\scripts\test-integration.bat --run src\vs\platform\agentHost\test\node\e2e\providers\copilotPromptsE2E.integrationTest.ts`
-
-Closing this needs a second set of Windows baselines, generated and reviewed on a Windows host, keyed by platform — and one PowerShell section is gated on `supportsPowerShell7Syntax`, which the CLI resolves by probing the host, so a Windows baseline is only stable across runners that agree on the installed PowerShell. It is a deliberate gap rather than a pending one: prompt drift from an SDK bump is provider-wide, so the Linux and macOS runners already fail on it, and a Windows baseline would add maintenance without adding signal.
-
-Note that simply keying the snapshot name by platform would be worse than skipping — `assertSnapshot` creates a missing baseline and passes, so Windows CI would go green against a file nobody wrote or reviewed.
+- `worktree session uses the resolved worktree as working directory` — skipped on Windows for providers that use the host terminal tool (`supportsHostTerminalTool`), because that tool does not expose a terminal resource there; no current provider sets the flag. Claude asserts the worktree path in its own shell tool's text result instead and runs the scenario on Windows.
 
 ### Path shape differs between the test and the shell
 
@@ -539,24 +291,16 @@ Any assertion that a command's output *contains* a path built from `tmpdir()` is
 
 This path aliasing previously made `worktree session uses the resolved worktree as working directory` time out after the tool and turn had already completed on macOS, and would have failed the same way on Windows. The test now canonicalizes direct path comparisons; the separate missing Windows terminal resource remains the platform blocker for providers that use the host terminal tool.
 
-### The host terminal tool surfaces no content on Windows
-
-The same test's Copilot branch waits for a `chat/toolCallContentChanged` carrying a terminal resource. On Windows CI that notification never arrives, even though `chat/toolCallStart`, `chat/toolCallReady`, the confirmation round-trip, and `chat/toolCallComplete` all do.
-
-So the tool call runs to completion but the host-managed terminal never publishes streaming content. Whether that is a product gap or a configuration difference in the test is not yet established — it needs a Windows machine to investigate, and it is the blocker for asserting terminal `cwd` on Windows at all.
-
-The limitation belongs to the host terminal tool, so this Windows skip applies only to providers with `supportsHostTerminalTool`. Claude runs shell commands inside its own SDK subprocess, takes the test's other branch, which asserts the worktree path in the tool's text result, and runs on Windows.
-
 ### Steering versus pinning
 
 Two techniques, and the choice is not stylistic:
 
-- **Steer** (`Use your file tools; do not run a shell command.`) where a file tool exists for the operation and the provider follows the instruction reliably. Reads and missing-file handling use this path for Claude and Copilot.
+- **Steer** (`Use your file tools; do not run a shell command.`) where a file tool exists for the operation and the provider follows the instruction reliably. Reads and missing-file handling use this path for Claude.
 - **Pin** (`Run exactly this shell command, with no modifications: …`) where no file tool exists. Rename, delete, directory creation, and listing have no file-tool equivalent, so every provider reaches for the shell and picks a POSIX command. Steering these harder made one provider skip the operation entirely rather than use a different tool.
 
 Pinning uses `node -e "…"`, which is guaranteed present because the suite runs under Node, and whose `"…"` / `'…'` quoting is read identically by `cmd` and POSIX shells. Prefer relative paths in a pinned command so no Windows path with backslashes has to be escaped into a JavaScript string literal.
 
-The trade-off is real: a pinned command tests shell execution rather than the provider's tool selection. Codex uses pinned commands for all file operations because it only exposes `exec_command`. Copilot create/edit scenarios also pin commands because its native tools did not record portable, reliably completed turns; dedicated streaming-create coverage still exercises its native create tool. Pin only when steering has actually been tried and failed, and note which it was.
+The trade-off is real: a pinned command tests shell execution rather than the provider's tool selection. Codex uses pinned commands for all file operations because it only exposes `exec_command`. Pin only when steering has actually been tried and failed, and note which it was.
 
 ### Approve tool calls in a loop, not once
 
@@ -614,17 +358,6 @@ A capture that genuinely cannot be refreshed goes in `STALE_RECORDED_REQUEST_EXC
 
 ## Suspected product bugs
 
-### Copilot compacted history is not restored on Windows
-
-A user can compact a Copilot conversation to reduce its context and then restart the host. On Windows, the resumed model request contains the original conversation rather than the saved summary. The conversation can still answer a remembered fact, but that alone does not prove compaction survived.
-
-- Test: `runtime compaction: a compacted conversation retains context after host restart`.
-- Scope: Copilot on Windows; macOS and Linux remain enabled. Observed in PR CI and both ADO validation builds.
-- Expected: the post-restart model request uses the compacted history.
-- Observed: request projection contains the original user and assistant messages, not the compaction summary.
-- Gate: Windows requires `context.runKnownIssueTests`; request projection remains strict on enabled platforms.
-- Reproduce: `AGENT_HOST_RUN_KNOWN_ISSUES=1 AGENT_HOST_REPLAY_RECORD=1 ./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts --grep 'runtime compaction: a compacted conversation'`.
-
 ### Claude can complete an endpoint-not-found request without a response
 
 When a model endpoint temporarily returns HTTP 404, the Claude provider can report that the turn completed even though it produced neither an answer nor an error. The user is left with an apparently finished, empty response. Other recordings of the same scenario successfully retry, so the missing response is not a stable alternative error presentation.
@@ -641,9 +374,9 @@ When a model endpoint temporarily returns HTTP 404, the Claude provider can repo
 A client can synchronize a question's answer while the user edits it, then submit the request without repeating those answers. The chat transcript retains the submitted answer, but the provider does not receive the selected option. The agent can therefore ignore the user's choice or ask the same question again.
 
 - Test: `input drafts: submitting uses the synchronized answer after clearing an earlier draft`.
-- Scope: observed on macOS with Claude, Codex, and Copilot; gated for all platforms.
+- Scope: observed on macOS with Claude and Codex; gated for all platforms.
 - Expected: `chat/inputCompleted` without `answers` forwards the synchronized submitted answer from `chat/inputAnswerChanged`.
-- Observed: Claude and Copilot do not forward the selected Banana answer to the model; Codex asks for input again instead of finishing the turn.
+- Observed: Claude does not forward the selected Banana answer to the model; Codex asks for input again instead of finishing the turn.
 - Gate: `context.runKnownIssueTests`. Explicit final-answer replacement and cancellation remain enabled.
 - Reproduce: `AGENT_HOST_RUN_KNOWN_ISSUES=1 AGENT_HOST_REPLAY_RECORD=1 ./scripts/test-integration.sh --runGlob '**/e2e/providers/*AgentHostE2E.integrationTest.js' --grep 'input drafts: submitting uses'`.
 
@@ -652,7 +385,7 @@ A client can synchronize a question's answer while the user edits it, then submi
 A user can add or remove a folder in an Editor Window multi-root session. The host accepts the change, but restarting it restores the original folder set. Added folders disappear and removed folders return, so file completions and subsequent chats can use a different workspace than the user selected.
 
 - Tests: `workspace lifecycle: adding a folder pins the existing chat across restart` and `workspace lifecycle: removing a secondary folder remains authoritative after restart`.
-- Scope: observed on macOS with Copilot, Claude, and Codex; gated for all platforms pending a fix.
+- Scope: observed on macOS with Claude and Codex; gated for all platforms pending a fix.
 - Expected: accepted session working-directory changes remain visible in the session catalog and file completions after restart.
 - Observed: the original session working directories are restored, although the old default chat's explicitly pinned subset survives an addition.
 - Gate: `context.runKnownIssueTests`.
@@ -663,50 +396,22 @@ A user can add or remove a folder in an Editor Window multi-root session. The ho
 A user can create a session, start a peer chat in a selected folder, and leave the default chat unused. After restarting the host, opening that session fails even though the peer chat completed a turn. The conversation is therefore not reliably accessible after a restart.
 
 - Test: `workspace lifecycle: a session used only through a peer can reopen after restart`.
-- Scope: observed on macOS with Copilot, Claude, and Codex; gated for all platforms pending a fix.
+- Scope: observed on macOS with Claude and Codex; gated for all platforms pending a fix.
 - Expected: opening the session restores the peer chat and its completed history without requiring a turn in the default chat.
-- Observed: Copilot and Claude report `Session was never created on the backend`; Codex reports that the provider is not ready to open the session.
+- Observed: Claude reports `Session was never created on the backend`; Codex reports that the provider is not ready to open the session.
 - Gate: `context.runKnownIssueTests`.
 - Reproduce: `AGENT_HOST_RUN_KNOWN_ISSUES=1 AGENT_HOST_REPLAY_RECORD=1 ./scripts/test-integration.sh --runGlob '**/e2e/providers/*AgentHostE2E.integrationTest.js' --grep 'workspace lifecycle: a session used only through a peer'`.
 
 ### Forked peer chats do not retain their source folder in host state
 
-A user can fork a peer chat that uses one folder of a multi-root session. The fork should keep that source folder, rather than inherit every folder from the session. With Copilot and Codex, the new chat instead has no explicit folder selection in host state, so its advertised workspace can disagree with the provider's actual working directory.
+A user can fork a peer chat that uses one folder of a multi-root session. The fork should keep that source folder, rather than inherit every folder from the session. With Codex, the new chat instead has no explicit folder selection in host state, so its advertised workspace can disagree with the provider's actual working directory.
 
 - Test: `workspace lifecycle: a fork retains the source chat folder instead of the requested override`.
-- Scope: observed on macOS with Copilot and Codex; gated for Copilot and Codex on all platforms pending a fix. Claude passed a live recording on Windows and runs the test.
+- Scope: observed on macOS with Codex; gated for Codex on all platforms pending a fix. Claude passed a live recording on Windows and runs the test.
 - Expected: the fork retains the source peer's folder, ignores the requested override as specified by `createChat`, and executes relative file operations in that folder.
-- Observed: Codex executes in the source folder but returns no `workingDirectories` in the fork's chat state; Copilot does not create the expected file in the source folder.
-- Gate: `supportsChatForkSourceWorkingDirectoriesE2E`, declared `true` in the Claude E2E configuration and `false` in the Copilot and Codex ones. A provider without the capability requires `context.runKnownIssueTests`. The existing `supportsChatForkE2E` capability is required as well.
-- Reproduce: `AGENT_HOST_RUN_KNOWN_ISSUES=1 AGENT_HOST_REPLAY_RECORD=1 ./scripts/test-integration.sh --runGlob '**/e2e/providers/{copilot,codex}AgentHostE2E.integrationTest.js' --grep 'workspace lifecycle: a fork retains'`.
-
-### Restored Copilot peer tools run in the session's primary folder
-
-A user can select a secondary folder for a Copilot peer chat and continue the conversation after restarting the host. The peer's relative file operations then execute in the session's primary folder instead. A task intended for the selected project can consequently modify a different project.
-
-- Test: `workspace lifecycle: peer folder selection survives a host restart`.
-- Scope: observed on macOS with Copilot; gated for Copilot on all platforms. Claude and Codex remain enabled.
-- Expected: the restored peer retains its folder selection, conversation, and actual tool working directory.
-- Observed: Copilot creates `restored.txt` under the primary folder rather than the peer's selected secondary folder.
-- Gate: Copilot requires `context.runKnownIssueTests`.
-- Reproduce: `AGENT_HOST_RUN_KNOWN_ISSUES=1 AGENT_HOST_REPLAY_RECORD=1 ./scripts/test-integration.sh --run src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts --grep 'workspace lifecycle: peer folder selection survives'`.
-
-### Copilot session debug export omits the process log
-
-A user can export debug logs for a Copilot session to diagnose lower-level SDK runtime behavior. The export omits the SDK `process.log`, so startup, authentication, and runtime diagnostics are unavailable even after the provider session has been created.
-
-- Test: `materialized Copilot debug collection includes process log`.
-- Scope: Copilot sessions on all platforms.
-- Expected: a session-scoped debug export reports `providerLogsIncluded: true` and contains a non-empty `process.log` entry.
-- Observed: the export reports `providerLogsIncluded: false` and contains no `process.log`.
-- Gate: the model-free scenario requires `AGENT_HOST_RUN_KNOWN_ISSUES=1`.
-- Reproduce:
-
-  ```bash
-  AGENT_HOST_RUN_KNOWN_ISSUES=1 ./scripts/test-integration.sh --run \
-    src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts \
-    --grep "materialized Copilot debug collection includes process log"
-  ```
+- Observed: Codex executes in the source folder but returns no `workingDirectories` in the fork's chat state.
+- Gate: `supportsChatForkSourceWorkingDirectoriesE2E`, declared `true` in the Claude E2E configuration and `false` in the Codex one. A provider without the capability requires `context.runKnownIssueTests`. The existing `supportsChatForkE2E` capability is required as well.
+- Reproduce: `AGENT_HOST_RUN_KNOWN_ISSUES=1 AGENT_HOST_REPLAY_RECORD=1 ./scripts/test-integration.sh --runGlob '**/e2e/providers/codexAgentHostE2E.integrationTest.js' --grep 'workspace lifecycle: a fork retains'`.
 
 ### Resource reads ignore the requested base64 encoding
 
@@ -785,7 +490,7 @@ A client can request arbitrary file bytes from the Agent Host in base64 so binar
 - Tests:
   - `server tool: create_session currentSession starts a prompt in a peer chat`
   - `server tool: create_session currentSession applies an explicit peer title`
-  - The four `workspace delegation:` scenarios in `workingDirectoriesSuite.ts` require the same current-session creation path and are registered only for Copilot and Codex.
+  - The four `workspace delegation:` scenarios in `workingDirectoriesSuite.ts` require the same current-session creation path and are registered only for Codex.
 - Scope: Claude.
 - Expected: after confirmation, the host creates the peer chat, starts the local `/rename` prompt there, returns the tool result, and completes the invoking turn.
 - Observed: the confirmation is accepted, but the invoking turn never reaches tool completion or `chat/turnComplete`.
@@ -847,41 +552,16 @@ AGENT_HOST_REPLAY_RECORD=1 ./scripts/test-integration.sh --run \
 
 ## Platform and deterministic-replay limitations
 
-### Copilot prompt and skill-budget tests on Windows
-
-- Tests: all cases in `copilotPromptsE2E.integrationTest.ts`.
-- Scope: Windows.
-- Expected: one committed baseline per model describes the prompt assembled by the bundled CLI.
-- Observed: the Windows prompt includes PowerShell-specific instructions and host-probed capabilities, so it is not a stable renaming of the POSIX prompt.
-- Gate: `process.platform === 'win32'`.
-- Reproduce:
-
-  ```bat
-  scripts\test-integration.bat --run src\vs\platform\agentHost\test\node\e2e\providers\copilotPromptsE2E.integrationTest.ts
-  ```
-
-Closing this requires separately reviewed Windows baselines generated on runners with consistent PowerShell capabilities. Linux and macOS already detect provider-wide prompt drift.
-
 ### Windows shell and filesystem behavior
 
 Most of this section is resolved — see [What is still Windows-scoped, and why](#what-is-still-windows-scoped-and-why). Thirteen tests that were disabled on Windows because their capture contained a POSIX-only command now run there.
 
-Three rows remain, and they are not about command portability:
+Two rows remain, and they are not about command portability:
 
 | Test | Disabled scope | Observed limitation |
 |---|---|---|
 | `a bang command runs locally and exposes terminal output` | Windows | The successful bang command produces output but does not complete reliably. |
 | `resource watch reports changes on its subscribed channel` | Windows | The subscribed filesystem watch does not emit `resourceWatch/changed` after a protocol `resourceWrite` within the test timeout. Descriptor, missing-root, and resource mutation coverage remain enabled. |
-| `worktree session uses the resolved worktree as working directory` | Copilot on Windows | Copilot's completed host-terminal call publishes no terminal-content notification, so the test cannot subscribe to the terminal and assert its working directory. |
-| ``strips redundant `cd <workingDirectory> &&` prefix from shell tool calls`` | Copilot on Windows | The turn completes, but `chat/toolCallReady` omits the `toolInput` needed to assert that the prefix was removed. |
-| `shell read helper remains a non-terminal tool` | Copilot on Windows | The scenario depends on completed ordinary-shell output, which the Copilot provider does not reliably surface on Windows; the read-helper protocol shape remains covered on POSIX. |
-
-Copilot's ordinary provider shell also omits `ToolResultTerminalContent.result.preview` on Windows, while its terminal-shaped resource is not backed by the host terminal manager and cannot be subscribed. These tests are skipped for Copilot on Windows because their direct output oracle would otherwise be empty:
-
-- `lists workspace entries`
-- `runs a deterministic shell command`
-- `inspects git status`
-- `shell init script runs before the shell command`
 
 Use the affected provider command with `--grep "<exact test title>"` and temporarily remove the platform gate to reevaluate a row.
 
@@ -956,40 +636,16 @@ A user can ask Codex to create a file in the workspace by running a command thro
 
 ### Mid-turn abort is record-only
 
-- Tests:
-  - `can abort a running turn`
-  - `accepted steering followed by abort does not block the replacement turn`
-- Scope: deterministic replay for every provider; the second test is Copilot-specific.
+- Test: `can abort a running turn`
+- Scope: deterministic replay for every provider.
 - Reason: replay serves the intentionally truncated response immediately, leaving no real streaming window in which to abort.
 - Gate: direct `AGENT_HOST_REPLAY_RECORD=1` mode only.
-- Latest live check (`1.0.84-1`): the Copilot steering variant timed out before reaching cancellation. The steering message started a separate turn, but the expected `chat/pendingMessageRemoved` notification never arrived. This scenario does not currently verify the deferred-idle abort fix.
 - Run:
 
   ```bash
   AGENT_HOST_REPLAY_RECORD=1 ./scripts/test-integration.sh --run \
-    src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts \
+    src/vs/platform/agentHost/test/node/e2e/providers/claudeAgentHostE2E.integrationTest.ts \
     --grep "can abort a running turn"
-
-  AGENT_HOST_REPLAY_RECORD=1 ./scripts/test-integration.sh --run \
-    src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts \
-    --grep "accepted steering followed by abort"
-  ```
-
-### Mid-turn host shutdown recovery is record-only
-
-A user can lose the Agent Host process while a model response is still streaming. Reopening the session should restore the unfinished request as a resumable error, and retrying should continue that same turn without adding another user message.
-
-- Test: `restores and resumes a turn interrupted by host shutdown`.
-- Scope: deterministic replay for Copilot.
-- Expected: the host dies after streaming starts but before any final turn action; restoration synthesizes a resumable `executionInterrupted` error, and a continuation completes the same turn.
-- Observed: replay serves the full recorded response immediately, leaving no active streaming window in which to kill the host before turn completion.
-- Gate: direct `AGENT_HOST_REPLAY_RECORD=1` mode only.
-- Run:
-
-  ```bash
-  AGENT_HOST_REPLAY_RECORD=1 ./scripts/test-integration.sh --run \
-    src/vs/platform/agentHost/test/node/e2e/providers/copilotAgentHostE2E.integrationTest.ts \
-    --grep "restores and resumes a turn interrupted by host shutdown"
   ```
 
 ### Codex client-plugin discovery can stall the first turn
@@ -1017,7 +673,7 @@ A user can attach a client-provided plugin containing agents, rules, and skills 
 - Test: `planning-mode session-state writes are auto-approved in default mode`.
 - Scope: Claude.
 - Expected: the prompt drives the provider to invoke `ExitPlanMode`.
-- Observed: plan mode is wired, but the Copilot-oriented prompt does not reliably cause Claude to invoke the tool.
+- Observed: plan mode is wired, but the current prompt does not reliably cause Claude to invoke the tool.
 - Gate: `planModeStyle` is unset.
 - Next step: use a provider-neutral or Claude-specific prompt without weakening the plan-mode assertions.
 - Reproduce: set the appropriate `planModeStyle` and record the exact title.
@@ -1031,7 +687,6 @@ A test that checks only its final dispatch can miss an earlier action that was e
 | Capability | Gate | Provider(s) skipped | Effect |
 |---|---|---|---|
 | Subagents | `supportsSubagents` | Codex | Subagent routing and reopen scenarios skip. |
-| Copilot custom-agent and retained-subagent scenarios | `copilotCustomAgentTest` in `suites/subagentSuite.ts` (`config.provider === 'copilotcli' && config.supportsSubagents`) | Claude, Codex | Seven scenarios skip: two custom-agent selection, four custom-subagent, and one retained-background-subagent. The selection and custom-subagent scenarios write their agent to `.github/agents/display-name-child.agent.md`; the custom-subagent and retained-background-subagent prompts name the `task` tool. The configured subagent tool names are `task` for Copilot and `Task` and `Agent` for Claude. |
 | Streaming file creation | `streamingFileCreateToolName` | Codex | Argument-delta coverage requires a native file-creation tool; shell-backed file behavior is covered separately. |
 | Freeform input | `textInputPrompt` | Codex | Codex `request_user_input` requires non-empty options, so a freeform answer cannot be requested through that tool. |
 | Multi-select input | `multiSelectInputPrompt` | Codex | Codex `request_user_input` exposes mutually exclusive choices and maps the answer to one selected option. |
@@ -1054,11 +709,3 @@ The entire Claude or Codex suite also skips when its bundled SDK package is unav
 2. Reevaluate broad provider gates one title at a time and check whether a capture exists.
 3. Re-record narrowly after SDK/CLI behavior changes and review every generated artifact.
 4. Remove fixed gates, entries, comments, and orphaned captures together.
-
-### Chats with different agents in one session are not covered for Codex
-
-A session whose default chat runs in Codex and which also has a chat in the Copilot agent sends model requests in two wire formats (Responses and Anthropic). A capture holds a single `dialect`, so this mix cannot be replayed.
-
-- Tests: `chats of one session run turns in their own agent`, `a fork stays on its source chat's agent and rejects another provider` and `chats keep their own agent across a host restart` in `suites/multipleChatProvidersSuite.ts`.
-- Scope: the Codex parity run. They run for Claude, whose session and the Copilot agent both use the Anthropic dialect.
-- Gate: the suite registers them for `claude` only.

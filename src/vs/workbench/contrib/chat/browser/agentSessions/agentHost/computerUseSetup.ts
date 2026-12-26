@@ -79,7 +79,7 @@ export function isComputerUseSetupPlatform(): boolean {
 export function getComputerUseSetupCardText(): { readonly title: string; readonly message: string } {
 	return {
 		title: localize('computerUseSetup.card.title', "Computer Use needs permission to control apps and capture their windows."),
-		message: localize('computerUseSetup.card.message', "Copilot continues your task once macOS confirms both permissions."),
+		message: localize('computerUseSetup.card.message', "The agent continues your task once macOS confirms both permissions."),
 	};
 }
 
@@ -241,15 +241,15 @@ type ComputerUseTurnOnCommandClassification = {
 export function getComputerUseTurnOnNotification(outcome: ComputerUseTurnOnOutcome): { readonly severity: Severity; readonly message: string } {
 	switch (outcome) {
 		case 'turnedOn':
-			return { severity: Severity.Info, message: localize('computerUseTurnOn.turnedOn', "Computer Use is on. It stays on for Copilot on this computer until you run /computer off.") };
+			return { severity: Severity.Info, message: localize('computerUseTurnOn.turnedOn', "Computer Use is on. It stays on for the agent on this computer until you run /computer off.") };
 		case 'alreadyOn':
 			return { severity: Severity.Info, message: localize('computerUseTurnOn.alreadyOn', "Computer Use is already on.") };
 		case 'blocked':
 			return { severity: Severity.Info, message: localize('computerUseTurnOn.blocked', "Your organization turned off Computer Use.") };
 		case 'unavailable':
-			return { severity: Severity.Info, message: localize('computerUseTurnOn.unavailable', "Computer Use isn't available in Copilot chats right now.") };
+			return { severity: Severity.Info, message: localize('computerUseTurnOn.unavailable', "Computer Use isn't available in agent chats right now.") };
 		case 'failed':
-			return { severity: Severity.Warning, message: localize('computerUseTurnOn.failed', "Couldn't turn on Computer Use. Type /computer on in a Copilot chat to try again.") };
+			return { severity: Severity.Warning, message: localize('computerUseTurnOn.failed', "Couldn't turn on Computer Use. Type /computer on in an agent chat to try again.") };
 	}
 }
 

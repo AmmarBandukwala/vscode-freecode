@@ -599,7 +599,6 @@ suite('AgentHostTelemetryReporter', () => {
 		await reporter.toolCallDetails({
 			provider: 'copilot', session, owner: session, chat, turnId: 'a1b2c3d4-0000-4000-8000-000000000000', clientType: AgentHostClientType.EditorWindow, model: 'gpt-x', responseType: 'success',
 			clientContext: { ...createUnknownAgentHostClientTelemetryContext(AgentHostClientType.EditorWindow), machineId: 'client-machine-id', devDeviceId: 'client-dev-device-id' },
-			telemetryContext: { copilotSku: 'sku-a', copilotTrackingId: 'analytics-a' },
 			toolCounts: {}, availableTools: ['Grep', 'Edit'],
 			turnIndex: 2, turnDuration: 1200, messageCharLen: 11,
 			numRequests: 1, totalToolCalls: 0, parallelToolCallRounds: 0, parallelToolCallsTotal: 0,
@@ -617,8 +616,6 @@ suite('AgentHostTelemetryReporter', () => {
 				initiatorClientType: 'editor_window',
 				initiatorMachineId: 'client-machine-id',
 				initiatorDevDeviceId: 'client-dev-device-id',
-				copilotSku: 'sku-a',
-				'common.copilotTrackingId': 'analytics-a',
 				provider: 'copilot',
 				agentSessionId: AgentSession.id(session),
 				chatSessionId: getTelemetryChatSessionId(chat),
@@ -668,8 +665,6 @@ suite('AgentHostTelemetryReporter', () => {
 				requestId: 'a1b2c3d4-0000-4000-8000-000000000000',
 				messageId: 'a1b2c3d4-0000-4000-8000-000000000000',
 				initiatorClientType: 'editor_window',
-				copilotSku: 'sku-a',
-				'common.copilotTrackingId': 'analytics-a',
 				responseType: 'success',
 				model: 'gpt-x',
 				toolCounts: JSON.stringify({}),
@@ -819,7 +814,6 @@ suite('AgentHostTelemetryReporter', () => {
 		reporter.toolApproval({
 			provider: 'copilot', session, owner: session, turnId: 'turn-2',
 			clientContext: { ...createUnknownAgentHostClientTelemetryContext(AgentHostClientType.EditorWindow), machineId: 'client-machine-id', devDeviceId: 'client-dev-device-id' },
-			telemetryContext: { copilotSku: 'sku-a', copilotTrackingId: 'analytics-a' },
 			toolId: 'Bash', toolSourceKind: 'internal',
 			confirmKind: 'userAction',
 			decisionSource: 'human_response',
@@ -863,8 +857,6 @@ suite('AgentHostTelemetryReporter', () => {
 				initiatorClientType: 'editor_window',
 				initiatorMachineId: 'client-machine-id',
 				initiatorDevDeviceId: 'client-dev-device-id',
-				copilotSku: 'sku-a',
-				'common.copilotTrackingId': 'analytics-a',
 				provider: 'copilot',
 				agentSessionId: AgentSession.id(session),
 				isSubagentSession: false,
@@ -1336,12 +1328,12 @@ suite('AgentHostTelemetryReporter', () => {
 		const reporter = new AgentHostTelemetryReporter(service);
 		const base = { provider: 'copilotcli', session, owner: session, turnId: 'turn-1' };
 
-		reporter.skillInvoked({ ...base, sdkEventId: 'e1', trigger: 'agent-invoked', isSubagentInvocation: false, skillSource: 'custom', skillOrigin: 'vscode', skillName: 'commit', telemetryContext: { copilotSku: 'sku-a' } });
+		reporter.skillInvoked({ ...base, sdkEventId: 'e1', trigger: 'agent-invoked', isSubagentInvocation: false, skillSource: 'custom', skillOrigin: 'vscode', skillName: 'commit' });
 		reporter.skillInvoked({ ...base, sdkEventId: 'e2', trigger: 'something-new', isSubagentInvocation: true, skillSource: 'project', skillOrigin: 'other', skillName: undefined });
 
 		const chatSessionId = getTelemetryChatSessionId(session);
 		assert.deepStrictEqual(service.standardEvents, [
-			{ eventName: 'agentHost.skillInvoked', data: { copilotSku: 'sku-a', provider: 'copilotcli', agentSessionId: 'abc', chatSessionId, turnId: 'turn-1', sdkEventId: 'e1', trigger: 'agent-invoked', isSubagentInvocation: false, skillSource: 'custom', skillOrigin: 'vscode', skillName: 'commit' } },
+			{ eventName: 'agentHost.skillInvoked', data: { provider: 'copilotcli', agentSessionId: 'abc', chatSessionId, turnId: 'turn-1', sdkEventId: 'e1', trigger: 'agent-invoked', isSubagentInvocation: false, skillSource: 'custom', skillOrigin: 'vscode', skillName: 'commit' } },
 			{ eventName: 'agentHost.skillInvoked', data: { provider: 'copilotcli', agentSessionId: 'abc', chatSessionId, turnId: 'turn-1', sdkEventId: 'e2', trigger: 'unknown', isSubagentInvocation: true, skillSource: 'project', skillOrigin: 'other', skillName: undefined } },
 		]);
 	});

@@ -14,7 +14,7 @@ import type { IAgentHostResourceProvider } from '../agentHostResourceProviders.j
 const troubleshootUri = URI.from({ scheme: AGENT_BUILTIN_SKILL_SCHEME, path: '/troubleshoot/SKILL.md' });
 const modelRouterUri = URI.from({ scheme: AGENT_BUILTIN_SKILL_SCHEME, path: '/model-router/SKILL.md' });
 
-export function getCopilotBuiltinSkillSource(uri: URI): string | undefined {
+export function getBuiltinSkillSource(uri: URI): string | undefined {
 	if (isEqual(uri, troubleshootUri, true) || isEqual(uri, URI.from({ scheme: AGENT_BUILTIN_CUSTOMIZATION_SCHEME, path: '/skill/troubleshoot' }), true)) {
 		return troubleshootSkillContent;
 	}
@@ -25,9 +25,9 @@ export function getCopilotBuiltinSkillSource(uri: URI): string | undefined {
 }
 
 /** Serves the source templates without binding them to an arbitrary SDK conversation. */
-export class CopilotBuiltinSkillResourceProvider implements IAgentHostResourceProvider {
+export class BuiltinSkillResourceProvider implements IAgentHostResourceProvider {
 	async read(uri: URI, encoding: ContentEncoding): Promise<ResourceReadResult> {
-		const source = getCopilotBuiltinSkillSource(uri);
+		const source = getBuiltinSkillSource(uri);
 		if (source === undefined) {
 			throw new ProtocolError(AhpErrorCodes.NotFound, `Built-in skill not found: ${uri.toString()}`);
 		}

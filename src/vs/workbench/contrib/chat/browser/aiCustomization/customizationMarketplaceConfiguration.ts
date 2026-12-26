@@ -36,7 +36,7 @@ export const customizationMarketplaceConfigurationProperties = {
 	[CustomizationMarketplaceConfiguration.CopilotConnectorsEnabled]: {
 		type: 'boolean',
 		tags: ['preview'],
-		description: localize('chat.customizations.copilotConnectors.enabled', "Enables Copilot connectors in the unified marketplace and exposes connected connector MCP servers in Chat Customizations and Copilot agent sessions."),
+		description: localize('chat.customizations.copilotConnectors.enabled', "Enables Copilot connectors in the unified marketplace and exposes connected connector MCP servers in Chat Customizations and Agent Host sessions."),
 		default: true,
 		scope: ConfigurationScope.APPLICATION,
 		experiment: { mode: 'auto' },
@@ -49,7 +49,7 @@ export const customizationMarketplaceConfigurationProperties = {
 			localization: {
 				description: {
 					key: 'chat.customizations.copilotConnectors.enabled',
-					value: localize('chat.customizations.copilotConnectors.enabled', "Enables Copilot connectors in the unified marketplace and exposes connected connector MCP servers in Chat Customizations and Copilot agent sessions."),
+					value: localize('chat.customizations.copilotConnectors.enabled', "Enables Copilot connectors in the unified marketplace and exposes connected connector MCP servers in Chat Customizations and Agent Host sessions."),
 				},
 			},
 		},
@@ -57,7 +57,7 @@ export const customizationMarketplaceConfigurationProperties = {
 	[CustomizationMarketplaceConfiguration.CopilotConnectorSuggestionsEnabled]: {
 		type: 'boolean',
 		tags: ['experimental'],
-		markdownDescription: localize('chat.customizations.copilotConnectors.suggestions.enabled', "Lets the agent in Copilot sessions list Copilot connectors and suggest connecting one when a request needs a service it has no tools for. Requires `#chat.customizations.copilotConnectors.enabled#`."),
+		markdownDescription: localize('chat.customizations.copilotConnectors.suggestions.enabled', "Lets the agent in Agent Host sessions list Copilot connectors and suggest connecting one when a request needs a service it has no tools for. Requires `#chat.customizations.copilotConnectors.enabled#`."),
 		default: product.quality !== 'stable',
 		scope: ConfigurationScope.APPLICATION,
 		experiment: { mode: 'auto' },

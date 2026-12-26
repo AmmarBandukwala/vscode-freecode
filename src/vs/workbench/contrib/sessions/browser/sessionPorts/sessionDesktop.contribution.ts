@@ -33,7 +33,7 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 			scope: ConfigurationScope.APPLICATION,
 			tags: ['experimental', 'advanced'],
 			experiment: { mode: 'auto' },
-			markdownDescription: localize('sessions.sessionDesktop.enabled', "Show Desktop for sessions that support desktop preview. You can also interact with the desktop if the session supports it. Cloud sandboxes require {0}.", '`#chat.agentHost.cloudSandbox.portForwarding.enabled#`'),
+			markdownDescription: localize('sessions.sessionDesktop.enabled', "Show Desktop for sessions that support desktop preview. You can also interact with the desktop if the session supports it."),
 		},
 	},
 });

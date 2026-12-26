@@ -29,8 +29,8 @@ import { getClaudeToolPath, isClaudeFileEditTool } from './claudeToolDisplay.js'
  * Hooks (`Options.hooks.PreToolUse` / `Options.hooks.PostToolUse`) are
  * deliberately NOT used: they are user-bypassable via settings, whereas
  * the SDK message stream is the canonical, non-bypassable signal that
- * a tool will run. Mirrors the production extension's dispatch-time
- * observation (extensions/copilot/.../claudeMessageDispatch.ts:200) —
+ * a tool will run. Mirrors the production Copilot extension's
+ * dispatch-time observation (`claudeMessageDispatch.ts`) —
  * see the comment there about `bypassPermissions` and internal SDK
  * paths that skip `canUseTool`.
  *

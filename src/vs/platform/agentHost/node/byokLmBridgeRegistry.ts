@@ -15,7 +15,7 @@ export const IByokLmBridgeRegistry = createDecorator<IByokLmBridgeRegistry>('byo
  * Node-side registry of renderer {@link IByokLmBridgeConnection}s keyed by
  * client id. Populated by the agent host's connection lifecycle (one entry per
  * connected renderer) and consumed by {@link IByokLmProxyService} (inference
- * routing) and {@link CopilotAgent} (model catalogue).
+ * routing) and the BYOK upstreams (model catalogue).
  *
  * **Single serving window, multiple connections.** BYOK is serviced by the
  * renderer LM API, whose BYOK models are a property of the user's installed

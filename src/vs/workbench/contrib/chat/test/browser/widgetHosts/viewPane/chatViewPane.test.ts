@@ -1245,7 +1245,7 @@ suite('ChatViewPane managed permission rules', () => {
 				} else {
 					assert.strictEqual((await pending).modelRef, localModel);
 				}
-				assert.deepStrictEqual({ before, selected, localStarts, explained: errors.some(error => error.includes('organization requires the new Copilot experience')) }, {
+				assert.deepStrictEqual({ before, selected, localStarts, explained: errors.some(error => error.includes('organization requires the new agent experience')) }, {
 					before: [], selected: required ? [SessionType.AgentHostCopilot] : [], localStarts: required ? 0 : 1, explained: required,
 				});
 			});

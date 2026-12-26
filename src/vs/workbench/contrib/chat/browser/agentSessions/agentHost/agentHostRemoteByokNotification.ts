@@ -69,7 +69,7 @@ export class AgentHostRemoteByokNotificationContribution extends Disposable impl
 		this._notificationService.setNotification({
 			id: REMOTE_BYOK_NOTIFICATION_ID,
 			severity: ChatInputNotificationSeverity.Warning,
-			message: localize('agentHost.remoteByok.message', "Your bring your own key (BYOK) models aren't available in this remote Copilot session."),
+			message: localize('agentHost.remoteByok.message', "Your bring your own key (BYOK) models aren't available in this remote agent session."),
 			description,
 			actions: [],
 			when: context => this._isEligible(context),

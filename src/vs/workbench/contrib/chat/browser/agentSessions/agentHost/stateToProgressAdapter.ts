@@ -3558,7 +3558,7 @@ export function toolCallConfirmationMessages(tc: ToolCallPendingConfirmationStat
 			feedback: {
 				label: localize('agentHost.assistedApprovalFeedback.label', "Help improve Assisted permissions (optional)"),
 				placeholder: localize('agentHost.assistedApprovalFeedback.placeholder', "What should the approval system have understood?"),
-				description: localize('agentHost.assistedApprovalFeedback.description', "Feedback is sent with your decision. It won't change the decision or teach Copilot a rule."),
+				description: localize('agentHost.assistedApprovalFeedback.description', "Feedback is sent with your decision. It won't change the decision or teach the agent a rule."),
 			},
 		} : {}),
 	};

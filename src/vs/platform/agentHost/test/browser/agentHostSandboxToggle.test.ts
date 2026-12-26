@@ -387,7 +387,7 @@ suite('AgentHostSandboxToggle', () => {
 		}, { externalUnchanged: false, managedUnchanged: false });
 	});
 
-	test('only the Copilot harness exposes a sandbox toggle', () => {
+	test('only the Agent Host harness exposes a sandbox toggle', () => {
 		const writes: boolean[] = [];
 		const results = ['claude', 'codex', 'local', 'unknown', undefined].map(provider => {
 			const state = { provider, sessionEnabled: true, globalEnabled: true, managedEnabled: true, allowsBypass: false };

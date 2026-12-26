@@ -9,7 +9,7 @@ import type { ICommonProperties } from '../../telemetry/common/telemetry.js';
 import { OneDataSystemAppender } from '../../telemetry/node/1dsAppender.js';
 import type { IAgentHostInternalTelemetryContext, IAgentHostInternalTelemetrySink, TelemetryMeasurements, TelemetryProps } from './agentHostRestrictedTelemetry.js';
 
-// Public instrumentation key shipped as internalLargeStorageAriaKey in extensions/copilot/package.json.
+// Public instrumentation key shipped by the GitHub Copilot Chat extension as its internalLargeStorageAriaKey.
 const INTERNAL_LARGE_STORAGE_ARIA_KEY = 'ec712b3202c5462fb6877acae7f1f9d7-c19ad55e-3e3c-4f99-984b-827f6d95bd9e-6917';
 const INTERNAL_EVENT_PREFIX = 'GitHub.copilot-chat';
 const INTERNAL_EXTENSION_ID = 'GitHub.copilot-chat';
@@ -22,18 +22,16 @@ interface IInternalTelemetryAppender {
 interface IAgentHostInternalTelemetrySenderOptions {
 	readonly requestService?: IRequestService;
 	readonly commonProperties?: ICommonProperties;
-	readonly extensionVersion?: string;
 	readonly createAppender?: (requestService: IRequestService | undefined, commonProperties: ICommonProperties | undefined, eventPrefix: string) => IInternalTelemetryAppender;
 }
 
-function getInternalCommonProperties(commonProperties: ICommonProperties | undefined, extensionVersion: string | undefined): ICommonProperties | undefined {
+function getInternalCommonProperties(commonProperties: ICommonProperties | undefined): ICommonProperties | undefined {
 	if (!commonProperties) {
 		return undefined;
 	}
 	const result = Object.create(null) as ICommonProperties;
 	Object.defineProperties(result, Object.getOwnPropertyDescriptors(commonProperties));
 	result['common.extname'] = INTERNAL_EXTENSION_ID;
-	result['common.extversion'] = extensionVersion;
 	result['common.vscodemachineid'] = commonProperties['common.machineId'];
 	result['common.vscodesessionid'] = commonProperties['sessionID'];
 	result['common.vscodecommithash'] = commonProperties['commitHash'];
@@ -65,7 +63,7 @@ export class AgentHostInternalTelemetrySender extends Disposable implements IAge
 			return;
 		}
 		const createAppender = this._options.createAppender ?? ((requestService, commonProperties) => new OneDataSystemAppender(requestService, true, INTERNAL_EVENT_PREFIX, commonProperties ?? null, INTERNAL_LARGE_STORAGE_ARIA_KEY));
-		this._appender.value ??= new InternalTelemetryAppender(createAppender(this._options.requestService, getInternalCommonProperties(this._options.commonProperties, this._options.extensionVersion), INTERNAL_EVENT_PREFIX));
+		this._appender.value ??= new InternalTelemetryAppender(createAppender(this._options.requestService, getInternalCommonProperties(this._options.commonProperties), INTERNAL_EVENT_PREFIX));
 	}
 
 	send(eventName: string, properties?: TelemetryProps, measurements?: TelemetryMeasurements): void {
@@ -80,7 +78,7 @@ export class AgentHostInternalTelemetrySender extends Disposable implements IAge
 			return;
 		}
 		const createAppender = this._options.createAppender ?? ((requestService, commonProperties) => new OneDataSystemAppender(requestService, true, INTERNAL_EVENT_PREFIX, commonProperties ?? null, INTERNAL_LARGE_STORAGE_ARIA_KEY));
-		this._appender.value ??= new InternalTelemetryAppender(createAppender(this._options.requestService, getInternalCommonProperties(this._options.commonProperties, this._options.extensionVersion), INTERNAL_EVENT_PREFIX));
+		this._appender.value ??= new InternalTelemetryAppender(createAppender(this._options.requestService, getInternalCommonProperties(this._options.commonProperties), INTERNAL_EVENT_PREFIX));
 		this._appender.value.appender.log(eventName, {
 			...properties,
 			...measurements,

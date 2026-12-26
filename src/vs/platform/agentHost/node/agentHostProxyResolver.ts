@@ -110,8 +110,8 @@ export interface IAgentHostSharedNetworkClient {
 /**
  * Node-side registry of renderer {@link IAgentHostClientProxyConnection}s keyed
  * by client id. Populated by the agent host's connection lifecycle (one entry
- * per connected renderer) and consumed by {@link CopilotAgent} to resolve the
- * CAPI proxy through VS Code's Electron session before spawning the Copilot SDK.
+ * per connected renderer) and consumed by the Agent Host request pipeline and
+ * network diagnostics to resolve proxies through VS Code's Electron session.
  *
  * Proxy configuration is a property of the machine, not of a particular window,
  * so any connected renderer can serve the lookup; the resolver calls the first

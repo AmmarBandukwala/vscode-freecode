@@ -115,7 +115,7 @@ suite('AgentPluginActions', () => {
 		await runner.run(action);
 
 		assert.deepStrictEqual({ errors, runErrors }, {
-			errors: ['Unable to install plugin: Archive-based plugins cannot be installed by the Local harness. Switch to the Copilot harness to install this plugin.'],
+			errors: ['Unable to install plugin: Archive-based plugins cannot be installed by the Local harness. Switch to the Agent Host harness to install this plugin.'],
 			runErrors: [undefined],
 		});
 	});

@@ -651,7 +651,7 @@ export class ShimLocalModelProvider extends Disposable implements ILocalModelPro
 		this._recompute();
 	}
 
-	/** The last live configuration pushed by `CopilotAgent`, read at dispatch time. */
+	/** The last live configuration pushed via `updateLiveConfig`, read at dispatch time. */
 	protected get liveConfig(): ILocalModelLiveConfig | undefined {
 		return this._liveConfig;
 	}

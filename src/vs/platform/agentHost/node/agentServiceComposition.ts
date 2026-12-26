@@ -226,7 +226,7 @@ export function createAgentServiceComposition(
 		const telemetryReporter = accessor.get(IAgentHostTelemetryReporter);
 		/** Attributes an artifact change the agent made to the client and account of the turn it made it in. */
 		const withTurnTelemetry = <T extends { readonly chat: string | undefined; readonly turnId: string | undefined }>(report: T): T => report.chat && report.turnId
-			? { ...report, clientContext: turnTracker.getClientTelemetryContext(report.chat, report.turnId), telemetryContext: turnTracker.getTelemetryContext(report.chat, report.turnId) }
+			? { ...report, clientContext: turnTracker.getClientTelemetryContext(report.chat, report.turnId) }
 			: report;
 		const artifactIntegrationDirectory = accessor.get(IAgentHostArtifactIntegrationDirectory);
 		const artifactEventService = accessor.get(IAgentHostArtifactEventService);

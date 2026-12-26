@@ -108,7 +108,7 @@ async function isRegularFile(uri: URI, fileService: IFileService): Promise<boole
 
 /** Explains that a user's own hook file is in the deprecated Local hook format and how to migrate it. */
 export function getLocalFormatHookMessage(): string {
-	return localize('localFormatHook', "This hook file uses the deprecated Local hook format and may not work in Copilot sessions. Migrate it with the agent from Migrations in a local Copilot session.");
+	return localize('localFormatHook', "This hook file uses the deprecated Local hook format and may not work in Agent Host sessions. Migrate it with the agent from Migrations in a local Agent Host session.");
 }
 
 /**
@@ -153,7 +153,7 @@ export async function markLocalFormatHookItems<T extends ILocalFormatHookMarkabl
 			status: 'degraded',
 			localFormatHook: true,
 			statusMessage: plugin
-				? localize('localFormatPluginHook', "The hooks in the {0} plugin use the deprecated Local hook format and may not work in Copilot sessions. Contact the plugin's publisher.", plugin.label)
+				? localize('localFormatPluginHook', "The hooks in the {0} plugin use the deprecated Local hook format and may not work in Agent Host sessions. Contact the plugin's publisher.", plugin.label)
 				: getLocalFormatHookMessage(),
 		};
 	});

@@ -86,7 +86,7 @@ export class OpenBrowserTool implements IToolImpl {
 
 		if (!params.url) {
 			if (context.sandboxNetworkRestrictions?.sandboxEnabled) {
-				throw new Error(localize('browser.sandbox.requiresUrl', "Sandboxed Copilot sessions must open a URL in an isolated browser page instead of sharing a user-owned page."));
+				throw new Error(localize('browser.sandbox.requiresUrl', "Sandboxed agent sessions must open a URL in an isolated browser page instead of sharing a user-owned page."));
 			}
 			return {
 				invocationMessage: localize('browser.open.prompt.invocation', "Prompting user to share a browser tab"),
@@ -124,7 +124,7 @@ export class OpenBrowserTool implements IToolImpl {
 		const restrictions = invocation.context?.sandboxNetworkRestrictions;
 		if (restrictions?.sandboxEnabled) {
 			if (!params.url) {
-				return errorResult(localize('browser.sandbox.requiresUrl', "Sandboxed Copilot sessions must open a URL in an isolated browser page instead of sharing a user-owned page."));
+				return errorResult(localize('browser.sandbox.requiresUrl', "Sandboxed agent sessions must open a URL in an isolated browser page instead of sharing a user-owned page."));
 			}
 			const policyError = getBrowserNetworkPolicyError(params.url, this.agentNetworkFilterService);
 			if (policyError) {

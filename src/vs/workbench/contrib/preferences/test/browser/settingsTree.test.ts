@@ -411,7 +411,7 @@ suite('SettingsTree renderer', () => {
 				iconAriaLabel: icon?.getAttribute('aria-label'),
 				isInfo: template.containerElement.classList.contains('is-deprecated-info'),
 			}, {
-				text: 'This setting will be deprecated soon. It does not apply to the Copilot Agent Host sandbox.',
+				text: 'This setting will be deprecated soon. It does not apply to the Agent Host sandbox.',
 				iconClasses: 'codicon codicon-error',
 				iconRole: 'img',
 				iconAriaLabel: 'Warning',

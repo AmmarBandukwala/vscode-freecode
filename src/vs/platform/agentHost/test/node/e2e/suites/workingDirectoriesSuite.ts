@@ -239,7 +239,7 @@ export function defineWorkingDirectoriesTests(context: IAgentHostE2ETestContext)
 				wroteToPrimary: false,
 			});
 		});
-	}, config.provider !== 'copilotcli' || context.runKnownIssueTests);
+	});
 
 	// An unmaterialized default chat prevents reopening the peer-only session.
 	parityTest('workspace lifecycle: a session used only through a peer can reopen after restart', async function () {

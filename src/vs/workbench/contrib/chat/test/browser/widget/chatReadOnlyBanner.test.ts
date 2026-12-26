@@ -35,7 +35,7 @@ suite('ChatReadOnlyBanner', () => {
 		const calls: string[] = [];
 		banner.setContent({ message: 'Couldn\'t refresh', action: { label: 'Refresh', run: () => { calls.push('refresh'); return refresh.p; } } });
 		const refreshing = banner.runAction();
-		banner.setContent({ message: 'Read-only', action: { label: 'Move to Copilot', run: () => { calls.push('migration'); return migration.p; } } });
+		banner.setContent({ message: 'Read-only', action: { label: 'Move to Agent Host', run: () => { calls.push('migration'); return migration.p; } } });
 		const enabledOnSwitch = banner.domNode.querySelector('a')!.getAttribute('aria-disabled');
 		const migrating = banner.runAction();
 		await refresh.complete();

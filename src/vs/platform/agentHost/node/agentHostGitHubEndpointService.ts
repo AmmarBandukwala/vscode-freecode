@@ -48,17 +48,16 @@ export interface IAgentHostGitHubEndpointService {
 
 	/**
 	 * The configured GitHub Enterprise host (authority only, e.g. `acme.ghe.com`),
-	 * or `undefined` for github.com. Used to set `COPILOT_GH_HOST` for the Copilot CLI.
+	 * or `undefined` for github.com. Used to resolve GitHub Enterprise remotes
+	 * and Mission Control endpoints.
 	 */
 	getEnterpriseHost(): string | undefined;
 
 	/**
 	 * The raw configured GitHub Enterprise base URI (e.g. `https://acme.ghe.com`),
-	 * or `undefined` for github.com. This is the value the `@vscode/copilot-api`
-	 * `CAPIClient.updateDomains(..., enterpriseUrlConfig)` expects: it derives the
-	 * GitHub API host (`api.<host>`) used for `copilot_internal` endpoints (token
-	 * mint, etc.) from it. Distinct from {@link getApiBaseUri} (the already-derived
-	 * `api.` host) - the package does that derivation itself.
+	 * or `undefined` for github.com. Mission Control derives the GitHub origin
+	 * for repository matching and token resources from it. Distinct from
+	 * {@link getApiBaseUri} (the already-derived `api.` host).
 	 */
 	getEnterpriseUri(): string | undefined;
 }

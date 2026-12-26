@@ -15,8 +15,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return isObject(value);
 }
 
-/** Copilot Host methods and catalogue projection for the Mission Control listener. */
-export class MissionControlCopilotExtension implements IProtocolServerExtension {
+/** Project-catalogue and session-method projection for the Mission Control listener. */
+export class MissionControlProjectManagementExtension implements IProtocolServerExtension {
 	readonly rootMeta = { 'copilot.projectManagement': { available: true } };
 	readonly requests: ReadonlyMap<string, IProtocolServerExtensionRequest>;
 	get rootConfig() { return this._projects.config; }

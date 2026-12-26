@@ -89,17 +89,17 @@ export function createCustomizationMcpServerCompatibilityScope(
 export function getMcpCompatibilityDetail(reason: AgentHostMcpSupportReason): string {
 	switch (reason) {
 		case AgentHostMcpSupportReason.UnsupportedSourceLocation:
-			return localize('mcpCompatibilityUnsupportedSourceLocation', "The current configuration location for this server is not supported by the Copilot harness.\nTo migrate this server, move its configuration to the workspace root .mcp.json file.");
+			return localize('mcpCompatibilityUnsupportedSourceLocation', "The current configuration location for this server is not supported by the Agent Host harness.\nTo migrate this server, move its configuration to the workspace root .mcp.json file.");
 		case AgentHostMcpSupportReason.CopilotHomeNotForwarded:
 			return localize('mcpCompatibilityCopilotHomeNotForwarded', "Servers from the GitHub Copilot CLI configuration are only used by Copilot CLI sessions on the machine that owns the configuration, so their settings and credentials are not shared with other agents or remote hosts.\nTo use this server in this session, add it to an MCP configuration for this agent or host.");
 		case AgentHostMcpSupportReason.RequiresUserInteraction:
-			return localize('mcpCompatibilityRequiresUserInteraction', "Input and command variables are not supported by the Copilot harness.\nTo migrate this server, replace them with concrete values or environment variables defined directly in the server configuration.");
+			return localize('mcpCompatibilityRequiresUserInteraction', "Input and command variables are not supported by the Agent Host harness.\nTo migrate this server, replace them with concrete values or environment variables defined directly in the server configuration.");
 		case AgentHostMcpSupportReason.UnresolvedConfiguration:
-			return localize('mcpCompatibilityUnresolvedConfiguration', "Unresolved configuration, environment, or workspace variables are not supported by the Copilot harness.\nTo migrate this server, define the missing variables or replace them with concrete values.");
+			return localize('mcpCompatibilityUnresolvedConfiguration', "Unresolved configuration, environment, or workspace variables are not supported by the Agent Host harness.\nTo migrate this server, define the missing variables or replace them with concrete values.");
 		case AgentHostMcpSupportReason.LaunchNotRepresentable:
-			return localize('mcpCompatibilityLaunchNotRepresentable', "The launch configuration for this server is not supported by the Copilot harness.\nTo migrate this server, add a command for a local server or a valid URL for a remote server.");
+			return localize('mcpCompatibilityLaunchNotRepresentable', "The launch configuration for this server is not supported by the Agent Host harness.\nTo migrate this server, add a command for a local server or a valid URL for a remote server.");
 		case AgentHostMcpSupportReason.EnvironmentFileIgnored:
-			return localize('mcpCompatibilityEnvironmentFileIgnored', "Environment files are not supported by the Copilot harness.\nTo migrate this server, move required variables from the environment file into the server env configuration.");
+			return localize('mcpCompatibilityEnvironmentFileIgnored', "Environment files are not supported by the Agent Host harness.\nTo migrate this server, move required variables from the environment file into the server env configuration.");
 		case AgentHostMcpSupportReason.WorkingDirectoryNotPortable:
 			return localize('mcpCompatibilityWorkingDirectoryNotPortable', "Working directory settings cannot be migrated to the workspace root .mcp.json file.\nTo migrate this server, remove the cwd property.");
 		case AgentHostMcpSupportReason.SseTransportNotPortable:
@@ -109,7 +109,7 @@ export function getMcpCompatibilityDetail(reason: AgentHostMcpSupportReason): st
 		case AgentHostMcpSupportReason.DevelopmentModeIgnored:
 			return localize('mcpCompatibilityDevelopmentModeIgnored', "Development mode isn't supported. Migrating removes dev.");
 		case AgentHostMcpSupportReason.OAuthClientConfigurationIgnored:
-			return localize('mcpCompatibilityOAuthClientConfigurationIgnored', "The Copilot harness does not receive this server's custom OAuth client configuration from VS Code.\nMigrate this server to keep its OAuth client ID. Servers that use a client secret or enterprise-managed sign-in cannot be migrated.");
+			return localize('mcpCompatibilityOAuthClientConfigurationIgnored', "The Agent Host harness does not receive this server's custom OAuth client configuration from VS Code.\nMigrate this server to keep its OAuth client ID. Servers that use a client secret or enterprise-managed sign-in cannot be migrated.");
 		case AgentHostMcpSupportReason.DefinitionNotLoaded:
 			return localize('mcpCompatibilityDefinitionNotLoaded', "Compatibility cannot be determined because the server definition has not loaded.\nTo migrate this server, wait for MCP discovery to finish, then refresh this view. If the issue persists, check the server configuration for errors.");
 		case AgentHostMcpSupportReason.SourceUnknown:

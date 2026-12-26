@@ -91,14 +91,6 @@ interface ICodexMcpAuthenticationHarness extends ICodexGitHubMcpHarness {
 	handleAuthenticationToken(params: AuthenticateParams): Promise<boolean>;
 }
 
-interface ICodexGitHubEndpointChangeHarness {
-	_handleGitHubEndpointChange(): void;
-}
-
-interface ICodexAuthenticateHarness {
-	authenticate(resource: string, token: string): Promise<boolean>;
-}
-
 interface ICodexGuardianWarningHarness {
 	readonly _logService: NullLogService;
 }
@@ -620,26 +612,22 @@ suite('CodexAgent', () => {
 	});
 
 	test('never injects a GitHub MCP server into Codex sessions', () => {
-		const createHarness = (token: string | undefined): ICodexGitHubMcpHarness => Object.assign(Object.create(CodexAgent.prototype), {
+		const harness = Object.assign(Object.create(CodexAgent.prototype), {
 			_configurationService: { getRootValue: () => ({ alias: { type: 'http', url: 'https://corp.example.com/mcp/' } }) },
 			_sessionMcpDiscoveries: new Map(),
 			_enabledClientPlugins: () => [],
 			_mcpAuthTokens: new Map(),
 			_mcpAuthTokensBySession: new ResourceMap(),
 			_launchOwner: () => URI.parse('ahp-session:/test'),
-			_githubToken: token,
 			_isMcpServerEnabledForSdk: () => true,
 		}) as ICodexGitHubMcpHarness;
 
-		// The GitHub MCP server was a Copilot cloud service: user-configured servers
-		// pass through, and no `github-mcp-server` entry appears, signed in or not.
-		assert.deepStrictEqual({
-			authenticated: createHarness('token')._buildSessionMcpServers({ sessionId: 'authenticated', workingDirectory: URI.file('/work') }),
-			unauthenticated: createHarness(undefined)._buildSessionMcpServers({ sessionId: 'unauthenticated', workingDirectory: URI.file('/work') }),
-		}, {
-			authenticated: { alias: { url: 'https://corp.example.com/mcp/' } },
-			unauthenticated: { alias: { url: 'https://corp.example.com/mcp/' } },
-		});
+		// The GitHub MCP server was a Copilot cloud service: user-configured
+		// servers pass through, and no `github-mcp-server` entry appears.
+		assert.deepStrictEqual(
+			harness._buildSessionMcpServers({ sessionId: 'session-1', workingDirectory: URI.file('/work') }),
+			{ alias: { url: 'https://corp.example.com/mcp/' } },
+		);
 	});
 
 	test('Agent Merge turns omit only GitHub MCP servers', () => {
@@ -655,7 +643,6 @@ suite('CodexAgent', () => {
 			_mcpAuthTokens: new Map(),
 			_mcpAuthTokensBySession: new ResourceMap(),
 			_launchOwner: () => URI.parse('ahp-session:/test'),
-			_githubToken: 'token',
 			_isMcpServerEnabledForSdk: () => true,
 		}) as ICodexGitHubMcpHarness;
 		const session = { sessionId: 'agent-merge', workingDirectory: URI.file('/work') };
@@ -668,64 +655,6 @@ suite('CodexAgent', () => {
 			agentMergeTurn: {
 				'component-explorer': { command: 'npm', args: ['exec', '--', 'component-explorer', 'mcp'] },
 			},
-		});
-	});
-
-	test('clears GitHub credentials when the GitHub endpoint changes', () => {
-		const proxyTokens: string[] = [];
-		let modelRefreshes = 0;
-		let reconciliations = 0;
-		const harness = Object.assign(Object.create(CodexAgent.prototype), {
-			_githubToken: 'token',
-			_connection: { kind: 'ready', proxyHandle: { setToken: (token: string) => proxyTokens.push(token) } },
-			_queueModelRefresh: () => { modelRefreshes++; },
-			_sessions: new Map([['session', {}]]),
-			_reconcileMaterializedCustomizations: async () => { reconciliations++; },
-		}) as ICodexGitHubEndpointChangeHarness & { _githubToken?: string };
-
-		harness._handleGitHubEndpointChange();
-
-		assert.deepStrictEqual({
-			token: harness._githubToken,
-			proxyTokens,
-			modelRefreshes,
-			reconciliations,
-		}, {
-			token: undefined,
-			proxyTokens: [''],
-			modelRefreshes: 1,
-			reconciliations: 1,
-		});
-	});
-
-	test('an endpoint change clears credentials supplied just before it', async () => {
-		const proxyTokens: string[] = [];
-		let reconciliations = 0;
-		const copilotResource = { resource: 'https://api.github.com/copilot_internal/user' };
-		const harness = Object.assign(Object.create(CodexAgent.prototype), {
-			_gitHubEndpointService: { getCopilotResource: () => copilotResource, getRepoResource: () => ({ resource: 'https://api.github.com' }) },
-			_githubToken: undefined,
-			_connection: { kind: 'ready', proxyHandle: { setToken: (token: string) => proxyTokens.push(token) } },
-			_queueModelRefresh: () => { },
-			_sessions: new Map([['session', {}]]),
-			_reconcileMaterializedCustomizations: async () => { reconciliations++; },
-			_logService: new NullLogService(),
-			_refreshProviderConfiguration: async () => { },
-		}) as ICodexAuthenticateHarness & ICodexGitHubEndpointChangeHarness & { _githubToken?: string };
-
-		// Authentication commits synchronously, so a later endpoint change always
-		// wins: no stale credential survives it.
-		await harness.authenticate(copilotResource.resource, 'old-token');
-		harness._handleGitHubEndpointChange();
-
-		assert.deepStrictEqual({
-			token: harness._githubToken,
-			proxyTokens,
-			reconciliations,
-		}, {
-			token: undefined,
-			proxyTokens: ['old-token', ''],
-			reconciliations: 2,
 		});
 	});
 

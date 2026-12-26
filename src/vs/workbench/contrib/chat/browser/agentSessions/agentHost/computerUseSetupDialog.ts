@@ -186,7 +186,7 @@ export class ComputerUseSetupPanel extends Disposable {
 		this._appIconImage = append(this.appIcon, $<HTMLImageElement>('img', { alt: '' }));
 
 		this.element = $('.computer-use-setup');
-		append(this.element, $('p.computer-use-setup-description', undefined, localize('computerUseSetup.description', "Copilot Computer Use needs these permissions to use apps on your Mac.")));
+		append(this.element, $('p.computer-use-setup-description', undefined, localize('computerUseSetup.description', "Computer Use needs these permissions to use apps on your Mac.")));
 
 		const list = append(this.element, $('.computer-use-setup-permissions', { role: 'list', 'aria-label': localize('computerUseSetup.permissions', "Required permissions") }));
 		for (const permission of computerUsePermissions) {

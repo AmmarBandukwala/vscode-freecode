@@ -1137,7 +1137,7 @@ export class CopilotCanvasesWidget extends Disposable implements IAICustomizatio
 		}
 		if (this.activeCanvasOwnerKeys.size === 0) {
 			this.emptyText.textContent = localize('copilotCanvases.noCompatibleChat', "Canvases are only available inside a session");
-			this.emptySubtext.textContent = localize('copilotCanvases.noCompatibleChatDescription', "Select an active Copilot session and then open this Customizations menu again");
+			this.emptySubtext.textContent = localize('copilotCanvases.noCompatibleChatDescription', "Select an active agent session and then open this Customizations menu again");
 			return;
 		}
 		if (this.searchInput.value.trim()) {
@@ -1146,7 +1146,7 @@ export class CopilotCanvasesWidget extends Disposable implements IAICustomizatio
 			return;
 		}
 		this.emptyText.textContent = localize('copilotCanvases.empty', "No Canvases Available");
-		this.emptySubtext.textContent = localize('copilotCanvases.emptyDescription', "None of the current Copilot chats provide any Canvases.");
+		this.emptySubtext.textContent = localize('copilotCanvases.emptyDescription', "None of the current agent chats provide any Canvases.");
 	}
 
 	private async setExtensionEnabled(item: ICopilotCanvasExtensionItem, enabled: boolean): Promise<void> {

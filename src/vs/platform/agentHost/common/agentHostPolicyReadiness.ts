@@ -61,13 +61,13 @@ export function getAgentHostPolicyGapImpact(policyName: string): string {
 		case 'ChatStrictPluginOnlyCustomization':
 			return localize('policyGap.customizations', "Copilot managed settings restrict runtime discovery, including executable Copilot extensions, but values delivered only through VS Code policy do not reach those paths and standalone instructions still lack equivalent runtime coverage.");
 		case 'ChatHooks':
-			return localize('policyGap.hooks', "Copilot sessions skip repository, user, plugin and custom agent hooks, but still run hooks set by Copilot managed policy and the hooks of plugins it requires, which Local does not run.");
+			return localize('policyGap.hooks', "Agent Host sessions skip repository, user, plugin and custom agent hooks, but still run hooks set by managed policy and the hooks of plugins it requires, which Local does not run.");
 		case 'ChatAllowManagedHooksOnly':
 			return localize('policyGap.managedHooks', "Shared prompt discovery filters hooks, but the VS Code-only requirement is not delivered to runtime file hooks. Runtime-native managed-hook and SDK callback behavior needs separate verification.");
 		case 'ChatAgentMode':
 			return localize('policyGap.agentMode', "Agent Host session targets can remain available in the editor even when agent mode is disabled by policy.");
 		case 'CopilotOtelProtocol':
-			return localize('policyGap.otelProtocol', "For this local Copilot/VS Code policy diagnostic, inherited OTLP protocol configuration can still override an active collector exporter. It does not certify remote hosts or independently fetched runtime policy.");
+			return localize('policyGap.otelProtocol', "For this local Agent Host/VS Code policy diagnostic, inherited OTLP protocol configuration can still override an active collector exporter. It does not certify remote hosts or independently fetched runtime policy.");
 		case 'CopilotOtelCaptureIdentity':
 			return localize('policyGap.otelIdentity', "The Agent Host pipeline honors identity capture and suppression. Authenticated runtime account attribution still requires a runtime update and end-to-end verification; direct runtime exports use their own identity controls.");
 		case 'CopilotOtelHeaders':

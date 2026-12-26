@@ -75,7 +75,7 @@ An administrator who accepts that boundary can permit one or both third-party ha
 { "vscode": { "allowedHarnesses": ["claude", "codex"] } }
 ```
 
-- The list covers only `claude` and `codex`. Copilot and Local are unaffected.
+- The list covers only `claude` and `codex`. Local is unaffected.
 - If the list is absent, the host denies both harnesses when governance is active. A present list replaces that block: it permits the harnesses it names and denies the others, so `[]` denies both even without other managed settings.
 - A permitted harness is exempt only from the host's governance-presence block. The host still denies it if `vscode.temporaryAllowLocalHarness` is `false`; client settings, rollout defaults, editor preferences, device policy, account and AI gates, preview entitlement, and SDK availability still apply independently.
 - **Permitting a harness does not govern it.** Claude and Codex do not receive or enforce Copilot runtime managed settings (permissions, sandbox, MCP and plugin controls, telemetry). The list records that the administrator accepts this; it does not extend enforcement.

@@ -316,7 +316,7 @@ export class EmbeddedMarketplaceDetail extends Disposable {
 				secondary: true,
 				buttonSecondaryBackground: 'transparent',
 				supportIcons: true,
-				ariaLabel: localize('marketplaceDetail.runQueryAria', "Install {0} and start a new Copilot session with prompt: {1}", resource.displayName, query),
+				ariaLabel: localize('marketplaceDetail.runQueryAria', "Install {0} and start a new agent session with prompt: {1}", resource.displayName, query),
 			}));
 			button.label = query;
 			button.element.classList.add('marketplace-detail-query-button');
@@ -331,7 +331,7 @@ export class EmbeddedMarketplaceDetail extends Disposable {
 				try {
 					await this.ensureInstalled(resource);
 					await this.options.runPrompt(query);
-					status(localize('marketplaceDetail.promptStartedStatus', "Started a new Copilot session with {0}.", resource.displayName));
+					status(localize('marketplaceDetail.promptStartedStatus', "Started a new agent session with {0}.", resource.displayName));
 				} catch (error) {
 					this.notificationService.error(localize('marketplaceDetail.runPromptError', "Could not run the prompt with {0}. {1}", resource.displayName, getErrorMessage(error)));
 				} finally {

@@ -2,7 +2,6 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
-
 import assert from 'assert';
 import { writeFileSync } from 'fs';
 import type { AddressInfo } from 'net';
@@ -11,7 +10,7 @@ import { retry } from '../../../../../../base/common/async.js';
 import { join } from '../../../../../../base/common/path.js';
 import { joinPath } from '../../../../../../base/common/resources.js';
 import { URI } from '../../../../../../base/common/uri.js';
-import { AGENT_HOST_DEBUG_LOGS_CHUNK_BYTES, AGENT_HOST_DEBUG_LOGS_MAX_ENTRIES, type IAgentHostManagedSettingsDiagnostics, type IAgentHostNetworkDiagnosticsInfo, type IAgentHostNetworkFetchResult } from '../../../../common/agentService.js';
+import { AGENT_HOST_DEBUG_LOGS_CHUNK_BYTES, AGENT_HOST_DEBUG_LOGS_MAX_ENTRIES, type IAgentHostNetworkDiagnosticsInfo, type IAgentHostNetworkFetchResult } from '../../../../common/agentService.js';
 import { AgentHostProxyConfigKey } from '../../../../common/agentHostSchema.js';
 import { CollectAgentHostDebugLogsExtensionMethod, GetAgentHostSessionStateFileExtensionMethod, ReadAgentHostDebugLogsChunkExtensionMethod, type IAgentHostExtensionCommandMap } from '../../../../common/agentHostExtensionProtocol.js';
 import { type SubscribeResult } from '../../../../common/state/protocol/commands.js';
@@ -21,7 +20,7 @@ import { ROOT_STATE_URI } from '../../../../common/state/sessionState.js';
 import { createRealSession, driveTurnToCompletion } from '../harness/agentHostE2ETestHarness.js';
 import { vscodeAgentHostTarget } from '../harness/agentHostTarget.js';
 import { getActionEnvelope, isActionNotification } from '../../serverIntegrationTestHelpers.js';
-import { conformanceTest, providerHostOnlyTest, type IAgentHostE2ETestContext } from './e2eTestContext.js';
+import { conformanceTest, type IAgentHostE2ETestContext } from './e2eTestContext.js';
 import { createTestDirectory } from '../harness/testDirectories.js';
 
 type DebugLogsArtifactResult = IAgentHostExtensionCommandMap[typeof CollectAgentHostDebugLogsExtensionMethod]['result'];
@@ -432,32 +431,6 @@ export function defineManagementExtensionTests(context: IAgentHostE2ETestContext
 		});
 	});
 
-	if (config.provider === 'copilotcli') {
-		providerHostOnlyTest(context, 'managed settings diagnostics expose the provider snapshot', async function () {
-			await initializeClient('managed-settings-snapshot');
-			const result = await context.client.call<readonly IAgentHostManagedSettingsDiagnostics[]>('getManagedSettingsDiagnostics');
-			const provider = result.find(entry => entry.provider === config.provider);
-
-			assert.deepStrictEqual({
-				hasProvider: provider !== undefined,
-				hasSnapshot: provider?.snapshot !== undefined,
-				hasError: provider?.error !== undefined,
-				sourceIsValid: provider?.snapshot !== undefined && ['server', 'device', 'client', 'policyHelper', 'mixed', 'none'].includes(provider.snapshot.source),
-				managedKeysAreArray: Array.isArray(provider?.snapshot?.managedKeys),
-				layersAreArray: Array.isArray(provider?.snapshot?.layers),
-				diagnosticsAreArray: Array.isArray(provider?.snapshot?.diagnostics),
-			}, {
-				hasProvider: true,
-				hasSnapshot: true,
-				hasError: false,
-				sourceIsValid: true,
-				managedKeysAreArray: true,
-				layersAreArray: true,
-				diagnosticsAreArray: true,
-			});
-		});
-	}
-
 	if (context.tier === 'parity') {
 		test('materialized provider exposes its supported management artifacts', async function () {
 			this.timeout(180_000);
@@ -466,42 +439,18 @@ export function defineManagementExtensionTests(context: IAgentHostE2ETestContext
 			const sessionUri = await createRealSession(context.client, config, `provider-management-${config.provider}`, createdSessions, URI.file(workspace));
 			await driveTurnToCompletion(context.client, sessionUri, 'turn-provider-management', 'Reply exactly "ready".', 1);
 
-			const expectsCopilotArtifacts = config.provider === 'copilotcli';
 			const debugLogs = await collectDebugLogs('archive', sessionUri);
-			const stateFile = expectsCopilotArtifacts
-				? await retry(async () => {
-					const result = await context.client.call<SessionStateFileResult>(GetAgentHostSessionStateFileExtensionMethod, { session: sessionUri });
-					assert.ok(result.resource);
-					return result;
-				}, 50, 20)
-				: await context.client.call<SessionStateFileResult>(GetAgentHostSessionStateFileExtensionMethod, { session: sessionUri });
+			const stateFile = await context.client.call<SessionStateFileResult>(GetAgentHostSessionStateFileExtensionMethod, { session: sessionUri });
 			const chunk = await readDebugLogsChunk(debugLogs.resource, 0);
 
 			assert.deepStrictEqual({
 				hasStateFile: stateFile.resource !== undefined,
 				archiveReadable: Buffer.from(chunk.data, 'base64').byteLength > 0,
 			}, {
-				hasStateFile: expectsCopilotArtifacts,
+				hasStateFile: false,
 				archiveReadable: true,
 			});
 		});
 
-		if (config.provider === 'copilotcli') {
-			providerHostOnlyTest(context, 'materialized Copilot debug collection includes process log', async function () {
-				const workspace = createTestDirectory(join(tmpdir(), 'ahp-copilot-debug-logs-'));
-				tempDirs.push(workspace);
-				const sessionUri = await createRealSession(context.client, config, 'copilot-debug-logs', createdSessions, URI.file(workspace));
-
-				const debugLogs = await collectDebugLogs('archive', sessionUri);
-
-				assert.deepStrictEqual({
-					providerLogsIncluded: debugLogs.providerLogsIncluded,
-					hasProcessLog: debugLogs.entries.some(entry => entry.path === 'process.log' && entry.size > 0),
-				}, {
-					providerLogsIncluded: true,
-					hasProcessLog: true,
-				});
-			}, context.runHostOnlyKnownIssueTests);
-		}
 	}
 }

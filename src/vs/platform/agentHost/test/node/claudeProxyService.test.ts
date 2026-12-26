@@ -202,7 +202,6 @@ function createProxyService(local?: FakeLocalMessagesUpstream, byok?: FakeByokMe
 	return new ClaudeProxyService(new NullLogService(), local ?? new FakeLocalMessagesUpstream(), byok ?? new FakeByokMessagesUpstream());
 }
 
-const TOKEN = 'gh-test-token';
 
 // #endregion
 
@@ -218,7 +217,7 @@ suite('ClaudeProxyService', () => {
 			const local = new FakeLocalMessagesUpstream();
 			const byok = new FakeByokMessagesUpstream();
 			const service = createProxyService(local, byok);
-			const handle = await service.start(TOKEN);
+			const handle = await service.start();
 			try {
 				return await fn(handle, local, byok);
 			} finally {
@@ -331,7 +330,7 @@ suite('ClaudeProxyService', () => {
 
 		test('GET / → 200 ok, no auth required', async () => {
 			const service = store.add(createProxyService());
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchJson(`${handle.baseUrl}/`);
 			assert.strictEqual(res.status, 200);
 			assert.strictEqual(res.body, 'ok');
@@ -339,7 +338,7 @@ suite('ClaudeProxyService', () => {
 
 		test('POST /v1/messages/count_tokens → 501 api_error', async () => {
 			const service = store.add(createProxyService());
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages/count_tokens`, {
 				method: 'POST',
 				headers: { 'Authorization': `Bearer ${handle.nonce}.s` },
@@ -355,7 +354,7 @@ suite('ClaudeProxyService', () => {
 
 		test('GET /something-else → 404 not_found_error', async () => {
 			const service = store.add(createProxyService());
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchJson(`${handle.baseUrl}/v2/whatever`, {
 				headers: { 'Authorization': `Bearer ${handle.nonce}.s` },
 			});
@@ -374,7 +373,7 @@ suite('ClaudeProxyService', () => {
 
 		test('serves the intentionally empty Anthropic catalog', async () => {
 			const service = store.add(createProxyService());
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchJson(`${handle.baseUrl}/v1/models`, {
 				headers: { 'Authorization': `Bearer ${handle.nonce}.s` },
 			});
@@ -398,7 +397,7 @@ suite('ClaudeProxyService', () => {
 			const local = new FakeLocalMessagesUpstream();
 			const byok = new FakeByokMessagesUpstream();
 			const service = store.add(createProxyService(local, byok));
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
 				headers: {
@@ -429,7 +428,7 @@ suite('ClaudeProxyService', () => {
 			const byok = new FakeByokMessagesUpstream();
 			byok.serves = () => true;
 			const service = store.add(createProxyService(local, byok));
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
 				headers: {
@@ -451,7 +450,7 @@ suite('ClaudeProxyService', () => {
 			const local = new FakeLocalMessagesUpstream();
 			local.serves = () => true;
 			const service = store.add(createProxyService(local));
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
 				headers: {
@@ -470,7 +469,7 @@ suite('ClaudeProxyService', () => {
 			local.contentType = 'application/json';
 			local.sse = JSON.stringify({ type: 'error', error: { type: 'not_found_error', message: 'MAI Code is not loaded.' } });
 			const service = store.add(createProxyService(local));
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
 				headers: {
@@ -488,7 +487,7 @@ suite('ClaudeProxyService', () => {
 			local.serves = () => true;
 			local.respondError = new Error('bridge exploded');
 			const service = store.add(createProxyService(local));
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
 				headers: {
@@ -518,7 +517,7 @@ suite('ClaudeProxyService', () => {
 			const local = new FakeLocalMessagesUpstream();
 			local.serves = id => id?.startsWith('vscode-on-device/') ?? false;
 			const service = store.add(createProxyService(local, byok));
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
 				headers: {
@@ -541,7 +540,7 @@ suite('ClaudeProxyService', () => {
 			const byok = new FakeByokMessagesUpstream();
 			byok.serves = () => true;
 			const service = store.add(createProxyService(undefined, byok));
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
 				headers: {
@@ -559,7 +558,7 @@ suite('ClaudeProxyService', () => {
 			const byok = new FakeByokMessagesUpstream();
 			byok.serves = () => true;
 			const service = store.add(createProxyService(local, byok));
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
 				headers: {
@@ -577,7 +576,7 @@ suite('ClaudeProxyService', () => {
 			byok.serves = () => true;
 			byok.respondError = new Error('renderer went away');
 			const service = store.add(createProxyService(undefined, byok));
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
 				headers: {
@@ -593,48 +592,13 @@ suite('ClaudeProxyService', () => {
 
 	// #endregion
 
-	// #region Credits reporting
-
-	suite('Credits reporting', () => {
-
-		test('onDidReportCredits stays quiet for local and BYOK upstreams', async () => {
-			const local = new FakeLocalMessagesUpstream();
-			local.serves = () => true;
-			const byok = new FakeByokMessagesUpstream();
-			byok.serves = () => true;
-			const service = store.add(createProxyService(local, byok));
-			const reports: { sessionId: string; totalNanoAiu: number }[] = [];
-			store.add(service.onDidReportCredits(e => reports.push(e)));
-			const handle = store.add(await service.start(TOKEN));
-			await fetchJson(`${handle.baseUrl}/v1/messages`, {
-				method: 'POST',
-				headers: {
-					'Authorization': `Bearer ${handle.nonce}.sess-42`,
-					'Content-Type': 'application/json',
-				},
-				body: JSON.stringify({ model: 'vscode-on-device/mai-code', messages: [], max_tokens: 8, stream: true }),
-			});
-			await fetchJson(`${handle.baseUrl}/v1/messages`, {
-				method: 'POST',
-				headers: {
-					'Authorization': `Bearer ${handle.nonce}.sess-7`,
-					'Content-Type': 'application/json',
-				},
-				body: JSON.stringify({ model: 'ollama/qwen3-coder', messages: [], max_tokens: 8 }),
-			});
-			assert.deepStrictEqual(reports, []);
-		});
-	});
-
-	// #endregion
-
 	// #region Body validation
 
 	suite('Body validation', () => {
 
 		test('non-JSON body → 400', async () => {
 			const service = store.add(createProxyService());
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
 				headers: {
@@ -650,7 +614,7 @@ suite('ClaudeProxyService', () => {
 
 		test('missing model field → 400', async () => {
 			const service = store.add(createProxyService());
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
 				headers: {
@@ -664,7 +628,7 @@ suite('ClaudeProxyService', () => {
 
 		test('missing messages field → 400', async () => {
 			const service = store.add(createProxyService());
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
 				headers: {
@@ -693,7 +657,7 @@ suite('ClaudeProxyService', () => {
 				'event: message_stop\ndata: {"type":"message_stop"}\n\n',
 			].join('');
 			const service = store.add(createProxyService(local));
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 			const res = await fetchSse(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',
 				headers: {
@@ -760,7 +724,7 @@ suite('ClaudeProxyService', () => {
 				},
 			};
 			const service = store.add(new ClaudeProxyService(new NullLogService(), local, new FakeByokMessagesUpstream()));
-			const handle = store.add(await service.start(TOKEN));
+			const handle = store.add(await service.start());
 
 			const u = new URL(`${handle.baseUrl}/v1/messages`);
 			const httpMod = await getHttp();
@@ -821,7 +785,7 @@ suite('ClaudeProxyService', () => {
 				},
 			};
 			const service = new ClaudeProxyService(new NullLogService(), local, new FakeByokMessagesUpstream());
-			const handle = await service.start(TOKEN);
+			const handle = await service.start();
 
 			const inflight = fetchJson(`${handle.baseUrl}/v1/messages`, {
 				method: 'POST',

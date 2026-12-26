@@ -85,8 +85,7 @@ export interface IAgentHostPrewarmCandidate {
  * keeps the isolation choice local until Send (the Agents window) never
  * creates such a draft: it creates the draft in the picked folder even when
  * the user picked a worktree, so the draft warms as a folder draft, and a
- * worktree send discards that warm launch and starts cold in the worktree
- * (see `CopilotAgent._takeEarlyLaunch`).
+ * worktree send discards that warm launch and starts cold in the worktree.
  *
  * Once warming, the draft is kept warm while the user composes. Its client
  * syncs the composer to the draft's default chat (`chat/draftChanged`). Each

@@ -6,9 +6,9 @@
 /*
  * Extracts the explicit AI-written text chunks from a file-edit tool's
  * input payload. Both Claude (via @anthropic-ai/claude-agent-sdk) and
- * Copilot CLI (via @microsoft/copilot-sdk) accept canonical tool schemas
+ * the Copilot CLI accept canonical tool schemas
  * whose shapes we can read structurally — Claude uses PascalCase names
- * (`Write`, `Edit`, `MultiEdit`) with `_string` fields, Copilot uses
+ * (`Write`, `Edit`, `MultiEdit`) with `_string` fields, the Copilot CLI uses
  * snake_case (`create`, `edit`, `str_replace`, `insert`,
  * `str_replace_editor` command-dispatched, `apply_patch` /
  * `git_apply_patch` V4A patch body) with `_str` / `file_text` fields.
@@ -18,7 +18,7 @@
  * branch checks the value shape before reading.
  *
  * Coverage invariant: every tool the agent host currently treats as a
- * file-edit tool (`isClaudeFileEditTool`, `isEditTool` in Copilot) has
+ * file-edit tool (`isClaudeFileEditTool`) has
  * a matching case below — so in practice every edit gets chunked
  * scoring. The whole-file fallback is a safety net for SDK shape drift
  * (a tool input changes shape) and for newly added tools (a new edit
@@ -139,10 +139,8 @@ function readStrReplaceEditor(input: unknown): string[] {
 }
 
 /**
- * Headers of the V4A patch format the Copilot `apply_patch` tool
- * accepts. Mirrors {@link copilotToolDisplay.APPLY_PATCH_FILE_HEADERS};
- * kept duplicated here so this module stays free of cross-provider
- * imports.
+ * Headers of the V4A patch format the Copilot CLI `apply_patch` tool
+ * accepts.
  */
 const APPLY_PATCH_FILE_HEADERS = [
 	/^\s*\*\*\*\s+Update File:\s*(.+?)\s*$/,

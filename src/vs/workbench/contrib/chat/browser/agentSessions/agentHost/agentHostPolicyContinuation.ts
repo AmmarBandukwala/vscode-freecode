@@ -60,7 +60,7 @@ type Continuation = {
 	);
 
 function continuationFailedMessage(): string {
-	return localize('agentHost.policyContinuation.failed', "Couldn't continue this conversation in Copilot. Your original conversation is still available.");
+	return localize('agentHost.policyContinuation.failed', "Couldn't continue this conversation in the Agent Host. Your original conversation is still available.");
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -127,7 +127,7 @@ export class AgentHostPolicyContinuationService extends Disposable implements IA
 		};
 		ensureSourceCurrent();
 		if (!await this._chatSessionsService.canResolveChatSession(SessionType.AgentHostCopilot)) {
-			throw new Error(localize('agentHost.policyContinuation.unavailable', "Copilot Agent Host is not available. Your original conversation is still available."));
+			throw new Error(localize('agentHost.policyContinuation.unavailable', "The Agent Host is not available. Your original conversation is still available."));
 		}
 		ensureSourceCurrent();
 		const saved = await readAgentHostSavedChat(resource, this._connection, this._connections, CancellationToken.None);
@@ -177,7 +177,7 @@ export class AgentHostPolicyContinuationService extends Disposable implements IA
 					}
 					if (!await this._workspaceTrustRequestService.requestResourcesTrust({
 						uri,
-						message: localize('agentHost.policyContinuation.trust', "Copilot will be able to read files, run commands, and make changes in this folder."),
+						message: localize('agentHost.policyContinuation.trust', "The Agent Host will be able to read files, run commands, and make changes in this folder."),
 					})) {
 						return;
 					}
@@ -201,7 +201,7 @@ export class AgentHostPolicyContinuationService extends Disposable implements IA
 		}
 		try {
 			if (destination.state === 'created' && modelRef.object.getRequests().length < destination.turnCount) {
-				throw new Error(localize('agentHost.policyContinuation.historyMissing', "Copilot hasn't loaded the copied conversation yet. Try again to open it. Your original conversation is still available."));
+				throw new Error(localize('agentHost.policyContinuation.historyMissing', "The Agent Host hasn't loaded the copied conversation yet. Try again to open it. Your original conversation is still available."));
 			}
 			ensureSourceCurrent();
 			if (this._destinations.get(resource) !== destination) {
@@ -243,7 +243,7 @@ export class AgentHostPolicyContinuationService extends Disposable implements IA
 			...(workspace.suggestedDirectories.length ? [{ id: 'project', label: localize('agentHost.policyContinuation.project', "Use Project Folders"), description: workspace.suggestedDirectories.map(uri => uri.fsPath).join(', ') }] : []),
 			{ id: 'browse', label: localize('agentHost.policyContinuation.chooseFolder', "Choose Another Folder...") },
 		], {
-			title: localize('agentHost.policyContinuation.title', "Continue in Copilot"),
+			title: localize('agentHost.policyContinuation.title', "Continue in Agent Host"),
 			placeHolder: localize('agentHost.policyContinuation.workspace', "Choose an independent workspace. Uncommitted files stay in the original checkout."),
 		});
 		if (!choice) {
@@ -304,7 +304,7 @@ export class AgentHostPolicyContinuationService extends Disposable implements IA
 
 export class ContinueAgentHostChatInCopilotAction extends Action2 {
 	constructor() {
-		super({ id: CONTINUE_AGENT_HOST_CHAT_IN_COPILOT_ACTION_ID, title: localize2('agentHost.policyContinuation.action', "Continue in Copilot"), f1: false });
+		super({ id: CONTINUE_AGENT_HOST_CHAT_IN_COPILOT_ACTION_ID, title: localize2('agentHost.policyContinuation.action', "Continue in Agent Host"), f1: false });
 	}
 
 	override run(accessor: ServicesAccessor, resource: unknown): Promise<void> {

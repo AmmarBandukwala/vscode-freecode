@@ -112,7 +112,7 @@ suite('MCP - expandEnvironmentVariablesInLaunch', () => {
 		});
 	});
 
-	test('remote: leaves URLs that the Copilot runtime rejects unexpanded, but still expands header values', () => {
+	test('remote: leaves URLs that the agent runtime rejects unexpanded, but still expands header values', () => {
 		const env = { HOST: 'mcp.example.com', PORT: '8443', BASE: 'https://base.example.com', SCHEME: 'https', TOKEN: 'tok' };
 		const urls = [
 			'https://${HOST:-example.com}/mcp',

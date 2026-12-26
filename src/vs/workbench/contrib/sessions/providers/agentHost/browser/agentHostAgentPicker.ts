@@ -10,7 +10,7 @@ import { Disposable, DisposableStore, IDisposable } from '../../../../../../base
 import { disposableTimeout } from '../../../../../../base/common/async.js';
 import { autorun, derived, IObservable, IReader, observableFromEvent, observableSignalFromEvent } from '../../../../../../base/common/observable.js';
 import { isEqual } from '../../../../../../base/common/resources.js';
-import { parseCopilotAgentSlashCommand } from '../../../../../../platform/agentHost/common/copilotAgentSlashCommand.js';
+import { parseAgentSlashCommand } from '../../../../../../platform/agentHost/common/agentSlashCommand.js';
 import { COPILOT_CLI_AGENT_PROVIDER_ID } from '../../../../../../platform/agentHost/common/agent.js';
 import { toAgentHostChatHarness } from '../../../../../../platform/agentHost/common/agentHostChatProviders.js';
 import * as nls from '../../../../../../nls.js';
@@ -244,7 +244,7 @@ export class AgentHostAgentPickerContribution extends Disposable implements IWor
 			id: AgentHostAgentPickerContribution.ID,
 			tryHandle: async ({ sessionResource, input: query, sessionId }) => {
 				// `/agent <name>` is a host command; only a bare `/agent` opens this picker.
-				const opensPicker = parseCopilotAgentSlashCommand(query)?.trim() === '';
+				const opensPicker = parseAgentSlashCommand(query)?.trim() === '';
 				const focused = opensPicker ? focusedSessionHostService.focusedHost.get() : undefined;
 				const focusedSession = focused?.session.get();
 				const focusedChat = focused?.chat.get();

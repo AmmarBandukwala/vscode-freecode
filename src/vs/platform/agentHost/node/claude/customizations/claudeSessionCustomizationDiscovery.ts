@@ -118,9 +118,9 @@ function findCustomizationBucket(uri: URI, workspaceBuckets: readonly ICustomiza
  * {@link DirectoryCustomization} containers (the protocol's `Customization`
  * union has no bare agent/skill/rule member), one container per (scope, kind):
  * the container `uri` is the real `<scope>/.claude/<sub>` directory so the
- * workbench derives the "Workspace" vs "User" label from it (mirroring
- * CopilotAgent). Each child carries its real source-file `uri` so the
- * workbench can open it for editing. MCP servers are top-level entries.
+ * workbench derives the "Workspace" vs "User" label from it. Each child
+ * carries its real source-file `uri` so the workbench can open it for
+ * editing. MCP servers are top-level entries.
  */
 export function mapDiscoveredCustomizations(
 	discovered: readonly (IParsedAgent | IParsedSkill | IParsedRule)[],

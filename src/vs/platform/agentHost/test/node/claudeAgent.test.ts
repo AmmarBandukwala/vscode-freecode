@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { AccountInfo, AgentInfo, ForkSessionOptions, ForkSessionResult, GetSessionMessagesOptions, McpSdkServerConfigWithInstance, McpServerStatus, ModelInfo, Options, PermissionMode, Query, SDKControlInterruptResponse, SDKMessage, SDKSessionInfo, SDKUserMessage, SdkMcpToolDefinition, SessionMessage, SessionMutationOptions, Settings, SlashCommand, WarmQuery } from '@anthropic-ai/claude-agent-sdk';
+import type { AgentInfo, ForkSessionOptions, ForkSessionResult, GetSessionMessagesOptions, McpSdkServerConfigWithInstance, McpServerStatus, Options, PermissionMode, Query, SDKControlInterruptResponse, SDKMessage, SDKSessionInfo, SDKUserMessage, SdkMcpToolDefinition, SessionMessage, SessionMutationOptions, Settings, SlashCommand, WarmQuery } from '@anthropic-ai/claude-agent-sdk';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import assert from 'assert';
@@ -31,7 +31,7 @@ import { DeferredPromise, timeout } from '../../../../base/common/async.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import { constObservable, waitForState } from '../../../../base/common/observable.js';
+import { constObservable } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid, isUUID } from '../../../../base/common/uuid.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
@@ -59,8 +59,7 @@ import { CustomizationLoadStatus, CustomizationType, MessageAttachmentKind, Mess
 import { McpServerStatus as McpCustomizationServerStatus, type ChildCustomization, type CustomizationEnablement, type McpServerCustomization } from '../../common/state/protocol/channels-session/state.js';
 import { buildNonPtyShellTerminalUri } from '../../common/nonPtyShellTerminalUri.js';
 import { ISessionDataService } from '../../common/sessionDataService.js';
-import { AHP_AUTH_REQUIRED, ProtocolError } from '../../common/state/sessionProtocol.js';
-import { ChatOriginKind, CustomizationEnablementKind, ProtectedResourceMetadata, ChatInputAnswerState, ChatInputAnswerValueKind, ToolCallStatus, type SessionConfigState, type ChatInputRequest, type ToolCallResult, type ToolDefinition } from '../../common/state/protocol/state.js';
+import { ChatOriginKind, CustomizationEnablementKind, ChatInputAnswerState, ChatInputAnswerValueKind, ToolCallStatus, type SessionConfigState, type ChatInputRequest, type ToolCallResult, type ToolDefinition } from '../../common/state/protocol/state.js';
 import { SessionServerToolName } from '../../common/serverToolNames.js';
 import { serverToolAllowList } from '../../node/claude/claudeServerToolMcpServer.js';
 import { moveSessionToolDefinition } from '../../node/shared/sessionMoveTools.js';
@@ -82,8 +81,8 @@ import { AgentHostLaunchKind } from '../../common/agentHostTelemetry.js';
 import { TestAgentHostStartupTelemetryService } from './testAgentHostStartupTelemetryService.js';
 import { IAgentPluginManager, ISyncedCustomization } from '../../common/agentPluginManager.js';
 import { makeMcpServerCustomization } from '../../../agentPlugins/common/pluginParsers.js';
-import { ClaudeAgent, fromSdkModelInfo } from '../../node/claude/claudeAgent.js';
-import { CLAUDE_PROVIDER_ANTHROPIC, CLAUDE_PROVIDER_COPILOT } from '../../common/claudeProviders.js';
+import { ClaudeAgent } from '../../node/claude/claudeAgent.js';
+import { CLAUDE_PROVIDER_COPILOT } from '../../common/claudeProviders.js';
 import { toClaudeModelSelectionId } from '../../node/claude/claudeModelSelection.js';
 import { ClaudeAgentSession } from '../../node/claude/claudeAgentSession.js';
 import { readClaudePermissionMode } from '../../node/claude/claudeSessionPermissionMode.js';
@@ -95,7 +94,7 @@ import { AGENT_SDK_SETUP_DOWNLOAD_REQUEST_KEY, AGENT_SDK_SETUP_RELOAD_REQUEST_KE
 import { IAgentSdkDownloader } from '../../node/agentSdkDownloader.js';
 import { RecordingAgentSdkDownloader } from './testAgentSdkDownloader.js';
 import { PendingRequestRegistry } from '../../common/pendingRequestRegistry.js';
-import { IClaudeProxyCreditsReport, IClaudeProxyHandle, IClaudeProxyService } from '../../node/claude/claudeProxyService.js';
+import { IClaudeProxyHandle, IClaudeProxyService } from '../../node/claude/claudeProxyService.js';
 import { resolvePromptToContentBlocks } from '../../node/claude/claudePromptResolver.js';
 import { AGENT_MERGE_GITHUB_TOOL_RESTRICTION } from '../../node/shared/agentMergeToolRestrictions.js';
 import { createAgentChatContext } from '../../node/agentChatContext.js';
@@ -112,10 +111,6 @@ const fakeModelCatalogService: IModelCatalogService = { _serviceBrand: undefined
 
 
 // #region Test fakes
-
-interface IStartCall {
-	readonly token: string;
-}
 
 function reducerBackedEnablementChangeEvent(stateManager: AgentHostStateManager): Event<{ sessions: readonly string[] }> {
 	return Event.map(
@@ -355,34 +350,32 @@ class FakeAgentPluginManager implements IAgentPluginManager {
 class FakeClaudeProxyService implements IClaudeProxyService {
 	declare readonly _serviceBrand: undefined;
 
-	readonly startCalls: IStartCall[] = [];
+	/** One entry per `start()` call; the nonce the fake returned for it. */
+	readonly startCalls: string[] = [];
 	disposeCount = 0;
 
 	/**
 	 * When set, {@link start} rejects with this error instead of returning a
-	 * handle — models a transient proxy-startup failure. The token is still
-	 * recorded in {@link startCalls} before the throw so tests can assert the
-	 * attempt was made.
+	 * handle — models a transient proxy-startup failure. The attempt is still
+	 * recorded in {@link startCalls} before the throw so tests can assert it
+	 * was made.
 	 */
 	startError: Error | undefined;
 
-	/** Tests fire this to simulate a per-request CAPI credits report. */
-	readonly onDidReportCreditsEmitter = new Emitter<IClaudeProxyCreditsReport>();
-	readonly onDidReportCredits: Event<IClaudeProxyCreditsReport> = this.onDidReportCreditsEmitter.event;
-
-	async start(token: string): Promise<IClaudeProxyHandle> {
-		this.startCalls.push({ token });
+	async start(): Promise<IClaudeProxyHandle> {
+		const nonce = `nonce-${this.startCalls.length + 1}`;
+		this.startCalls.push(nonce);
 		if (this.startError) {
 			throw this.startError;
 		}
 		return {
 			baseUrl: 'http://127.0.0.1:0',
-			nonce: `nonce-for-${token}`,
+			nonce,
 			dispose: () => { this.disposeCount++; },
 		};
 	}
 
-	dispose(): void { this.onDidReportCreditsEmitter.dispose(); }
+	dispose(): void { /* no-op */ }
 }
 
 class FakeAgentHostAuthenticationService extends mock<IAgentHostAuthenticationService>() {
@@ -510,57 +503,8 @@ class FakeClaudeAgentSdkService implements IClaudeAgentSdkService {
 	mcpServerStatusResult: McpServerStatus[] | undefined = undefined;
 	mcpToggleGate: Promise<void> | undefined;
 
-	/** Phase 19 — programmable native model enumeration. */
-	supportedModelsResult: ModelInfo[] = [];
-	supportedModelsCallCount = 0;
-	readonly supportedModelsOptions: Options[] = [];
-
-	/**
-	 * Programmable `accountInfo()` report. Defaults to the shape measured on a
-	 * machine with nothing configured, so a test that does not opt in gets the
-	 * honest "no account" answer; {@link NATIVE_ACCOUNT} is the opt-in.
-	 */
-	accountInfoResult: AccountInfo = { tokenSource: 'none', apiProvider: 'firstParty' };
-	accountInfoCallCount = 0;
-
-	private readonly _onDidRecordCall = new Emitter<void>();
-
-	/** Called by {@link FakeQuery} after it counts a `supportedModels` or `accountInfo` call. */
-	fireDidRecordCall(): void {
-		this._onDidRecordCall.fire();
-	}
-
-	/**
-	 * Resolves once `condition` holds. It is checked now and again after each
-	 * counted `supportedModels` and `accountInfo` call.
-	 */
-	async waitForCalls(condition: () => boolean): Promise<void> {
-		if (!condition()) {
-			await Event.toPromise(Event.filter(this._onDidRecordCall.event, () => condition()));
-		}
-	}
-
-	/**
-	 * Optional gate awaited by {@link FakeQuery.supportedModels} before it
-	 * resolves. Lets a test park the native half of a merged refresh mid-flight
-	 * (the call is counted before the await, so `supportedModelsCallCount`-based
-	 * waits still fire) to stage a refresh race. Resolves immediately when
-	 * undefined.
-	 */
-	supportedModelsGate: Promise<void> | undefined;
-
-	/**
-	 * Programmable rejection for the native half of a merged refresh. Distinct
-	 * from a *fulfilled* empty enumeration, which is an honest "no native models";
-	 * a rejection is "we could not find out".
-	 */
-	supportedModelsRejection: Error | undefined;
-
 	/** All warm queries produced by {@link startup}. Last entry is the most recent. */
 	readonly warmQueries: FakeWarmQuery[] = [];
-
-	/** All queries produced by {@link query} (native model enumeration). */
-	readonly enumerationQueries: FakeQuery[] = [];
 
 	/**
 	 * Programmable rejection for {@link listSessions}. Set per test to
@@ -726,18 +670,6 @@ class FakeClaudeAgentSdkService implements IClaudeAgentSdkService {
 		const warm = new FakeWarmQuery(this);
 		this.warmQueries.push(warm);
 		return warm;
-	}
-
-	async query(params: { prompt: string | AsyncIterable<SDKUserMessage>; options?: Options }): Promise<Query> {
-		if (params.options) {
-			this.supportedModelsOptions.push(params.options);
-		}
-		if (typeof params.prompt === 'string') {
-			throw new Error('FakeClaudeAgentSdkService.query: enumeration always passes an AsyncIterable prompt');
-		}
-		const query = new FakeQuery(params.prompt, this);
-		this.enumerationQueries.push(query);
-		return query;
 	}
 
 	/**
@@ -932,15 +864,7 @@ class FakeQuery implements AsyncGenerator<SDKMessage, void> {
 	supportedCommands(): never {
 		return Promise.resolve(this._sdk.supportedCommandsResult) as never;
 	}
-	supportedModels(): Promise<ModelInfo[]> {
-		this._sdk.supportedModelsCallCount++;
-		this._sdk.fireDidRecordCall();
-		if (this._sdk.supportedModelsRejection) {
-			return Promise.reject(this._sdk.supportedModelsRejection);
-		}
-		const gate = this._sdk.supportedModelsGate;
-		return gate ? gate.then(() => this._sdk.supportedModelsResult) : Promise.resolve(this._sdk.supportedModelsResult);
-	}
+	supportedModels(): never { throw new Error('FakeQuery: supportedModels not modeled'); }
 	supportedAgents(): never {
 		if (this._sdk.supportedAgentsResult === undefined) { throw new Error('FakeQuery: supportedAgents not modeled'); }
 		return Promise.resolve(this._sdk.supportedAgentsResult) as never;
@@ -964,11 +888,7 @@ class FakeQuery implements AsyncGenerator<SDKMessage, void> {
 			error_count: 0,
 		}) as never;
 	}
-	accountInfo(): Promise<AccountInfo> {
-		this._sdk.accountInfoCallCount++;
-		this._sdk.fireDidRecordCall();
-		return Promise.resolve(this._sdk.accountInfoResult);
-	}
+	accountInfo(): never { throw new Error('FakeQuery: accountInfo not modeled'); }
 	rewindFiles(): never { throw new Error('FakeQuery: rewindFiles not modeled'); }
 	readFile(): never { throw new Error('FakeQuery: readFile not modeled'); }
 	readMcpResource(): never { throw new Error('FakeQuery: readMcpResource not modeled'); }
@@ -1067,15 +987,10 @@ class CapturingLogService extends NullLogService {
 
 function createTestContext(
 	disposables: Pick<DisposableStore, 'add'>,
-	overrides?: { logService?: ILogService; database?: TestSessionDatabase; sessionDataService?: ISessionDataService; userHome?: URI; gitHubEndpointService?: IAgentHostGitHubEndpointService; claudeProxyService?: IClaudeProxyService; checkpointService?: IAgentHostCheckpointService; nativeAccount?: AccountInfo; startupPerformance?: IAgentHostStartupPerformance; otelService?: IAgentHostOTelService; modelCatalog?: readonly IModelCatalogEntry[] },
+	overrides?: { logService?: ILogService; database?: TestSessionDatabase; sessionDataService?: ISessionDataService; userHome?: URI; gitHubEndpointService?: IAgentHostGitHubEndpointService; claudeProxyService?: IClaudeProxyService; checkpointService?: IAgentHostCheckpointService; startupPerformance?: IAgentHostStartupPerformance; otelService?: IAgentHostOTelService; modelCatalog?: readonly IModelCatalogEntry[] },
 ): ITestContext {
 	const proxy = new FakeClaudeProxyService();
 	const sdk = new FakeClaudeAgentSdkService();
-	// Staged before the agent is constructed: its ctor queues the first model
-	// refresh, which is what asks for the account.
-	if (overrides?.nativeAccount) {
-		sdk.accountInfoResult = overrides.nativeAccount;
-	}
 	const sessionData = new RecordingSessionDataService(
 		overrides?.sessionDataService
 		?? (overrides?.database
@@ -1165,21 +1080,15 @@ function tick(): Promise<void> {
 }
 
 /**
- * Waits until the model refresh that the constructor queues has published. Its
- * `accountInfo` call shows that it has started; it is then either the agent's
- * in-flight refresh or has already published.
+ * Waits until the model refresh that the constructor queues has published.
+ * The refresh runs off the ctor stack via `queueMicrotask`; flush that, then
+ * join the in-flight refresh (already-settled is fine — the catalog is
+ * published by then).
  */
-async function bootstrapModelRefresh(agent: ClaudeAgent, sdk: FakeClaudeAgentSdkService): Promise<void> {
-	await sdk.waitForCalls(() => sdk.accountInfoCallCount > 0);
+async function bootstrapModelRefresh(agent: ClaudeAgent): Promise<void> {
+	await tick();
 	await agent['_modelRefreshInFlight'];
 }
-
-/**
- * The SDK account report of a user signed in on their own credentials — the
- * `claude login` / keychain case no filesystem check could ever see. Pass as
- * `nativeAccount` to make an agent publish native models.
- */
-const NATIVE_ACCOUNT: AccountInfo = { tokenSource: 'ANTHROPIC_AUTH_TOKEN', apiProvider: 'firstParty' };
 
 
 /**
@@ -1443,231 +1352,6 @@ suite('ClaudeAgent', () => {
 		assert.deepStrictEqual(agent.models.get(), []);
 	});
 
-	test('fromSdkModelInfo projects ModelInfo without commercial metadata and reuses the effort schema', () => {
-		const projected = fromSdkModelInfo(
-			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: 'desc', supportedEffortLevels: ['low', 'high'] },
-			'claude',
-		);
-		assert.deepStrictEqual({
-			provider: projected.provider,
-			id: projected.id,
-			name: projected.name,
-			supportsVision: projected.supportsVision,
-			hasConfigSchema: projected.configSchema !== undefined,
-			hasPolicyState: projected.policyState !== undefined,
-			hasMeta: projected._meta !== undefined,
-		}, {
-			provider: 'claude',
-			id: 'claude-sonnet-4-5-20250929',
-			name: 'Claude Sonnet 4.5',
-			supportsVision: false,
-			hasConfigSchema: true,
-			hasPolicyState: false,
-			hasMeta: false,
-		});
-	});
-
-	test('signed-in probe flips inferred-native to proxy', async () => {
-		// The fix for the startup catch-22: with the SDK
-		// reporting a Claude account, a signed-OUT user resolves to native — which
-		// still advertises the Copilot resource as not-required so the host can
-		// probe. If the host then silently forwards a GitHub token (the user was
-		// signed in all along), the acquired proxy handle re-resolves the default
-		// (rule 2: signed in ⇒ proxy) and flips the transport to proxy, starting
-		// the proxy.
-		const { agent, proxy } = createTestContext(disposables, {
-			nativeAccount: NATIVE_ACCOUNT,
-		});
-		// Signed out at startup ⇒ native, Copilot advertised as not-required.
-		const before = {
-			resources: agent.getProtectedResources().map(r => ({ resource: r.resource, required: r.required })),
-			proxyStarts: proxy.startCalls.length,
-		};
-
-		// Host probe forwards a GitHub token (user was signed in) ⇒ flip to proxy.
-		await agent.authenticate('https://api.github.com', 'gh-token');
-		await tick();
-
-		assert.deepStrictEqual({
-			before,
-			after: {
-				resources: agent.getProtectedResources().map(r => ({ resource: r.resource, required: r.required })),
-				proxyStarts: proxy.startCalls.length,
-			},
-		}, {
-			before: {
-				resources: [
-					{ resource: 'https://api.github.com', required: false },
-					{ resource: 'https://api.github.com/repos', required: false },
-				],
-				proxyStarts: 0,
-			},
-			after: {
-				resources: [
-					{ resource: 'https://api.github.com', required: false },
-					{ resource: 'https://api.github.com/repos', required: false },
-				],
-				proxyStarts: 1,
-			},
-		});
-	});
-
-	test('coalesces concurrent refreshModels calls onto one native enumeration', async () => {
-		const { agent, sdk } = createTestContext(disposables, { nativeAccount: NATIVE_ACCOUNT });
-		sdk.supportedModelsResult = [
-			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: '', supportedEffortLevels: ['high'] },
-		];
-		// Park the constructor's bootstrap enumeration in flight so the next
-		// callers have something to coalesce onto: a periodic scheduler tick
-		// landing on top of an in-flight refresh must not double-hit the SDK.
-		const gate = new DeferredPromise<void>();
-		sdk.supportedModelsGate = gate.p;
-		await sdk.waitForCalls(() => sdk.supportedModelsCallCount > 0);
-
-		const first = agent.refreshModels();
-		const second = agent.refreshModels();
-		gate.complete();
-		await Promise.all([first, second]);
-
-		assert.deepStrictEqual({
-			supportedModelsCalls: sdk.supportedModelsCallCount,
-			hasModels: agent.models.get().length > 0,
-		}, {
-			supportedModelsCalls: 1,
-			hasModels: true,
-		});
-	});
-
-	test('keeps the last known-good models when the native enumeration fails', async () => {
-		// The native SDK enumeration is the only fetched source. A rejection is
-		// "we could not find out", so the published catalog is held rather than
-		// blanked; the picker never depends on a transient SDK hiccup.
-		const { agent, sdk } = createTestContext(disposables, { nativeAccount: NATIVE_ACCOUNT });
-		sdk.supportedModelsResult = [
-			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: '', supportedEffortLevels: ['high'] },
-		];
-		await bootstrapModelRefresh(agent, sdk);
-		const populated = agent.models.get().map(model => model.id);
-
-		sdk.supportedModelsRejection = new Error('sdk subprocess died');
-		await agent.refreshModels();
-
-		assert.deepStrictEqual({
-			populated,
-			afterFailure: agent.models.get().map(model => model.id),
-		}, {
-			populated: [toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929')],
-			afterFailure: [toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929')],
-		});
-	});
-
-	test('signed out with an SDK-reported account: models populate from supportedModels() with no proxy start and no CAPI models() call', async () => {
-		// Native enumeration only publishes when the SDK's own account report says
-		// the user is set up, so hand it one. Signed out, so the proxy half of the
-		// merged catalog contributes nothing.
-		const { agent, proxy, sdk } = createTestContext(disposables, { nativeAccount: NATIVE_ACCOUNT });
-		sdk.supportedModelsResult = [
-			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: '', supportedEffortLevels: ['high'] },
-		];
-		// The constructor kicks off an initial native refresh; wait for it to publish.
-		await bootstrapModelRefresh(agent, sdk);
-		assert.deepStrictEqual({
-			models: agent.models.get().map(m => ({ id: m.id, name: m.name })),
-			proxyStarts: proxy.startCalls.length,
-			supportedModelsCalls: sdk.supportedModelsCallCount,
-		}, {
-			models: [{ id: toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929'), name: 'Claude Sonnet 4.5' }],
-			proxyStarts: 0,
-			supportedModelsCalls: 1,
-		});
-	});
-
-	test('the SDK default alias row is dropped from the native catalog', async () => {
-		// `supportedModels()` includes a synthetic `default` row ("Default
-		// (recommended)") that aliases whichever concrete model the CLI is
-		// configured to use. Published next to the Copilot-routed models it reads
-		// as a third, unrelated choice whose target is invisible, so it is
-		// filtered out — the model it resolves to is already its own row.
-		const { agent, sdk } = createTestContext(disposables, { nativeAccount: NATIVE_ACCOUNT });
-		sdk.supportedModelsResult = [
-			{ value: 'default', resolvedModel: 'claude-sonnet-4-5-20250929', displayName: 'Default (recommended)', description: '' },
-			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: '' },
-		];
-		await bootstrapModelRefresh(agent, sdk);
-		assert.deepStrictEqual(agent.models.get().map(m => ({ id: m.id, name: m.name })), [
-			{ id: toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929'), name: 'Claude Sonnet 4.5' },
-		]);
-	});
-
-	test('an SDK account report of "nothing configured" publishes an empty catalog instead of the SDK static list', async () => {
-		// `supportedModels()` answers even with no credentials (it is a static
-		// catalog), so publishing it would advertise models that fail on first
-		// use — and would make the type look usable-without-GitHub to the window
-		// gate. The gate is `accountInfo()`, not the model list: both are asked
-		// (they are local, cheap calls against an already-present SDK) and the
-		// account report is what decides whether the models are published.
-		const { agent, sdk } = createTestContext(disposables);
-		sdk.supportedModelsResult = [
-			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: '' },
-		];
-		await bootstrapModelRefresh(agent, sdk);
-		assert.deepStrictEqual({
-			models: agent.models.get(),
-			accountInfoCalls: sdk.accountInfoCallCount,
-			supportedModelsCalls: sdk.supportedModelsCallCount,
-		}, {
-			models: [],
-			accountInfoCalls: 1,
-			supportedModelsCalls: 1,
-		});
-	});
-
-	test('native model enumeration closes the throwaway query (no leaked subprocess)', async () => {
-		const { agent, sdk } = createTestContext(disposables, { nativeAccount: NATIVE_ACCOUNT });
-		sdk.supportedModelsResult = [
-			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: '' },
-		];
-		// The constructor kicks off the initial native enumeration; wait for it.
-		await bootstrapModelRefresh(agent, sdk);
-		assert.deepStrictEqual({
-			queries: sdk.enumerationQueries.length,
-			closed: sdk.enumerationQueries[0]?.closeCount,
-		}, {
-			queries: 1,
-			closed: 1,
-		});
-	});
-
-	test('native-default authenticate still starts the proxy so Copilot-routed models can run', async () => {
-		// With the merged catalog always on, a native default no longer short-
-		// circuits sign-in: `authenticate` falls through to acquire a proxy handle
-		// so a session that later picks a Copilot-routed model has a started proxy
-		// to run against — even though the model-less default
-		// (`_defaultTransportMode`) was native right up to this call.
-		const { agent, proxy } = createTestContext(disposables, {
-			nativeAccount: NATIVE_ACCOUNT,
-		});
-		const accepted = await agent.authenticate('https://api.github.com', 'tok');
-		await tick();
-		assert.deepStrictEqual({ accepted, proxyStarts: proxy.startCalls.length }, { accepted: true, proxyStarts: 1 });
-	});
-
-	test('a host-default transport flip no longer proactively demands auth (sign-in defers to first send)', async () => {
-		// A host-default flip only changes the fallback transport for model-less
-		// sessions; the merged catalog still publishes both providers and
-		// `getProtectedResources()` keeps Copilot optional, so a flip must NOT fire
-		// `auth/required`. Sign-in for a Copilot-routed model defers to the first
-		// send, where `_ensureAuthenticated` throws `AHP_AUTH_REQUIRED`. Signing in
-		// is the surviving runtime flip lever (native default → proxy default).
-		const { agent } = createTestContext(disposables, {
-			nativeAccount: NATIVE_ACCOUNT,
-		});
-		await agent.authenticate('https://api.github.com', 'tok');
-		await tick();
-
-		assert.strictEqual((agent as IAgent).authenticationRequired, undefined);
-	});
-
 	test('construction in proxy mode does not emit auth/required', async () => {
 		const { agent } = createTestContext(disposables);
 
@@ -1676,75 +1360,49 @@ suite('ClaudeAgent', () => {
 		assert.strictEqual((agent as IAgent).authenticationRequired, undefined);
 	});
 
-	test('re-authenticating an unchanged token starts the proxy when a prior start left no handle', async () => {
-		// authenticate() always attempts the proxy on sign-in (so the merged
-		// catalog's Copilot models are runnable). A proxy-start failure is soft: it
-		// leaves BOTH the token and the handle unset. Re-authenticating with the
-		// SAME token must therefore retry start() — the uncommitted token reads as
-		// new, not as an "unchanged" short-circuit (which is additionally guarded by
-		// `&& this._proxyHandle`).
-		const { agent, proxy } = createTestContext(disposables);
-		let failNext = true;
-		proxy.start = async (token: string) => {
-			proxy.startCalls.push({ token });
-			if (failNext) {
-				failNext = false;
-				throw new Error('proxy bind failed');
-			}
-			return { baseUrl: 'http://127.0.0.1:0', nonce: `nonce-for-${token}`, dispose: () => { proxy.disposeCount++; } };
-		};
-
-		// First authenticate: start fails softly, leaving token 'T' uncommitted and
-		// no handle.
-		await agent.authenticate('https://api.github.com', 'T');
-		// Re-auth with the SAME token: uncommitted token ⇒ must retry start() (now succeeds).
-		await agent.authenticate('https://api.github.com', 'T');
-		await tick();
-
-		assert.deepStrictEqual({
-			startTokens: proxy.startCalls.map(c => c.token),
-			disposeCount: proxy.disposeCount,
-		}, { startTokens: ['T', 'T'], disposeCount: 0 });
-	});
-
-	test('createChat before authenticate throws ProtocolError(AHP_AUTH_REQUIRED) with protected resources', async () => {
-		const { agent } = createTestContext(disposables);
-
-		await assert.rejects(
-			() => createSession(agent, { workingDirectories: [URI.file('/workspace')] }),
-			(err: Error) =>
-				err instanceof ProtocolError &&
-				err.code === AHP_AUTH_REQUIRED &&
-				Array.isArray(err.data) &&
-				(err.data as ProtectedResourceMetadata[])[0]?.resource === 'https://api.github.com',
-		);
-	});
-
-	test('authenticate rejects non-GitHub resources without disturbing state', async () => {
+	test('authenticate accepts GitHub resources without touching the proxy', async () => {
 		const { agent, proxy } = createTestContext(disposables);
 
 		const rejected = await agent.authenticate('https://other.example.com', 'tok');
-		const accepted = await agent.authenticate('https://api.github.com', 'tok');
+		const acceptedCopilot = await agent.authenticate('https://api.github.com', 'tok');
+		const acceptedRepo = await agent.authenticate('https://api.github.com/repos', 'tok');
 		await tick();
 
+		// Sign-in no longer drives the proxy: sessions acquire the handle
+		// lazily, so authenticating must not bind (or rebind) anything.
 		assert.deepStrictEqual({
 			rejected,
-			accepted,
-			startCalls: proxy.startCalls.map(c => c.token),
+			acceptedCopilot,
+			acceptedRepo,
+			startCalls: proxy.startCalls.length,
 			disposeCount: proxy.disposeCount,
 		}, {
 			rejected: false,
-			accepted: true,
-			startCalls: ['tok'],
+			acceptedCopilot: true,
+			acceptedRepo: true,
+			startCalls: 0,
 			disposeCount: 0,
 		});
 	});
 
-	test('authenticate with the same token does not restart the proxy', async () => {
+	test('signed-out sessions run: the first session lazily starts the proxy', async () => {
 		const { agent, proxy } = createTestContext(disposables);
 
+		const created = await createSession(agent, { workingDirectories: [URI.file('/workspace')] });
+
+		assert.ok(created.session);
+		assert.deepStrictEqual({
+			startCalls: proxy.startCalls.length,
+			disposeCount: proxy.disposeCount,
+		}, { startCalls: 1, disposeCount: 0 });
+	});
+
+	test('sessions share one lazily-acquired proxy handle', async () => {
+		const { agent, proxy } = createTestContext(disposables);
 		await agent.authenticate('https://api.github.com', 'tok');
-		await agent.authenticate('https://api.github.com', 'tok');
+
+		await createSession(agent, { workingDirectories: [URI.file('/workspace')] });
+		await createSession(agent, { workingDirectories: [URI.file('/workspace-2')] });
 		await tick();
 
 		assert.deepStrictEqual({
@@ -1753,151 +1411,39 @@ suite('ClaudeAgent', () => {
 		}, { startCalls: 1, disposeCount: 0 });
 	});
 
-	test('authenticate with a different token restarts the proxy and disposes the old handle', async () => {
+	test('concurrent first sends coalesce onto a single proxy bind', async () => {
 		const { agent, proxy } = createTestContext(disposables);
-
-		await agent.authenticate('https://api.github.com', 'tokA');
-		await agent.authenticate('https://api.github.com', 'tokB');
-		await tick();
-
-		assert.deepStrictEqual({
-			startTokens: proxy.startCalls.map(c => c.token),
-			disposeCount: proxy.disposeCount,
-		}, {
-			startTokens: ['tokA', 'tokB'],
-			disposeCount: 1,
-		});
-	});
-
-	test('an older proxy startup cannot replace a newer authentication on the same endpoint', async () => {
-		const { agent, proxy } = createTestContext(disposables);
-		const starts = new Map<string, DeferredPromise<IClaudeProxyHandle>>();
-		const disposed: string[] = [];
-		proxy.start = async token => {
-			proxy.startCalls.push({ token });
-			const started = new DeferredPromise<IClaudeProxyHandle>();
-			starts.set(token, started);
+		const started = new DeferredPromise<IClaudeProxyHandle>();
+		let bindAttempts = 0;
+		proxy.start = () => {
+			bindAttempts++;
 			return started.p;
 		};
-		const handle = (token: string): IClaudeProxyHandle => ({
-			baseUrl: 'http://127.0.0.1:0',
-			nonce: `nonce-for-${token}`,
-			dispose: () => disposed.push(token),
-		});
 
-		const older = agent.authenticate('https://api.github.com', 'tokA');
-		const newer = agent.authenticate('https://api.github.com', 'tokB');
-		starts.get('tokB')?.complete(handle('tokB'));
-		await newer;
-		starts.get('tokA')?.complete(handle('tokA'));
-		await older;
+		const first = createSession(agent, { workingDirectories: [URI.file('/workspace')] });
+		const second = createSession(agent, { workingDirectories: [URI.file('/workspace-2')] });
+		await tick();
+		started.complete({ baseUrl: 'http://127.0.0.1:0', nonce: 'n', dispose: () => { proxy.disposeCount++; } });
 
-		assert.deepStrictEqual({
-			githubToken: agent['_githubToken'],
-			proxyNonce: agent['_proxyHandle']?.nonce,
-			disposed,
-		}, {
-			githubToken: 'tokB',
-			proxyNonce: 'nonce-for-tokB',
-			disposed: ['tokA'],
-		});
+		await Promise.all([first, second]);
+		assert.deepStrictEqual({ bindAttempts, disposeCount: proxy.disposeCount }, { bindAttempts: 1, disposeCount: 0 });
 	});
 
-	test('revoking authentication disposes the Copilot proxy', async () => {
+	test('a failed proxy start is retried by the next send', async () => {
 		const { agent, proxy } = createTestContext(disposables);
-		await agent.authenticate('https://api.github.com', 'tok');
-		await tick();
+		proxy.startError = new Error('proxy bind failed');
 
-		const accepted = await agent.authenticate('https://api.github.com', '');
-		await tick();
-
-		// Revocation tears down the transport (token + handle + proxy) and
-		// withdraws the fetched native half; only the local+BYOK catalog rows
-		// survive a sign-out, and this fixture has none.
-		assert.deepStrictEqual({
-			accepted,
-			githubToken: agent['_githubToken'],
-			proxyHandle: agent['_proxyHandle'],
-			startTokens: proxy.startCalls.map(call => call.token),
-			disposeCount: proxy.disposeCount,
-		}, {
-			accepted: true,
-			githubToken: undefined,
-			proxyHandle: undefined,
-			startTokens: ['tok'],
-			disposeCount: 1,
-		});
-	});
-
-	test('authenticate retries proxy startup after a transient failure', async () => {
-		// Regression: a previous implementation set `_githubToken = token`
-		// before awaiting `start()`. If start threw, the token was recorded
-		// but no proxy was running, and the next authenticate() call with
-		// the same token took the "unchanged" path and falsely returned
-		// true. The corrected ordering leaves BOTH `_githubToken` and
-		// `_proxyHandle` unset when start() throws (a soft failure), so a
-		// retry still sees the token as new and re-attempts start().
-		const proxy = new FakeClaudeProxyService();
-
-		// Replace start() with a fake that records every invocation
-		// (whether or not it succeeds) and fails the first attempt only.
-		let failNext = true;
-		proxy.start = async (token: string) => {
-			proxy.startCalls.push({ token });
-			if (failNext) {
-				failNext = false;
-				throw new Error('proxy bind failed');
-			}
-			return {
-				baseUrl: 'http://127.0.0.1:0',
-				nonce: `nonce-for-${token}`,
-				dispose: () => { proxy.disposeCount++; },
-			};
-		};
-
-		const services = new ServiceCollection(
-			[ILogService, new NullLogService()],
-			[IModelCatalogService, fakeModelCatalogService],
-			...createTestAgentStateServices(disposables),
-			[IClaudeProxyService, proxy],
-			[ISessionDataService, createNullSessionDataService()],
-			[IClaudeAgentSdkService, new FakeClaudeAgentSdkService()],
-			[IAgentSdkDownloader, new RecordingAgentSdkDownloader()],
-			[IAgentPluginManager, new FakeAgentPluginManager()],
-			[IAgentHostGitService, createNoopGitService()],
-			[IProductService, FakeProductService],
-			[IAgentHostGitHubEndpointService, createTestGitHubEndpointService()],
+		await assert.rejects(
+			() => createSession(agent, { workingDirectories: [URI.file('/workspace')] }),
+			(err: Error) => err.message === 'proxy bind failed',
 		);
-		const instantiationService: IInstantiationService = disposables.add(new InstantiationService(services));
-		const agent = disposables.add(instantiationService.createInstance(ClaudeAgent));
+		proxy.startError = undefined;
+		const created = await createSession(agent, { workingDirectories: [URI.file('/workspace')] });
 
-		// A proxy-start failure is soft: GitHub sign-in still succeeds. The
-		// token and handle stay uncommitted, so the refresh that the soft path
-		// kicks off enumerates native-only (and this fixture has no native
-		// setup), leaving the catalog empty.
-		const firstAccepted = await agent.authenticate('https://api.github.com', 'tok');
-		await tick();
-		assert.deepStrictEqual(agent.models.get(), []);
-
-		// Retry with the SAME token MUST attempt start() again — the soft
-		// failure left the token uncommitted, so this is seen as a new token
-		// rather than short-circuited as "unchanged".
-		const accepted = await agent.authenticate('https://api.github.com', 'tok');
-		await tick();
-
-		assert.deepStrictEqual({
-			firstAccepted,
-			accepted,
-			startTokens: proxy.startCalls.map(c => c.token),
-			disposeCount: proxy.disposeCount,
-			modelIds: agent.models.get().map(m => m.id),
-		}, {
-			firstAccepted: true,
-			accepted: true,
-			startTokens: ['tok', 'tok'],
-			disposeCount: 0,
-			modelIds: [],
-		});
+		// The failed acquisition is not cached: the next session retries
+		// start() instead of replaying the rejection.
+		assert.ok(created.session);
+		assert.strictEqual(proxy.startCalls.length, 2);
 	});
 
 	test('AgentSession URI helpers round-trip the claude scheme', () => {
@@ -1927,8 +1473,7 @@ suite('ClaudeAgent', () => {
 		const instantiationService: IInstantiationService = disposables.add(new InstantiationService(services));
 		const agent = instantiationService.createInstance(ClaudeAgent);
 
-		await agent.authenticate('https://api.github.com', 'tok');
-		await tick();
+		await agent['_acquireProxy']();
 
 		agent.dispose();
 		agent.dispose();
@@ -2664,9 +2209,10 @@ suite('ClaudeAgent', () => {
 		//     picked at createSession time.
 		const { agent, sdk, proxy } = createTestContext(disposables);
 		await agent.authenticate(GITHUB_COPILOT_PROTECTED_RESOURCE.resource, 'tok');
-		assert.strictEqual(proxy.startCalls.length, 1, 'proxy started by authenticate');
+		assert.strictEqual(proxy.startCalls.length, 0, 'authenticate does not touch the proxy');
 
 		const created = await createSession(agent, { workingDirectories: [URI.file('/work')] });
+		assert.strictEqual(proxy.startCalls.length, 1, 'the first session lazily starts the proxy');
 		assert.strictEqual(sdk.startupCallCount, 0, 'createSession does not touch the SDK');
 
 		const events: IAgentMaterializeChatEvent[] = [];
@@ -2850,45 +2396,6 @@ suite('ClaudeAgent', () => {
 			});
 		});
 	}
-
-	test('cold resume auth failure currently retries as a fresh launch with a baseline checkpoint (F3)', async () => {
-		const checkpointService = new RecordingCheckpointService();
-		const { agent, sdk } = createTestContext(disposables, { checkpointService });
-		const workspace = URI.file('/work');
-		const sessionId = 'cold-auth-retry';
-		const session = AgentSession.uri('claude', sessionId);
-		const chat = defaultChatUri(session);
-		sdk.sessionList = [{ sessionId, cwd: workspace.fsPath, summary: '', lastModified: 1 }];
-		await bindDefaultChat(agent, session);
-		const materialized: IAgentMaterializeChatEvent[] = [];
-		disposables.add(agent.onDidMaterializeChat(event => materialized.push(event)));
-		await assert.rejects(
-			agent.chats.sendMessage(chat, 'signed out', [workspace], undefined, 'turn-failed', undefined, undefined, chatContext(chat)),
-			error => error instanceof ProtocolError && error.code === AHP_AUTH_REQUIRED,
-		);
-		const afterFailure = {
-			startups: sdk.startupCallCount,
-			liveChats: listLiveChats(agent),
-			materialized: materialized.length,
-			baselines: checkpointService.baselineCalls.length,
-		};
-		await agent.authenticate(GITHUB_COPILOT_PROTECTED_RESOURCE.resource, 'tok');
-		sdk.nextQueryMessages = [makeSystemInitMessage(sessionId), makeResultSuccess(sessionId)];
-		await agent.chats.sendMessage(chat, 'retry', [workspace], undefined, 'turn-retry', undefined, undefined, chatContext(chat));
-
-		// Documents current behavior; Phase 3 follow-up F3 will fix the fresh-path retry.
-		assert.deepStrictEqual({
-			afterFailure,
-			launches: sdk.capturedStartupOptions.map(options => ({ sessionId: options.sessionId, resume: options.resume })),
-			baselines: checkpointService.baselineCalls,
-			materialized: materialized.map(event => event.chat.toString()),
-		}, {
-			afterFailure: { startups: 0, liveChats: [chat.toString()], materialized: 0, baselines: 0 },
-			launches: [{ sessionId, resume: undefined }],
-			baselines: [{ session: session.toString(), workingDirectories: [workspace.toString()] }],
-			materialized: [chat.toString()],
-		});
-	});
 
 	test('cancelling during SDK rebuild releases the late runtime and allows an independent retry', async () => {
 		const { agent, sdk } = createTestContext(disposables);
@@ -3373,7 +2880,7 @@ suite('ClaudeAgent', () => {
 		// overlay.model`): a peer chat forked from a parent that only ever held
 		// its picked model in `provisionalModel` (never materialized, so the overlay is
 		// empty) must still run that model. Reading the overlay alone would silently
-		// drop it and fall back to the host default. Bare id, proxy default transport.
+		// drop it and fall back to no model. Bare id, run over the proxy.
 		const { agent, sdk, proxy } = createTestContext(disposables);
 		await agent.authenticate(GITHUB_COPILOT_PROTECTED_RESOURCE.resource, 'tok');
 
@@ -3389,7 +2896,7 @@ suite('ClaudeAgent', () => {
 		sdk.nextQueryMessages = [makeSystemInitMessage('forked-1'), makeResultSuccess('forked-1')];
 		await agent.chats.sendMessage(chatUri, 'hi', undefined, undefined, 'turn-1', undefined, undefined, chatContext(chatUri));
 
-		// Materialized over the proxy transport (host default) resuming the fork,
+		// Materialized over the proxy resuming the fork,
 		// carrying the parent's model normalized to its bare SDK id.
 		assert.deepStrictEqual({
 			model: sdk.capturedStartupOptions[0]?.model,
@@ -3897,42 +3404,6 @@ suite('ClaudeAgent', () => {
 			cacheReadTokens: 5,
 			model: 'claude-sonnet-4-test',
 		});
-	});
-
-	test('proxy credit reports are summed and attached to the turn ChatUsage as copilotUsage', async () => {
-		// CAPI bills real Copilot credits per `/v1/messages` request via
-		// `copilot_usage.total_nano_aiu`, surfaced by the proxy's
-		// `onDidReportCredits` (the SDK strips it from its `result`). The
-		// session accumulates every report for the turn and attaches the
-		// sum to the turn's ChatUsage as `_meta.copilotUsage.totalNanoAiu`.
-		const { agent, proxy, sdk } = createTestContext(disposables);
-		await agent.authenticate(GITHUB_COPILOT_PROTECTED_RESOURCE.resource, 'tok');
-
-		const created = await createSession(agent, { workingDirectories: [URI.file('/work')] });
-		const sessionId = created.sdkSessionId;
-		const result = makeResultSuccess(sessionId);
-		sdk.nextQueryMessages = [makeSystemInitMessage(sessionId), result];
-
-		// Two proxy reports (e.g. a main-thread call plus a subagent call)
-		// fired mid-turn, before the result closes the turn. `queryAdvance`
-		// runs just before each message is yielded; index 1 is the result.
-		sdk.queryAdvance = async (idx: number) => {
-			if (idx === 1) {
-				proxy.onDidReportCreditsEmitter.fire({ sessionId, totalNanoAiu: 1_500_000_000 });
-				proxy.onDidReportCreditsEmitter.fire({ sessionId, totalNanoAiu: 500_000_000 });
-			}
-		};
-
-		const signals: AgentSignal[] = [];
-		disposables.add(agent.onDidChatProgress(s => signals.push(s)));
-
-		await agent.chats.sendMessage(defaultChatUri(created.session), 'hi', undefined, undefined, 'turn-1', undefined, undefined, chatContext(defaultChatUri(created.session)));
-
-		const usage = signals
-			.map(s => s.kind === 'action' ? s.action : undefined)
-			.find(a => a?.type === ActionType.ChatUsage);
-		assert.ok(usage && usage.type === ActionType.ChatUsage, 'ChatUsage action present');
-		assert.deepStrictEqual(usage.usage._meta?.copilotUsage, { totalNanoAiu: 2_000_000_000 });
 	});
 
 	test('multiple text blocks each get a distinct partId; deltas route correctly', async () => {
@@ -5684,7 +5155,6 @@ suite('ClaudeAgent', () => {
 			listSessions: async () => [{ sessionId: 's', summary: 's', lastModified: 1 }],
 			getSessionInfo: async () => undefined,
 			startup: async () => { throw new Error('TestableClaudeAgentSdkService: startup not modeled'); },
-			query: () => { throw new Error('not modeled'); },
 			getSessionMessages: async () => [],
 			listSubagents: async () => [],
 			getSubagentMessages: async () => [],
@@ -5732,7 +5202,6 @@ suite('ClaudeAgent', () => {
 			listSessions: async () => [],
 			getSessionInfo: async () => undefined,
 			startup: async () => { throw new Error('not used'); },
-			query: () => { throw new Error('not modeled'); },
 			getSessionMessages: async () => [],
 			listSubagents: async (sessionId, options) => {
 				listCalls.push({ sessionId, options });
@@ -5855,8 +5324,7 @@ suite('ClaudeAgent', () => {
 
 		class RecordingProxyService implements IClaudeProxyService {
 			declare readonly _serviceBrand: undefined;
-			readonly onDidReportCredits: Event<IClaudeProxyCreditsReport> = Event.None;
-			async start(_token: string): Promise<IClaudeProxyHandle> {
+			async start(): Promise<IClaudeProxyHandle> {
 				return {
 					baseUrl: 'http://127.0.0.1:0',
 					nonce: 'n',
@@ -6656,38 +6124,40 @@ suite('ClaudeAgent — agent SDK setup channel', () => {
 		});
 	});
 
-	test('a download that lands stays `downloading` until the catalog does, so the banner never flashes "no account"', async () => {
-		const ctx = createTestContext(disposables, { nativeAccount: NATIVE_ACCOUNT });
-		// Let the constructor's own refresh publish before the gate below goes up,
-		// so the only blocked enumeration is the download's.
-		await bootstrapModelRefresh(ctx.agent, ctx.sdk);
+	test('a download that lands publishes the catalog before re-announcing `ready`, so the banner never flashes "no account"', async () => {
+		// Announcing `ready` before the catalog lands is exactly how the window
+		// renders "we looked and found no account" — `_refreshModels` publishes
+		// first and re-announces last, so the two states flip in one refresh.
+		const catalog: IModelCatalogEntry[] = [{
+			selectionId: 'openai/gpt-test',
+			label: 'GPT Test',
+			source: 'byok',
+			maxContextWindow: undefined,
+			maxPromptTokens: undefined,
+			maxOutputTokens: undefined,
+			supportsVision: false,
+		}];
+		const ctx = createTestContext(disposables, { modelCatalog: catalog });
+		// Let the constructor's own refresh publish before the download gate goes
+		// up, so the only pending publish is the download's.
+		await bootstrapModelRefresh(ctx.agent);
 		ctx.sdk.canLoadWithoutDownloadResult = false;
 		await ctx.agent.refreshModels();
 		await settle();
+		assert.strictEqual(readSetup(ctx)?.download, 'notDownloaded');
 
-		ctx.sdk.supportedModelsResult = [
-			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: '', supportedEffortLevels: ['high'] },
-		];
-		let releaseEnumeration = () => { };
-		ctx.sdk.supportedModelsGate = new Promise<void>(resolve => { releaseEnumeration = resolve; });
 		// Resolving the fetch is the moment the SDK lands on disk.
 		ctx.sdk.ensureAvailableGate = Promise.resolve().then(() => { ctx.sdk.canLoadWithoutDownloadResult = true; });
-		const enumerationsBefore = ctx.sdk.supportedModelsCallCount;
 
 		dispatchDownload(ctx);
-		await ctx.sdk.waitForCalls(() => ctx.sdk.supportedModelsCallCount > enumerationsBefore);
-		const enumerating = { download: readSetup(ctx)?.download, models: ctx.agent.models.get().length };
-
-		releaseEnumeration();
-		await waitForState(ctx.agent.models, models => models.length > 0);
 		await settle();
 
-		assert.deepStrictEqual({ enumerating, after: readSetup(ctx)?.download, models: ctx.agent.models.get().length }, {
-			// `ready` while the catalog is still empty is precisely how the window
-			// renders "we looked and found no account".
-			enumerating: { download: 'downloading', models: 0 },
-			after: 'ready',
-			models: 1,
+		assert.deepStrictEqual({
+			download: readSetup(ctx)?.download,
+			models: ctx.agent.models.get().map(model => model.name),
+		}, {
+			download: 'ready',
+			models: ['GPT Test'],
 		});
 	});
 
@@ -6781,30 +6251,32 @@ suite('ClaudeAgent — agent SDK setup channel', () => {
 		});
 	});
 
-	test('a reload re-asks the SDK for the account the user set up elsewhere, fetching nothing', async () => {
-		// Setup happens outside the app, so nothing fires when it finishes — a fresh
-		// `accountInfo()` is the only way to see it, and the SDK is already on disk.
-		const ctx = createTestContext(disposables);
+	test('a reload re-publishes the catalog and re-announces setup, fetching nothing', async () => {
+		// Setup happens outside the app, so nothing fires when it finishes — the
+		// reload re-runs the model refresh, and the SDK is already on disk.
+		const catalog: IModelCatalogEntry[] = [{
+			selectionId: 'openai/gpt-test',
+			label: 'GPT Test',
+			source: 'byok',
+			maxContextWindow: undefined,
+			maxPromptTokens: undefined,
+			maxOutputTokens: undefined,
+			supportsVision: false,
+		}];
+		const ctx = createTestContext(disposables, { modelCatalog: catalog });
 		await settle();
-		const before = ctx.sdk.accountInfoCallCount;
-		ctx.sdk.accountInfoResult = NATIVE_ACCOUNT;
-		ctx.sdk.supportedModelsResult = [
-			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: '', supportedEffortLevels: ['high'] },
-		];
 
 		dispatchReload(ctx);
 		await settle();
 
 		assert.deepStrictEqual({
-			asked: ctx.sdk.accountInfoCallCount > before,
 			fetches: ctx.sdk.ensureAvailableCalls,
 			models: ctx.agent.models.get().map(model => model.name),
 			// Consumed like the download key, so pressing the link twice is two reloads.
 			key: ctx.configService.getRootConfigValues()[AGENT_SDK_SETUP_RELOAD_REQUEST_KEY],
 		}, {
-			asked: true,
 			fetches: 0,
-			models: ['Claude Sonnet 4.5'],
+			models: ['GPT Test'],
 			key: undefined,
 		});
 	});
@@ -6812,17 +6284,14 @@ suite('ClaudeAgent — agent SDK setup channel', () => {
 	test('a reload addressed to another agent is ignored', async () => {
 		const ctx = createTestContext(disposables);
 		await settle();
-		const before = ctx.sdk.accountInfoCallCount;
 
 		dispatchReload(ctx, 'codex');
 		await settle();
 
 		assert.deepStrictEqual({
-			asked: ctx.sdk.accountInfoCallCount > before,
 			// Left in place for the agent it names, rather than consumed by this one.
 			key: ctx.configService.getRootConfigValues()[AGENT_SDK_SETUP_RELOAD_REQUEST_KEY],
 		}, {
-			asked: false,
 			key: { agent: 'codex', request: 'req-1' },
 		});
 	});
@@ -6830,20 +6299,6 @@ suite('ClaudeAgent — agent SDK setup channel', () => {
 
 suite('ClaudeAgent — per-session provider', () => {
 	const disposables = ensureNoDisposablesAreLeakedInTestSuite();
-
-	/**
-	 * The per-session proxy bearer (`ANTHROPIC_AUTH_TOKEN`) is injected into
-	 * `Options.settings.env` only for the Copilot proxy transport; the native
-	 * transport omits it (see `buildOptions`). Its presence is the cast-free
-	 * discriminator for which transport a captured startup ran on.
-	 */
-	function proxyAuthTokenOf(options: Options | undefined): string | undefined {
-		const settings = options?.settings;
-		if (!settings || typeof settings === 'string') {
-			return undefined;
-		}
-		return settings.env?.ANTHROPIC_AUTH_TOKEN;
-	}
 
 	/**
 	 * Materialize a signed-in session by running one full turn, mirroring the
@@ -6873,50 +6328,12 @@ suite('ClaudeAgent — per-session provider', () => {
 		return { sessionUri: created.session, sessionId, advance };
 	}
 
-	test('a cross-transport model switch defers, then rebuilds on the new (native) transport at the next send (US 11)', async () => {
-		const ctx = createTestContext(disposables);
-		const { sessionUri, sessionId } = await materializeSession(ctx);
-		const nativeModel = { id: toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929') };
-
-		// Switching to a native-qualified model on a live proxy session defers:
-		// no hot-swap on the old transport, and no rebuild until the next send.
-		await ctx.agent.chats.changeModel(defaultChatUri(sessionUri), nativeModel, chatContext(defaultChatUri(sessionUri)));
-		const atSwitch = {
-			startups: ctx.sdk.startupCallCount,
-			hotSwaps: ctx.sdk.warmQueries[0]?.produced?.recordedModels ?? [],
-		};
-
-		// The next send consumes the pending switch: a fresh subprocess is
-		// materialized on the native transport, resuming the same session id.
-		ctx.sdk.nextQueryMessages = [makeSystemInitMessage(sessionId), makeResultSuccess(sessionId)];
-		await ctx.agent.chats.sendMessage(defaultChatUri(sessionUri), 'again', undefined, undefined, 'turn-2', undefined, undefined, chatContext(defaultChatUri(sessionUri)));
-		const rebuild = ctx.sdk.capturedStartupOptions[1];
-
-		assert.deepStrictEqual({
-			atSwitch,
-			afterSendStartups: ctx.sdk.startupCallCount,
-			initialWasProxy: proxyAuthTokenOf(ctx.sdk.capturedStartupOptions[0]) !== undefined,
-			rebuild: { model: rebuild?.model, resume: rebuild?.resume, isProxy: proxyAuthTokenOf(rebuild) !== undefined },
-			// The rebuild resumes the transcript, which replays the pre-switch
-			// `/model`; the pipeline must re-assert the SWITCHED model onto the fresh
-			// query, not the stale pre-switch one — else the new transport runs the
-			// old model and 400s (`model_not_supported`).
-			replayedOnRebuild: ctx.sdk.warmQueries[1]?.produced?.recordedModels ?? [],
-		}, {
-			atSwitch: { startups: 1, hotSwaps: [] },
-			afterSendStartups: 2,
-			initialWasProxy: true,
-			rebuild: { model: 'claude-sonnet-4-5', resume: sessionId, isProxy: false },
-			replayedOnRebuild: ['claude-sonnet-4-5'],
-		});
-	});
-
-	test('a same-transport model change still hot-swaps the live query (no rebuild)', async () => {
+	test('a model change still hot-swaps the live query (no rebuild)', async () => {
 		const ctx = createTestContext(disposables);
 		const { sessionUri, advance } = await materializeSession(ctx, { block: true });
 
-		// Another Copilot-qualified model is the same transport → the change is
-		// pushed onto the live query in place, never rebuilding the subprocess.
+		// Another model change is pushed onto the live query in place; the
+		// subprocess is never rebuilt.
 		await ctx.agent.chats.changeModel(defaultChatUri(sessionUri), { id: toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-sonnet-4-5-20250929') }, chatContext(defaultChatUri(sessionUri)));
 
 		// Drive one more turn on the same (parked) query so it drains cleanly.
@@ -6933,206 +6350,21 @@ suite('ClaudeAgent — per-session provider', () => {
 			hotSwaps: ['claude-sonnet-4-5'],
 		});
 	});
-
-	test('a switch during an in-flight turn leaves it untouched; the rebuild fires only on the next send (US 12)', async () => {
-		const ctx = createTestContext(disposables);
-		const { sessionUri, sessionId, advance } = await materializeSession(ctx, { block: true });
-		const nativeModel = { id: toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929') };
-
-		// Turn 2 is in flight (parked in the SDK). A switch issued now serializes
-		// behind it on the session sequencer and must not disturb the running turn.
-		const inflight = ctx.agent.chats.sendMessage(defaultChatUri(sessionUri), 'turn 2', undefined, undefined, 'turn-2', undefined, undefined, chatContext(defaultChatUri(sessionUri)));
-		await tick();
-		const switching = ctx.agent.chats.changeModel(defaultChatUri(sessionUri), nativeModel, chatContext(defaultChatUri(sessionUri)));
-		await tick();
-		const duringTurn = { startups: ctx.sdk.startupCallCount, warmQueries: ctx.sdk.warmQueries.length };
-
-		// Release the in-flight turn; only then does the queued switch apply (as a
-		// deferral — still no rebuild, no hot-swap on the old transport).
-		advance.complete();
-		await inflight;
-		await switching;
-		const afterSwitch = { startups: ctx.sdk.startupCallCount, hotSwaps: ctx.sdk.warmQueries[0]?.produced?.recordedModels ?? [] };
-
-		// The subsequent send is what rebuilds onto the native transport.
-		ctx.sdk.nextQueryMessages = [makeSystemInitMessage(sessionId), makeResultSuccess(sessionId)];
-		await ctx.agent.chats.sendMessage(defaultChatUri(sessionUri), 'turn 3', undefined, undefined, 'turn-3', undefined, undefined, chatContext(defaultChatUri(sessionUri)));
-		const rebuild = ctx.sdk.capturedStartupOptions.at(-1);
-
-		assert.deepStrictEqual({
-			duringTurn,
-			afterSwitch,
-			afterNextSend: { startups: ctx.sdk.startupCallCount, isNative: proxyAuthTokenOf(rebuild) === undefined, model: rebuild?.model },
-		}, {
-			duringTurn: { startups: 1, warmQueries: 1 },
-			afterSwitch: { startups: 1, hotSwaps: [] },
-			afterNextSend: { startups: 2, isNative: true, model: 'claude-sonnet-4-5' },
-		});
-	});
-
-	test('a native→Copilot switch while signed out surfaces AHP_AUTH_REQUIRED on the next send, then rebuilds once signed in (US 27)', async () => {
-		const ctx = createTestContext(disposables);
-		const nativeModel = { id: toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929') };
-		const copilotModel = { id: toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-opus-4.6') };
-
-		// Materialize native while signed out (native needs no proxy handle).
-		const created = await createSession(ctx.agent, { workingDirectories: [URI.file('/workspace')], model: nativeModel });
-		const sessionId = created.sdkSessionId;
-		ctx.sdk.nextQueryMessages = [makeSystemInitMessage(sessionId), makeResultSuccess(sessionId)];
-		await ctx.agent.chats.sendMessage(defaultChatUri(created.session), 'hi', undefined, undefined, 'turn-1', undefined, undefined, chatContext(defaultChatUri(created.session)));
-
-		// Switch to a Copilot model → deferred. The next send's rebuild resolves the
-		// proxy transport, which requires a GitHub sign-in that is absent.
-		await ctx.agent.chats.changeModel(defaultChatUri(created.session), copilotModel, chatContext(defaultChatUri(created.session)));
-		const first = await ctx.agent.chats.sendMessage(defaultChatUri(created.session), 'turn 2', undefined, undefined, 'turn-2', undefined, undefined, chatContext(defaultChatUri(created.session)))
-			.then(() => 'sent', (err: unknown) => (err instanceof ProtocolError && err.code === AHP_AUTH_REQUIRED) ? 'auth-required' : `unexpected:${err}`);
-		const startupsAfterFailure = ctx.sdk.startupCallCount;
-
-		// Signing in provides the proxy handle; the still-pending switch rebuilds
-		// on the Copilot proxy at the next send (US 27: Copilot required again).
-		await ctx.agent.authenticate('https://api.github.com', 'tok');
-		await tick();
-		ctx.sdk.nextQueryMessages = [makeSystemInitMessage(sessionId), makeResultSuccess(sessionId)];
-		await ctx.agent.chats.sendMessage(defaultChatUri(created.session), 'turn 3', undefined, undefined, 'turn-3', undefined, undefined, chatContext(defaultChatUri(created.session)));
-		const rebuild = ctx.sdk.capturedStartupOptions.at(-1);
-
-		assert.deepStrictEqual({
-			first,
-			startupsAfterFailure,
-			startupsAfterAuth: ctx.sdk.startupCallCount,
-			rebuiltProxy: proxyAuthTokenOf(rebuild) !== undefined,
-			rebuildModel: rebuild?.model,
-		}, {
-			first: 'auth-required',
-			startupsAfterFailure: 1,
-			startupsAfterAuth: 2,
-			rebuiltProxy: true,
-			rebuildModel: 'claude-opus-4-6',
-		});
-	});
-
-	test('with a runtime host-default transport flip, a live session is not rerouted on an ordinary (non-switch) rebuild', async () => {
-		// Byte-identity guard for the live-switch machinery. Pre-feature the
-		// transport was fixed at materialize and every warm rebuild reused it. An
-		// ordinary rebuild — here a crash-recovery resume, NOT a provider switch —
-		// must still reuse the transport the session materialized under even after
-		// the host-global default flips underneath it. Otherwise signing into
-		// Copilot mid-conversation would silently drag a running native
-		// (BYO-Anthropic) session onto the proxy on its next rebind.
-		const ctx = createTestContext(disposables, {
-			nativeAccount: NATIVE_ACCOUNT,
-		});
-		// The host default only becomes native once the SDK has been *asked* about
-		// the account — that answer is what `_defaultTransportMode` reads. Await a
-		// full refresh, or this materializes on the proxy default and throws
-		// `AHP_AUTH_REQUIRED` while signed out.
-		await ctx.agent.refreshModels();
-
-		// Materialize a native session while signed out: turn-1 starts the
-		// subprocess (system_init) then crashes mid-stream, leaving it needing a
-		// warm rebind on the next send.
-		const created = await createSession(ctx.agent, { workingDirectories: [URI.file('/workspace')], model: { id: 'claude-sonnet-4-5-20250929' } });
-		const sid = created.sdkSessionId;
-		ctx.sdk.nextQueryMessages = [makeSystemInitMessage(sid)];
-		ctx.sdk.queryAdvance = async (i: number) => { if (i === 1) { throw new Error('subprocess crashed'); } };
-		await assert.rejects(
-			ctx.agent.chats.sendMessage(defaultChatUri(created.session), 'hi', undefined, undefined, 'turn-1', undefined, undefined, chatContext(defaultChatUri(created.session))),
-			(err: Error) => err.message.includes('subprocess crashed'),
-		);
-		ctx.sdk.queryAdvance = undefined;
-
-		// Sign into Copilot: this flips the host default native→proxy and
-		// acquires a proxy handle.
-		await ctx.agent.authenticate('https://api.github.com', 'tok');
-		await tick();
-
-		// Positive control that the flip is live: a brand-new session now
-		// materializes on the proxy (carrying the per-session bearer token).
-		const fresh = await createSession(ctx.agent, { workingDirectories: [URI.file('/fresh')], model: { id: 'claude-opus-4.6' } });
-		const freshSid = fresh.sdkSessionId;
-		ctx.sdk.nextQueryMessages = [makeSystemInitMessage(freshSid), makeResultSuccess(freshSid)];
-		await ctx.agent.chats.sendMessage(defaultChatUri(fresh.session), 'hi', undefined, undefined, 'fresh-1', undefined, undefined, chatContext(defaultChatUri(fresh.session)));
-
-		// Recover the ORIGINAL session: the next send warm-rebuilds it (resume),
-		// and that rebuild must stay native despite the flipped host default.
-		ctx.sdk.nextQueryMessages = [makeSystemInitMessage(sid), makeResultSuccess(sid)];
-		await ctx.agent.chats.sendMessage(defaultChatUri(created.session), 'recover', undefined, undefined, 'turn-2', undefined, undefined, chatContext(defaultChatUri(created.session)));
-
-		assert.deepStrictEqual({
-			originalMaterializeNative: proxyAuthTokenOf(ctx.sdk.capturedStartupOptions[0]) === undefined,
-			freshSessionProxy: proxyAuthTokenOf(ctx.sdk.capturedStartupOptions[1]) !== undefined,
-			rebuild: {
-				resume: ctx.sdk.capturedStartupOptions[2]?.resume,
-				stayedNative: proxyAuthTokenOf(ctx.sdk.capturedStartupOptions[2]) === undefined,
-			},
-			totalStartups: ctx.sdk.startupCallCount,
-		}, {
-			originalMaterializeNative: true,
-			freshSessionProxy: true,
-			rebuild: { resume: sid, stayedNative: true },
-			totalStartups: 3,
-		});
-	});
-
-	test('a Copilot→native switch survives a cold resume: the reload rematerializes on native', async () => {
-		const ctx = createTestContext(disposables);
-		const { sessionUri, sessionId } = await materializeSession(ctx);
-		const nativeModel = { id: toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929') };
-
-		// Switch persists the native model to the overlay, then tear the session
-		// down so the next send has to cold-resume from that overlay.
-		await ctx.agent.chats.changeModel(defaultChatUri(sessionUri), nativeModel, chatContext(defaultChatUri(sessionUri)));
-		await releaseDefaultChat(ctx.agent, sessionUri);
-
-		ctx.sdk.sessionList = [{ sessionId, cwd: URI.file('/workspace').fsPath, summary: '', lastModified: Date.now() }];
-		ctx.sdk.nextQueryMessages = [makeSystemInitMessage(sessionId), makeResultSuccess(sessionId)];
-		await ctx.agent.chats.sendMessage(defaultChatUri(sessionUri), 'turn 2', undefined, undefined, 'turn-2', undefined, undefined, chatContext(defaultChatUri(sessionUri)));
-		const resumed = ctx.sdk.capturedStartupOptions.at(-1);
-
-		// Resume derives transport from the persisted model, not the stale
-		// `transport` overlay field — so the reload lands on native.
-		assert.deepStrictEqual({
-			model: resumed?.model,
-			resume: resumed?.resume,
-			isNative: proxyAuthTokenOf(resumed) === undefined,
-		}, {
-			model: 'claude-sonnet-4-5',
-			resume: sessionId,
-			isNative: true,
-		});
-	});
-
-	test('the Copilot resource is optional regardless of the SDK account report', async () => {
-		const advertisedRequirement = async (account: boolean) => {
-			const { agent } = createTestContext(disposables, {
-				...(account ? { nativeAccount: NATIVE_ACCOUNT } : {}),
-			});
-			await agent.refreshModels();
-			return agent.getProtectedResources().find(r => r.resource === 'https://api.github.com')?.required;
-		};
-
-		assert.deepStrictEqual({
-			withAccount: await advertisedRequirement(true),
-			withoutAccount: await advertisedRequirement(false),
-		}, {
-			withAccount: false,
-			withoutAccount: false,
-		});
-	});
-
-	test('the Copilot resource is advertised, never dropped, so the silent token probe survives', async () => {
-		// `authenticateProtectedResources` matches on `resource` and ignores
-		// `required`, so dropping it would break sign-in forwarding.
-		const optional = createTestContext(disposables, {
-			nativeAccount: NATIVE_ACCOUNT,
-		}).agent.getProtectedResources();
-		assert.deepStrictEqual(optional.map(r => ({ resource: r.resource, required: r.required })), [
+	test('the Copilot resource is advertised as optional, never dropped, so the silent token probe survives', async () => {
+		// Always listed, always optional: listing is what lets the host forward a
+		// token to an already-signed-in user (`authenticateProtectedResources`
+		// matches on `resource` and ignores `required`, so dropping it would
+		// break sign-in forwarding), and the unconditional `required: false` is
+		// what stops `resolveSignedOutWindowGate` walling off the whole Agents
+		// window before the user reaches a surface that could explain itself.
+		const { agent } = createTestContext(disposables);
+		assert.deepStrictEqual(agent.getProtectedResources().map(r => ({ resource: r.resource, required: r.required })), [
 			{ resource: 'https://api.github.com', required: false },
 			{ resource: 'https://api.github.com/repos', required: false },
 		]);
 	});
 
-	test('merged catalog lists native and catalog rows, each id provider-qualified', async () => {
+	test('the picker lists the unified local+BYOK catalog rows with bare selection ids', async () => {
 		const catalog: IModelCatalogEntry[] = [{
 			selectionId: 'openai/gpt-test',
 			label: 'GPT Test',
@@ -7142,53 +6374,42 @@ suite('ClaudeAgent — per-session provider', () => {
 			maxOutputTokens: undefined,
 			supportsVision: false,
 		}];
-		const { agent, sdk } = createTestContext(disposables, { nativeAccount: NATIVE_ACCOUNT, modelCatalog: catalog });
-		sdk.supportedModelsResult = [
-			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: '' },
-		];
-		await bootstrapModelRefresh(agent, sdk);
+		const { agent } = createTestContext(disposables, { modelCatalog: catalog });
+		await bootstrapModelRefresh(agent);
 		await tick();
 
-		// Native first (preserves `models[0]`-is-default), then the unified
-		// local+BYOK rows; each id carries its transport so the picked row knows
-		// how to run.
+		// The selection id is published bare (no `@provider=` wrapper): the
+		// picker groups rows by the id's prefix and the loopback proxy resolves
+		// it back to its source.
 		assert.deepStrictEqual(agent.models.get().map(m => ({ id: m.id, name: m.name })), [
-			{ id: toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929'), name: 'Claude Sonnet 4.5' },
 			{ id: 'openai/gpt-test', name: 'GPT Test' },
 		]);
 	});
 
-	test('per-session transport gates on the picked model, not a global mode', async () => {
-		// Signed out (no proxy handle). The transport is derived per session from
-		// the picked model: a native-qualified model resolves without GitHub, while
-		// a Copilot-qualified one still throws AHP_AUTH_REQUIRED.
-		const { agent } = createTestContext(disposables);
-		const nativeModel = { id: toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929') };
-		const copilotModel = { id: toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-opus-4.6') };
+	test('signed out, creating a chat with a model still runs: the proxy is acquired lazily', async () => {
+		// Every Claude session runs through the proxy, which serves on-device
+		// and BYOK upstreams and holds no credential — so a signed-out host
+		// creates the session normally, acquiring the handle on first use.
+		const { agent, proxy } = createTestContext(disposables);
+		const outcome = await createSession(agent, { workingDirectories: [URI.file('/ws')], model: { id: toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-opus-4-6') } })
+			.then(() => 'created', err => `unexpected:${err}`);
 
-		const native = await createSession(agent, { workingDirectories: [URI.file('/ws-native')], model: nativeModel });
-		const copilotOutcome = await createSession(agent, { workingDirectories: [URI.file('/ws-copilot')], model: copilotModel })
-			.then(() => 'created', err => (err instanceof ProtocolError && err.code === AHP_AUTH_REQUIRED) ? 'auth-required' : `unexpected:${err}`);
-
-		assert.deepStrictEqual(
-			{ nativeProvisional: native.provisional, copilotOutcome },
-			{ nativeProvisional: true, copilotOutcome: 'auth-required' },
-		);
+		assert.deepStrictEqual({ outcome, startCalls: proxy.startCalls.length }, { outcome: 'created', startCalls: 1 });
 	});
 
-	test('a forked peer chat inherits its never-materialized parent\'s native model and runs native with a bare id, signed out', async () => {
+	test('a forked peer chat inherits its never-materialized parent\'s model and runs with a bare id', async () => {
 		// Regression (Findings B + E): forking a peer chat from a parent that only
 		// ever held its model in `provisionalModel` (never materialized, so nothing
-		// in the overlay yet) must inherit that native model — routing the peer
-		// chat's transport native so it runs with NO GitHub sign-in — and the
-		// provider-qualified selection id must be stripped to the bare, SDK-
-		// normalized id before it reaches the subprocess (a `@provider=…` id is
-		// unparseable and would 400). The prior weaker form only asserted the chat
-		// was created; it never materialized, so it masked both bugs.
-		const { agent, sdk, proxy } = createTestContext(disposables);
-		const nativeModel = { id: toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929') };
-		// Signed out (no `authenticate`) — only the native transport can run here.
-		const created = await createSession(agent, { workingDirectories: [URI.file('/work')], model: nativeModel });
+		// in the overlay yet) must inherit that model — and the provider-qualified
+		// selection id must be stripped to the bare, SDK-normalized id before it
+		// reaches the subprocess (a `@provider=…` id is unparseable and would
+		// 400). The prior weaker form only asserted the chat was created; it never
+		// materialized, so it masked both bugs.
+		const { agent, sdk } = createTestContext(disposables);
+		const model = { id: toClaudeModelSelectionId(CLAUDE_PROVIDER_COPILOT, 'claude-sonnet-4-5-20250929') };
+		await agent.authenticate('https://api.github.com', 'tok');
+		await tick();
+		const created = await createSession(agent, { workingDirectories: [URI.file('/work')], model });
 		const parentId = created.sdkSessionId;
 		sdk.forkSessionResult = { sessionId: 'forked-1' };
 		sdk.sessionMessagesById.set(parentId, forkSourceMessages(parentId));
@@ -7200,105 +6421,37 @@ suite('ClaudeAgent — per-session provider', () => {
 		sdk.nextQueryMessages = [makeSystemInitMessage('forked-1'), makeResultSuccess('forked-1')];
 		await agent.chats.sendMessage(chatUri, 'hi', undefined, undefined, 'turn-1', undefined, undefined, chatContext(chatUri));
 
-		// Materialized native (resumed `forked-1`) with the bare model id and
-		// without ever starting the proxy.
+		// Materialized (resumed `forked-1`) with the bare model id.
 		assert.deepStrictEqual({
 			model: sdk.capturedStartupOptions[0]?.model,
 			resume: sdk.capturedStartupOptions[0]?.resume,
-			proxyStarts: proxy.startCalls.length,
 		}, {
 			model: 'claude-sonnet-4-5',
 			resume: 'forked-1',
-			proxyStarts: 0,
 		});
 	});
 
-	test('signed out, the native catalog bootstraps with no manual refresh', async () => {
-		// Regression (Finding A): the constructor must bootstrap the merged catalog
-		// unconditionally — a signed-out window with a native setup has no GitHub
-		// token to trigger a proxy refresh, so without this it would never populate
-		// its picker and dead-end. No `authenticate`, no explicit `refreshModels`.
-		const { agent, sdk } = createTestContext(disposables, { nativeAccount: NATIVE_ACCOUNT });
-		sdk.supportedModelsResult = [
-			{ value: 'claude-sonnet-4-5-20250929', displayName: 'Claude Sonnet 4.5', description: '' },
-		];
-		// The constructor kicks off the initial merged enumeration; wait for it.
-		await bootstrapModelRefresh(agent, sdk);
+	test('signed out, the catalog bootstraps with no manual refresh', async () => {
+		// Regression (Finding A): the constructor must bootstrap the unified
+		// catalog unconditionally — a signed-out window has no GitHub token to
+		// trigger a refresh, so without this it would never populate its picker
+		// and dead-end. No `authenticate`, no explicit `refreshModels`.
+		const catalog: IModelCatalogEntry[] = [{
+			selectionId: 'openai/gpt-test',
+			label: 'GPT Test',
+			source: 'byok',
+			maxContextWindow: undefined,
+			maxPromptTokens: undefined,
+			maxOutputTokens: undefined,
+			supportsVision: false,
+		}];
+		const { agent } = createTestContext(disposables, { modelCatalog: catalog });
+		// The constructor kicks off the initial catalog publish; wait for it.
+		await bootstrapModelRefresh(agent);
 
-		// Signed out → the proxy half contributes nothing; only the native
-		// models appear, provider-qualified.
-		assert.deepStrictEqual(agent.models.get().map(m => m.id), [
-			toClaudeModelSelectionId(CLAUDE_PROVIDER_ANTHROPIC, 'claude-sonnet-4-5-20250929'),
-		]);
+		assert.deepStrictEqual(agent.models.get().map(m => m.id), ['openai/gpt-test']);
 	});
 
-	test('a failing proxy start does not fail sign-in', async () => {
-		// Regression (Finding D): `authenticate` always tries to start the proxy so
-		// the merged catalog's Copilot models can run, but a `start()` failure is
-		// always soft — GitHub sign-in itself succeeded and a Copilot-routed model
-		// simply re-drives sign-in on its first send. So a transient failure must
-		// resolve sign-in as success, not reject. (Shown here on a first sign-in,
-		// where there is no prior handle to tear down.)
-		const { agent, proxy } = createTestContext(disposables);
-		proxy.startError = new Error('proxy boom');
-
-		const ok = await agent.authenticate('https://api.github.com', 'tok');
-
-		assert.deepStrictEqual({ ok, proxyStartAttempts: proxy.startCalls.length }, { ok: true, proxyStartAttempts: 1 });
-	});
-
-	test('a replacement token whose proxy start fails tears down the prior account instead of silently serving it', async () => {
-		// Regression (#5): sign-in commits account A (handle + token). A
-		// replacement token B then arrives whose `start()` fails. Keeping A's live
-		// handle would silently run every Copilot-routed session under A behind a
-		// "successful" B sign-in. So the stale handle is disposed and the token
-		// cleared together (upholding the `_githubToken` ↔ `_proxyHandle` invariant):
-		// a Copilot-routed session now demands fresh sign-in (`AHP_AUTH_REQUIRED`)
-		// rather than reusing A. Contrast the soft first-sign-in failures above,
-		// which have no prior handle to tear down.
-		const { agent, proxy } = createTestContext(disposables);
-		let failNext = false;
-		proxy.start = async (token: string) => {
-			proxy.startCalls.push({ token });
-			if (failNext) {
-				throw new Error('proxy bind failed');
-			}
-			return { baseUrl: 'http://127.0.0.1:0', nonce: `nonce-for-${token}`, dispose: () => { proxy.disposeCount++; } };
-		};
-
-		// Account A signs in cleanly: start() succeeds and the handle commits.
-		await agent.authenticate('https://api.github.com', 'tokA');
-		await tick();
-		const handleUnderA = agent['_proxyHandle'] !== undefined;
-
-		// Account B replaces A but its start() fails.
-		failNext = true;
-		await agent.authenticate('https://api.github.com', 'tokB');
-		await tick();
-
-		// A Copilot-routed (model-less ⇒ proxy default) session must now demand
-		// sign-in rather than run under the superseded account A.
-		let createError: unknown;
-		try {
-			await createSession(agent, { workingDirectories: [URI.file('/workspace')] });
-		} catch (err) {
-			createError = err;
-		}
-
-		assert.deepStrictEqual({
-			hadHandleUnderA: handleUnderA,
-			startTokens: proxy.startCalls.map(c => c.token),
-			staleHandleDisposed: proxy.disposeCount,
-			modelsAfterFailedReplacement: agent.models.get(),
-			copilotSessionDemandsSignIn: createError instanceof ProtocolError && createError.code === AHP_AUTH_REQUIRED,
-		}, {
-			hadHandleUnderA: true,
-			startTokens: ['tokA', 'tokB'],
-			staleHandleDisposed: 1,
-			modelsAfterFailedReplacement: [],
-			copilotSessionDemandsSignIn: true,
-		});
-	});
 });
 
 suite('ClaudeAgentSession (Phase 7 §3.2)', () => {
@@ -7354,7 +6507,7 @@ suite('ClaudeAgentSession (Phase 7 §3.2)', () => {
 			instantiationService,
 		));
 		await session.materialize({
-			transport: { kind: 'proxy', handle: { baseUrl: 'http://127.0.0.1:0', nonce: 'n', dispose: () => { } } },
+			proxy: { baseUrl: 'http://127.0.0.1:0', nonce: 'n', dispose: () => { } },
 			canUseTool: async () => ({ behavior: 'deny', message: 'unused' }),
 			onElicitation: async () => ({ action: 'cancel' }),
 			isResume: false,
@@ -10983,18 +10136,13 @@ suite('ClaudeAgent — Phase 11 customizations', () => {
 	});
 
 	test('SDK callbacks route to an additional chat through the reverse SDK id index', async () => {
-		const { agent, proxy, sdk } = createTestContext(disposables);
+		const { agent, sdk } = createTestContext(disposables);
 		await agent.authenticate(GITHUB_COPILOT_PROTECTED_RESOURCE.resource, 'tok');
 		const created = await createSession(agent, { workingDirectories: [URI.file('/work')] });
 		const chatUri = URI.parse(buildChatUri(created.session, 'chat-1'));
 		const result = await agent.chats.createChat(chatUri, created.session, { ...resolvedChatOptions() });
 		const additionalId = AgentSession.id(result!.backingSession!);
 		sdk.nextQueryMessages = [makeSystemInitMessage(additionalId), makeResultSuccess(additionalId)];
-		sdk.queryAdvance = async index => {
-			if (index === 1) {
-				proxy.onDidReportCreditsEmitter.fire({ sessionId: additionalId, totalNanoAiu: 42 });
-			}
-		};
 		const signals: AgentSignal[] = [];
 		disposables.add(agent.onDidChatProgress(signal => signals.push(signal)));
 
@@ -11004,7 +10152,7 @@ suite('ClaudeAgent — Phase 11 customizations', () => {
 			.filter(signal => signal.kind === 'action' && signal.resource.toString() === chatUri.toString())
 			.map(signal => signal.kind === 'action' ? signal.action : undefined)
 			.find(action => action?.type === ActionType.ChatUsage);
-		assert.deepStrictEqual(usage?.type === ActionType.ChatUsage ? usage.usage._meta?.copilotUsage : undefined, { totalNanoAiu: 42 });
+		assert.ok(usage, 'ChatUsage routed to the additional chat');
 	});
 
 	test('truncateChat targets the addressed SDK session', async () => {

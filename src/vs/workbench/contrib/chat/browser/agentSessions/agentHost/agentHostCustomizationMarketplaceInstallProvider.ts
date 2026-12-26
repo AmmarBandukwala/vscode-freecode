@@ -142,7 +142,7 @@ export class AgentHostCustomizationMarketplaceInstallProvider extends Disposable
 			return localize('agentHost.customizationInstall.pluginIdentityUnavailable', "The plugin installation identity is unavailable.");
 		}
 		if (installation?.kind === 'mcpGallery' && !installation.cardUrl) {
-			return localize('agentHost.customizationInstall.mcpGalleryIdentityUnavailable', "This MCP Gallery entry does not provide the server card URL required for Copilot installation.");
+			return localize('agentHost.customizationInstall.mcpGalleryIdentityUnavailable', "This MCP Gallery entry does not provide the server card URL required for installation.");
 		}
 		if ((installation?.kind === 'skill' || installation?.kind === 'mcp') && !resource.externalUrl && !resource.url) {
 			return localize('agentHost.customizationInstall.catalogIdentityUnavailable', "This customization does not provide the catalog identity required for installation.");
@@ -389,9 +389,9 @@ export class AgentHostCustomizationMarketplaceInstallProvider extends Disposable
 				case 'authentication':
 					throw new Error(localize('agentHost.customizationSearch.authenticationRequired', "Sign in to Copilot to search the GitHub Feed."));
 				case 'session':
-					throw new Error(localize('agentHost.customizationSearch.sessionUnavailable', "The selected Copilot session is unavailable for GitHub Feed search."));
+					throw new Error(localize('agentHost.customizationSearch.sessionUnavailable', "The selected agent session is unavailable for GitHub Feed search."));
 				case 'unsupported':
-					throw new Error(localize('agentHost.customizationSearch.unsupported', "The active Copilot runtime does not support GitHub Feed search."));
+					throw new Error(localize('agentHost.customizationSearch.unsupported', "The active agent runtime does not support GitHub Feed search."));
 			}
 		}
 		this.catalogAuthenticationRequired.delete(authenticationKey);

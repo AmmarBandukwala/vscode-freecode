@@ -957,7 +957,7 @@ suite('ModelPickerTelemetry', () => {
 			const afterHost = result.visible;
 			result.reopen();
 			assert.deepStrictEqual({ whenOpened, afterOtherHost, afterHost, reopened: { visible: result.visible, disabledReason: result.addModelsDisabledReason } }, {
-				whenOpened: { visible: true, disabledReason: 'BYOK models aren\'t supported in remote Copilot sessions' },
+				whenOpened: { visible: true, disabledReason: 'BYOK models aren\'t supported in remote agent sessions' },
 				afterOtherHost: true,
 				afterHost: false,
 				reopened: { visible: true, disabledReason: undefined },

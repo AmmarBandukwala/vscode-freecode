@@ -106,7 +106,7 @@ export class PromptLaunchersAICustomizationWelcomePage extends Disposable implem
 			id: AICustomizationManagementSection.Canvases,
 			label: localize('copilotCanvases', "Canvases"),
 			icon: Codicon.preview,
-			description: localize('copilotCanvasesDesc', "Review interactive canvases declared for Copilot chats visible in this window."),
+			description: localize('copilotCanvasesDesc', "Review interactive canvases declared for agent chats visible in this window."),
 		},
 		{
 			id: AICustomizationManagementSection.Tools,

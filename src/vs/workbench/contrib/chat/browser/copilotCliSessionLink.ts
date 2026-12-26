@@ -60,7 +60,7 @@ export class CopilotCliSessionLinkOpener {
 
 		if (this.chatEntitlementService.sentiment.hidden || !this.agentHostEnablementService.enabled.get() || !await this.chatSessionsService.canResolveChatSession(SessionType.AgentHostCopilot)) {
 			this.logService.warn(`[CopilotCliSessionLinkOpener] Copilot agent host sessions are not available, cannot open session ${sessionId}`);
-			this.notificationService.error(localize('copilotCliSessionUnavailable', "Couldn't open the Copilot CLI session because Copilot agent sessions aren't available in this window."));
+			this.notificationService.error(localize('copilotCliSessionUnavailable', "Couldn't open the Copilot CLI session because Agent Host sessions aren't available in this window."));
 			return;
 		}
 
@@ -75,7 +75,7 @@ export class CopilotCliSessionLinkOpener {
 		const connection = this.agentHostConnectionsService.ambientConnection;
 		if (!connection.importSession || !await this.isImportSupported(connection)) {
 			this.logService.warn(`[CopilotCliSessionLinkOpener] The agent host can't import sessions, cannot open session ${sessionId}`);
-			this.notificationService.error(localize('copilotCliSessionImportUnsupported', "Couldn't open the Copilot CLI session because the Copilot agent host can't import sessions."));
+			this.notificationService.error(localize('copilotCliSessionImportUnsupported', "Couldn't open the Copilot CLI session because the agent host can't import sessions."));
 			return;
 		}
 		// The Copilot backing of the session; the host admits it under its own address, which it reports.

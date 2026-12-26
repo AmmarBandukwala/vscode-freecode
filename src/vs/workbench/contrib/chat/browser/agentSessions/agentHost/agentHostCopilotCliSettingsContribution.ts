@@ -5,7 +5,6 @@
 
 import { Disposable, DisposableStore } from '../../../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../../../base/common/observable.js';
-import { isObject } from '../../../../../../base/common/types.js';
 import { IAgentHostEnablementService } from '../../../../../../platform/agentHost/common/agentHostEnablementService.js';
 import { IAgentHostService } from '../../../../../../platform/agentHost/common/agentService.js';
 import { getGlobalConfigurationValue, inspectValue } from '../../../../../../platform/agentHost/common/agentHostConfigurationSync.js';
@@ -13,9 +12,9 @@ import { AgentHostDefaultUrlAllowRulesConfigKey, AgentHostTerminalIgnoreDefaultA
 import { isWebFetchRule, urlApprovalsToWebFetchRules } from '../../../../../../platform/agentHost/common/permissionRules.js';
 import { isShellRule, terminalRulesToShellPermissions } from '../../../../../../platform/agentHost/common/terminalPermissionRules.js';
 import { SessionConfigKey } from '../../../../../../platform/agentHost/common/sessionConfigKeys.js';
-import { AgentHostCopilotExecutionSubagentEnabledSettingId, AgentHostCopilotExecutionSubagentModelSettingId, AgentHostCopilotLocalMemoryEnabledSettingId, AgentHostCopilotMemoryModeSettingId, AgentHostCopilotModelCapabilityOverridesSettingId, AgentHostCopilotProgressUpdatesPromptSettingId, AgentHostCopilotSdkLogLevelSettingId, AgentHostOpus48PromptEnabledSettingId, CopilotSearchSubagentEnabledSettingId, CopilotSearchSubagentGrepNudgeSettingId, CopilotSearchSubagentModelSettingId, CopilotExploreAgentEnabledSettingId, AgentHostShellToolInitScriptEnabledSettingId, CopilotAdaptivePromptCacheVariantSettingId, CopilotCompactionAtRunEndEnabledSettingId, CopilotContextManagementVariantSettingId, CopilotHydraFusionHistoryScoringEnabledSettingId, CopilotSecurityReviewSecretDetectionEnabledSettingId, CopilotCodeReviewAgentEnabledSettingId, CopilotAutoModeTierOverrideSettingId, CopilotClaudeAdvisorEnabledSettingId, CopilotCliConfigKey, CopilotIndexedSearchEnabledSettingId, CopilotLocalIndexEnabledSettingId, DEFAULT_COPILOT_EXECUTION_SUBAGENT_MODEL, type CopilotCliModelCapabilityOverrides, type CopilotMemoryMode, type CopilotSdkLogLevelSetting } from '../../../../../../platform/agentHost/common/copilotCliConfig.js';
+import { AgentHostShellToolInitScriptEnabledSettingId, CopilotCliConfigKey } from '../../../../../../platform/agentHost/common/copilotCliConfig.js';
 import { LocalModelEnabledSettingId, LocalModelLlamaServerPathSettingId, LocalModelUseInAutoSettingId } from '../../../../../../platform/agentHost/common/localModel.js';
-import { IConfigurationService, isConfigured } from '../../../../../../platform/configuration/common/configuration.js';
+import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../../../platform/contextkey/common/contextkey.js';
 import { IDefaultAccountService } from '../../../../../../platform/defaultAccount/common/defaultAccount.js';
 import { type IUrlApprovalSettings } from '../../../../../../platform/url/common/urlApprovalPatterns.js';
@@ -25,7 +24,7 @@ import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
 import { AgentHostRootConfigForwarder, type IForwardedRootConfigKey } from './agentHostRootConfigForwarder.js';
 
 /**
- * Forwards Copilot-CLI settings into root config and mirrors local-window URL and terminal approvals.
+ * Forwards agent-harness settings into root config and mirrors local-window URL and terminal approvals.
  * The shared {@link AgentHostRootConfigForwarder} handles schema gating, hydration retries, and loop guards.
  */
 export class AgentHostCopilotCliSettingsContribution extends Disposable implements IWorkbenchContribution {
@@ -82,157 +81,6 @@ export class AgentHostCopilotCliSettingsContribution extends Disposable implemen
 		const keys: readonly IForwardedRootConfigKey[] = [
 			...localPermissionKeys,
 			{
-				key: CopilotCliConfigKey.CopilotSdkLogLevel,
-				computeValue: () => this._configurationService.getValue<CopilotSdkLogLevelSetting>(AgentHostCopilotSdkLogLevelSettingId) ?? 'info',
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, AgentHostCopilotSdkLogLevelSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.Opus48Prompt,
-				computeValue: () => this._configurationService.getValue<boolean>(AgentHostOpus48PromptEnabledSettingId) === true,
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, AgentHostOpus48PromptEnabledSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.AdaptivePromptCacheVariant,
-				computeValue: () => {
-					const value = this._configurationService.getValue<unknown>(CopilotAdaptivePromptCacheVariantSettingId);
-					return typeof value === 'string' ? value.trim() : '';
-				},
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, CopilotAdaptivePromptCacheVariantSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.CompactionAtRunEnd,
-				computeValue: () => this._configurationService.getValue<boolean>(CopilotCompactionAtRunEndEnabledSettingId) === true,
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, CopilotCompactionAtRunEndEnabledSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.ContextManagementVariant,
-				computeValue: () => {
-					const value = this._configurationService.getValue<unknown>(CopilotContextManagementVariantSettingId);
-					return typeof value === 'string' ? value.trim() : '';
-				},
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, CopilotContextManagementVariantSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.HydraFusionHistoryScoring,
-				computeValue: () => this._configurationService.getValue<boolean>(CopilotHydraFusionHistoryScoringEnabledSettingId) === true,
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, CopilotHydraFusionHistoryScoringEnabledSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.SecurityReviewSecretDetection,
-				computeValue: () => this._defaultAccountService.policyData?.chat_preview_features_enabled !== false
-					&& this._configurationService.getValue<boolean>(CopilotSecurityReviewSecretDetectionEnabledSettingId) === true,
-				registerTriggers: (store, push) => {
-					this._pushOnSettingChange(store, push, CopilotSecurityReviewSecretDetectionEnabledSettingId);
-					store.add(this._defaultAccountService.onDidChangePolicyData(push));
-				},
-			},
-			{
-				key: CopilotCliConfigKey.CodeReviewAgent,
-				computeValue: () => this._defaultAccountService.policyData?.chat_preview_features_enabled !== false
-					&& this._configurationService.getValue<boolean>(CopilotCodeReviewAgentEnabledSettingId) === true,
-				registerTriggers: (store, push) => {
-					this._pushOnSettingChange(store, push, CopilotCodeReviewAgentEnabledSettingId);
-					store.add(this._defaultAccountService.onDidChangePolicyData(push));
-				},
-			},
-			{
-				key: CopilotCliConfigKey.ProgressUpdatesPromptDefaultControlled,
-				computeValue: () => this._isDefaultControlled(AgentHostCopilotProgressUpdatesPromptSettingId),
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, AgentHostCopilotProgressUpdatesPromptSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.ProgressUpdatesPrompt,
-				computeValue: () => this._configurationService.getValue<boolean>(AgentHostCopilotProgressUpdatesPromptSettingId) === true,
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, AgentHostCopilotProgressUpdatesPromptSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.ClaudeAdvisor,
-				computeValue: () => this._configurationService.getValue<boolean>(CopilotClaudeAdvisorEnabledSettingId) === true,
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, CopilotClaudeAdvisorEnabledSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.IndexedSearch,
-				computeValue: () => this._configurationService.getValue<boolean>(CopilotIndexedSearchEnabledSettingId) !== false,
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, CopilotIndexedSearchEnabledSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.SearchSubagent,
-				computeValue: () => this._configurationService.getValue<boolean>(CopilotSearchSubagentEnabledSettingId) === true,
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, CopilotSearchSubagentEnabledSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.SearchSubagentGrepNudge,
-				computeValue: () => this._configurationService.getValue<boolean>(CopilotSearchSubagentGrepNudgeSettingId) === true,
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, CopilotSearchSubagentGrepNudgeSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.SearchSubagentModel,
-				computeValue: () => this._configurationService.getValue<string>(CopilotSearchSubagentModelSettingId) ?? '',
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, CopilotSearchSubagentModelSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.ExploreAgent,
-				computeValue: () => this._configurationService.getValue<boolean>(CopilotExploreAgentEnabledSettingId) !== false,
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, CopilotExploreAgentEnabledSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.ExecutionSubagentDefaultControlled,
-				computeValue: () => this._isDefaultControlled(AgentHostCopilotExecutionSubagentEnabledSettingId),
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, AgentHostCopilotExecutionSubagentEnabledSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.ExecutionSubagent,
-				computeValue: () => this._configurationService.getValue<boolean>(AgentHostCopilotExecutionSubagentEnabledSettingId) === true,
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, AgentHostCopilotExecutionSubagentEnabledSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.ExecutionSubagentModelDefaultControlled,
-				computeValue: () => this._isDefaultControlled(AgentHostCopilotExecutionSubagentModelSettingId),
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, AgentHostCopilotExecutionSubagentModelSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.ExecutionSubagentModel,
-				computeValue: () => this._configurationService.getValue<string>(AgentHostCopilotExecutionSubagentModelSettingId)?.trim() ?? DEFAULT_COPILOT_EXECUTION_SUBAGENT_MODEL,
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, AgentHostCopilotExecutionSubagentModelSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.LocalIndexEnabled,
-				computeValue: () => getGlobalConfigurationValue<boolean>(this._configurationService, CopilotLocalIndexEnabledSettingId) ?? true,
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, CopilotLocalIndexEnabledSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.LocalMemory,
-				computeValue: () => this._defaultAccountService.policyData?.chat_preview_features_enabled !== false
-					&& this._configurationService.getValue<boolean>(AgentHostCopilotLocalMemoryEnabledSettingId) === true,
-				registerTriggers: (store, push) => {
-					this._pushOnSettingChange(store, push, AgentHostCopilotLocalMemoryEnabledSettingId);
-					store.add(this._defaultAccountService.onDidChangePolicyData(push));
-				},
-			},
-			{
-				key: CopilotCliConfigKey.MemoryModeDefaultControlled,
-				computeValue: () => this._isDefaultControlled(AgentHostCopilotMemoryModeSettingId),
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, AgentHostCopilotMemoryModeSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.MemoryMode,
-				computeValue: () => this._configurationService.getValue<CopilotMemoryMode>(AgentHostCopilotMemoryModeSettingId) === 'user-prompt' ? 'user-prompt' : 'system-prompt',
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, AgentHostCopilotMemoryModeSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.AutoModeTierOverride,
-				computeValue: () => this._configurationService.getValue<string | null>(CopilotAutoModeTierOverrideSettingId) ?? '',
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, CopilotAutoModeTierOverrideSettingId),
-			},
-			{
-				key: CopilotCliConfigKey.ModelCapabilityOverrides,
-				computeValue: () => {
-					const value = this._configurationService.getValue<CopilotCliModelCapabilityOverrides>(AgentHostCopilotModelCapabilityOverridesSettingId);
-					return isObject(value) ? value : {};
-				},
-				registerTriggers: (store, push) => this._pushOnSettingChange(store, push, AgentHostCopilotModelCapabilityOverridesSettingId),
-			},
-			{
 				// The host applies a published shell init script only while this is
 				// true. Like every forwarded key it is client-writable root config,
 				// so it is the user's opt-in mirrored to the host, not authorization.
@@ -281,11 +129,6 @@ export class AgentHostCopilotCliSettingsContribution extends Disposable implemen
 				this._forwarder.stop();
 			}
 		}));
-	}
-
-	private _isDefaultControlled(settingId: string): boolean {
-		const inspected = this._configurationService.inspect<unknown>(settingId);
-		return !isConfigured(inspected) && inspected.policyValue === undefined && inspected.memoryValue === undefined;
 	}
 
 	private _pushOnSettingChange(store: DisposableStore, push: () => void, settingId: string): void {

@@ -17,7 +17,7 @@ import { getConnectionDiagnosticError } from '../common/connectionDiagnostics.js
 import { getConnectionTelemetryError, type ConnectionTelemetryErrorClassification, type IConnectionTelemetryError } from '../common/connectionTelemetry.js';
 import { isAhpChatChannel } from '../common/state/sessionState.js';
 import { IAgentHostProviderService } from './agentHostProviderService.js';
-import type { IAgentHostCopilotSkuClassification, IAgentHostCopilotSkuTelemetry } from './agentHostTelemetryReporter.js';
+
 import { IAgentHostChatOwnershipService } from './agentHostChatOwnershipService.js';
 
 export const AgentHostSessionSubscribeTimeoutMs = 60_000;
@@ -46,7 +46,7 @@ export interface IAgentHostSessionOpenTelemetry {
 
 export const IAgentHostSessionOpenTelemetry = createDecorator<IAgentHostSessionOpenTelemetry>('agentHostSessionOpenTelemetry');
 
-type AgentHostSessionSubscribeEvent = IAgentHostCopilotSkuTelemetry & IConnectionTelemetryError & {
+type AgentHostSessionSubscribeEvent = IConnectionTelemetryError & {
 	clientId?: string;
 	sessionIdHash?: string;
 	clientType?: string;
@@ -68,7 +68,7 @@ type AgentHostSessionSubscribeEvent = IAgentHostCopilotSkuTelemetry & IConnectio
 	totalDurationMs: number;
 };
 
-type AgentHostSessionSubscribeClassification = IAgentHostCopilotSkuClassification & ConnectionTelemetryErrorClassification & {
+type AgentHostSessionSubscribeClassification = ConnectionTelemetryErrorClassification & {
 	owner: 'roblourens';
 	comment: 'Measures Agent Host subscription latency from the subscribe request through session restoration and provider-specific resume work to the returned snapshot.';
 	provider: { classification: 'SystemMetaData'; purpose: 'PerformanceAndHealth'; comment: 'Agent provider identifier.' };

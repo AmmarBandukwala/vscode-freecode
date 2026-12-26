@@ -2736,7 +2736,7 @@ suite('aiCustomizationManagementEditor', () => {
 			categoryErrors: [{
 				id: CustomizationMigrationCategoryId.PluginMarketplaces,
 				label: 'Couldn\'t load Copilot\'s plugin marketplaces',
-				description: 'Check the Copilot connection, then try again.',
+				description: 'Check the Agent Host connection, then try again.',
 			}],
 		});
 		editor.editorPreviewDisposables.dispose();

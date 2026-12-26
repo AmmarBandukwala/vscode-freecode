@@ -5,7 +5,7 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { AgentSession, type AgentSubagentKind, type IAgentTelemetryContext } from '../../common/agent.js';
+import { AgentSession, type AgentSubagentKind } from '../../common/agent.js';
 import { AgentHostClientType } from '../../common/agentHostClientInfo.js';
 import { AgentHostClientConnectionKind, AgentHostLaunchKind, AgentHostTransportKind, type IAgentHostClientTelemetryContext } from '../../common/agentHostTelemetry.js';
 import { ChatInputRequestPurpose, withChatInputRequestPurpose } from '../../common/meta/agentChatInputRequestMeta.js';
@@ -22,11 +22,11 @@ suite('AgentHostInputRequestTracker', () => {
 	const rootChat = buildDefaultChatUri(rootSession);
 	const subagentChat = buildSubagentChatUri(rootSession, 'subagent-tool');
 
-	function createTracker(clientContext?: IAgentHostClientTelemetryContext, telemetryContext?: IAgentTelemetryContext, getSubagentKind?: (session: string) => AgentSubagentKind | undefined): { telemetry: CapturingTelemetryService; tracker: AgentHostInputRequestTracker } {
+	function createTracker(clientContext?: IAgentHostClientTelemetryContext, getSubagentKind?: (session: string) => AgentSubagentKind | undefined): { telemetry: CapturingTelemetryService; tracker: AgentHostInputRequestTracker } {
 		const telemetry = new CapturingTelemetryService();
 		return {
 			telemetry,
-			tracker: new AgentHostInputRequestTracker(new AgentHostTelemetryReporter(telemetry), () => ({ elapsed: () => 25 }), () => clientContext, () => telemetryContext, getSubagentKind),
+			tracker: new AgentHostInputRequestTracker(new AgentHostTelemetryReporter(telemetry), () => ({ elapsed: () => 25 }), () => clientContext, getSubagentKind),
 		};
 	}
 
@@ -64,7 +64,7 @@ suite('AgentHostInputRequestTracker', () => {
 			hostLaunchKind: AgentHostLaunchKind.VSCodeMainProcess,
 			machineId: 'client-machine-id',
 			devDeviceId: 'client-dev-device-id',
-		}, { copilotSku: 'sku-a' });
+		});
 		const request: ChatInputRequest = withChatInputRequestPurpose({
 			id: 'request-1',
 			questions: [
@@ -98,7 +98,6 @@ suite('AgentHostInputRequestTracker', () => {
 				hostLaunchKind: 'vscode_main_process',
 				initiatorMachineId: 'client-machine-id',
 				initiatorDevDeviceId: 'client-dev-device-id',
-				copilotSku: 'sku-a',
 				requestId: 'turn-1',
 				questionCount: 7,
 				answeredCount: 5,
@@ -220,7 +219,7 @@ suite('AgentHostInputRequestTracker', () => {
 
 	test('emits subagent identifiers and what the subagent chat represents', () => {
 		const phaseChat = buildSubagentChatUri(rootSession, 'fusion:fusion-1:phase-1');
-		const { telemetry, tracker } = createTracker(undefined, undefined, session => session === phaseChat ? 'fusionPhase' : session === subagentChat ? 'task' : undefined);
+		const { telemetry, tracker } = createTracker(undefined, session => session === phaseChat ? 'fusionPhase' : session === subagentChat ? 'task' : undefined);
 		const request: ChatInputRequest = withChatInputRequestPurpose({ id: 'request-1', questions: [] }, ChatInputRequestPurpose.AskUser);
 
 		for (const chat of [subagentChat, phaseChat]) {

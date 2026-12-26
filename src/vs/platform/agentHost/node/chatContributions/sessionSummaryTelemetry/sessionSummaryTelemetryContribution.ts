@@ -5,7 +5,6 @@
 
 import { disposableTimeout } from '../../../../../base/common/async.js';
 import { Disposable, DisposableMap } from '../../../../../base/common/lifecycle.js';
-import type { IAgentTelemetryContext } from '../../../common/agent.js';
 import type { IAgentHostChatContribution, IAgentHostChatContributionContext, IDispatchedAction } from '../../../common/agentHostChatContributionsService.js';
 import { AgentHostClientType } from '../../../common/agentHostClientInfo.js';
 import type { IAgentHostClientTelemetryContext } from '../../../common/agentHostTelemetry.js';
@@ -67,7 +66,6 @@ class SessionActivityPeriod {
 	private _clientContextRank = -1;
 	private _clientContextStart = Number.POSITIVE_INFINITY;
 	private readonly _clientTypes = new Set<AgentHostClientType>();
-	private _telemetryContext: IAgentTelemetryContext | undefined;
 	/** Turns, by chat and turn id, with an unexpected hang and no completion yet. */
 	private readonly _hungTurns = new Set<string>();
 	private _firstActivity = Number.POSITIVE_INFINITY;
@@ -153,7 +151,6 @@ class SessionActivityPeriod {
 		const totals = this._totals;
 		return {
 			clientContext: this._clientContext,
-			telemetryContext: this._telemetryContext,
 			provider: this._provider,
 			session,
 			summaryReason,
@@ -173,12 +170,6 @@ class SessionActivityPeriod {
 	private _observe(report: IAgentHostTurnCompletedReport | IAgentHostTurnHungReport, start: number, end: number): void {
 		this._firstActivity = Math.min(this._firstActivity, start);
 		this._lastActivity = Math.max(this._lastActivity, end);
-		// Read the account context now: it stops resolving once its authentication is no longer current.
-		const copilotSku = report.telemetryContext?.copilotSku;
-		const copilotTrackingId = report.telemetryContext?.copilotTrackingId;
-		if (copilotSku !== undefined || copilotTrackingId !== undefined) {
-			this._telemetryContext = { copilotSku, copilotTrackingId };
-		}
 		// Subagent turns are started with the client context of the turn that started them, so they can stand in for it,
 		// for example when the session is archived while that turn still runs.
 		const clientContext = report.clientContext;

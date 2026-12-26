@@ -1123,8 +1123,8 @@ export class ServerStartupOutput extends Disposable {
 }
 
 /**
- * Start the agent host server with the Copilot SDK agent with either a real or mocked LLM.
- * The server is started with logging enabled so the CopilotAgent is registered.
+ * Start the agent host server with either a real or mocked LLM.
+ * The server is started with logging enabled so the agent providers are registered.
  */
 export async function startRealServer(options: { readonly homeDir: string; readonly claudeSdkRoot?: string; readonly codexSdkRoot?: string; readonly codexHomeDir?: string; readonly codexAgentEnabled?: boolean; readonly mockLlm?: boolean; readonly userDataDir?: string; readonly logLevel?: string; readonly env?: NodeJS.ProcessEnv; readonly capiReplay?: { readonly fixturePath: string; readonly mode?: CapiReplayMode; readonly workDir?: string; readonly real?: boolean; readonly allowPosixCommands?: boolean; readonly allowStaleRecordedRequest?: boolean; readonly matchModelRequestsByProjection?: boolean; readonly recordingModelResponse?: ICapiReplayResponse }; readonly existingCapiReplay?: CapiReplayProxy; readonly mockScenarios?: readonly IMockScenario[]; readonly mockRoutes?: MockLlmRoutes }): Promise<IServerHandle> {
 	// `capiReplay` records/replays in front of the mock LLM server, so it implies

@@ -51,7 +51,7 @@ import { IAgentSession, IAgentSessionsModel } from '../../browser/agentSessions/
 import { AgentHostClientConnectionKind } from '../../../../../platform/agentHost/common/agentHostTelemetry.js';
 import { IAgentHostService } from '../../../../../platform/agentHost/common/agentService.js';
 
-suite('Continue in Copilot policy recovery', () => {
+suite('Continue in Agent Host policy recovery', () => {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
 
 	for (const sidebar of [false, true]) {

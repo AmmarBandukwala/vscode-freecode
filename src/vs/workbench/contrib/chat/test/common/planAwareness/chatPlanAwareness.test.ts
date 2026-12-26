@@ -137,7 +137,7 @@ suite('ChatPlanAwareness', () => {
 			return { show, triggers: telemetryService.triggers };
 		};
 		const defaults = {
-			text: 'Copilot picks up your skill files',
+			text: 'The agent picks up your skill files',
 			credits: { before: '', emphasis: '10,000 AI credits', after: ' available, paid by your organization' },
 			action: 'Use Now',
 		};
@@ -179,10 +179,10 @@ suite('ChatPlanAwareness', () => {
 			stillUnknown: { show: false, triggers: [CustomizationHintTreatment.InactiveDays] },
 			invalidDays: { show: true, triggers: [enabledTrigger, CustomizationHintTreatment.InactiveDays] },
 			dismissed: { show: false, triggers: [enabledTrigger, CustomizationHintTreatment.InactiveDays] },
-			defaults: { text: 'Copilot picks up your skill files', credits: '**10,000 AI credits** available, paid by your organization', action: 'Use Now', triggers: copyTriggers },
+			defaults: { text: 'The agent picks up your skill files', credits: '**10,000 AI credits** available, paid by your organization', action: 'Use Now', triggers: copyTriggers },
 			treatments: { text: 'Copilot follows this too: **10,000 AI credits** on your Copilot Enterprise seat', credits: undefined, action: 'Try Copilot', triggers: copyTriggers },
-			longText: { text: 'Copilot picks up your skill files', credits: '**10,000 AI credits** available, paid by your organization', action: 'Use Now', triggers: copyTriggers },
-			invalidTreatments: { text: 'Copilot picks up your skill files', credits: '**10,000 AI credits** available, paid by your organization', action: 'Use Now', triggers: copyTriggers },
+			longText: { text: 'The agent picks up your skill files', credits: '**10,000 AI credits** available, paid by your organization', action: 'Use Now', triggers: copyTriggers },
+			invalidTreatments: { text: 'The agent picks up your skill files', credits: '**10,000 AI credits** available, paid by your organization', action: 'Use Now', triggers: copyTriggers },
 		});
 	});
 

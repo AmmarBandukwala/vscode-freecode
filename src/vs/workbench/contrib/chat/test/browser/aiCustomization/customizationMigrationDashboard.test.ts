@@ -250,7 +250,7 @@ suite('CustomizationMigrationDashboard', () => {
 			refocusedDetail: 'Learn how to replace chat participants',
 			restoredRow: '@review, Extension, source Review Extension',
 			restoredFocusInTree: true,
-			detailAccessibilityContent: '@review\n\nSource: Review Extension\n\nReplace Chat Participant\n\nChat participants are deprecated and are not supported by the Copilot harness.\n\nAsk the extension publisher whether it provides an agent plugin, MCP server, or extension tools. Use a custom agent when the integration needs an ongoing specialist role.\n\nLearn how to replace chat participants: https://code.visualstudio.com/docs/agent-customization/migrate-customizations#_replace-chat-participants',
+			detailAccessibilityContent: '@review\n\nSource: Review Extension\n\nReplace Chat Participant\n\nChat participants are deprecated and are not supported by the Agent Host harness.\n\nAsk the extension publisher whether it provides an agent plugin, MCP server, or extension tools. Use a custom agent when the integration needs an ongoing specialist role.\n\nLearn how to replace chat participants: https://code.visualstudio.com/docs/agent-customization/migrate-customizations#_replace-chat-participants',
 		});
 	});
 	test('renders migration groups with destination paths and sends scoped actions', () => {
@@ -307,7 +307,7 @@ suite('CustomizationMigrationDashboard', () => {
 			],
 			warning: 'Prompt-to-skill conversion changesConvert prompts to skills.',
 			checklistCopy: false,
-			intro: 'Copilot\'s new agent runtime uses different formats and locations for some customizations. Review and migrate the affected items below.',
+			intro: 'The new agent runtime uses different formats and locations for some customizations. Review and migrate the affected items below.',
 			agentButtonInTitleRow: true,
 			agentButtonIsSecondary: true,
 			agentTooltip: 'Open a new chat with an agent to review and migrate your customizations. This uses Copilot credits.',
@@ -340,7 +340,7 @@ suite('CustomizationMigrationDashboard', () => {
 		}, {
 			agentButton: null,
 			title: 'Keep your customizations working',
-			intro: 'Copilot\'s new agent runtime uses different formats and locations for some customizations. Review and migrate the affected items below.',
+			intro: 'The new agent runtime uses different formats and locations for some customizations. Review and migrate the affected items below.',
 			learnMore: 'Learn About Migrations',
 		});
 	});
@@ -673,7 +673,7 @@ suite('CustomizationMigrationDashboard', () => {
 			categoryErrors: [{
 				id: CustomizationMigrationCategoryId.PluginMarketplaces,
 				label: 'Couldn\'t load Copilot\'s plugin marketplaces',
-				description: 'Check the Copilot connection, then try again.',
+				description: 'Check the Agent Host connection, then try again.',
 			}],
 		});
 
@@ -690,7 +690,7 @@ suite('CustomizationMigrationDashboard', () => {
 			telemetryActions,
 		}, {
 			title: 'Couldn\'t load Copilot\'s plugin marketplaces',
-			description: 'Check the Copilot connection, then try again.',
+			description: 'Check the Agent Host connection, then try again.',
 			hasRetryActionsContainer: true,
 			hasPromptMigration: true,
 			retried: [CustomizationMigrationCategoryId.PluginMarketplaces],

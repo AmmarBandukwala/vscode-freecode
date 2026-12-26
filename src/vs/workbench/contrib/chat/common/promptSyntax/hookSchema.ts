@@ -234,7 +234,7 @@ const copilotCliHookArraySchema: IJSONSchema = {
  */
 const copilotCliHookProperties: Record<string, IJSONSchema> = buildHookProperties(Target.GitHubCopilot, copilotCliHookArraySchema);
 
-const localFormatDeprecationMessage = nls.localize('hookFile.localFormatDeprecated', 'This event name uses the deprecated Local hook format, so this hook may not work in Copilot sessions. Migrate the hook file and its scripts with the agent: open Chat Customizations and select Migrations.');
+const localFormatDeprecationMessage = nls.localize('hookFile.localFormatDeprecated', 'This event name uses the deprecated Local hook format, so this hook may not work in Agent Host sessions. Migrate the hook file and its scripts with the agent: open Chat Customizations and select Migrations.');
 
 /**
  * Capitalised (Local format) event names, each marked as deprecated, whether or not the file has a "version".

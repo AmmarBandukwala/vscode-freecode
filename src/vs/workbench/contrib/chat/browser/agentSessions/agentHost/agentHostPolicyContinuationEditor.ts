@@ -28,7 +28,7 @@ export class EditorAgentHostPolicyContinuationPresenter implements IAgentHostPol
 			beforeOpen: ensureSourceCurrent,
 		});
 		if (!isEqual(opened, resource)) {
-			throw new Error(localize('agentHost.policyContinuation.openFailed', "Couldn't open the copied conversation in Copilot. Your original conversation is still available."));
+			throw new Error(localize('agentHost.policyContinuation.openFailed', "Couldn't open the copied conversation in the Agent Host. Your original conversation is still available."));
 		}
 	}
 }

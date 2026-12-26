@@ -100,8 +100,8 @@ export function defineServerToolsTests(context: IAgentHostE2ETestContext): void 
 		return start;
 	}
 
-	async function addSession(prefix: string, workspace: string, stableResource = false): Promise<IServerToolTestSession> {
-		const id = stableResource && config.provider === 'copilotcli' ? `e2e-server-tools-${prefix}` : generateUuid();
+	async function addSession(prefix: string, workspace: string): Promise<IServerToolTestSession> {
+		const id = generateUuid();
 		const sessionUri = URI.from({ scheme: config.scheme, path: `/${id}` }).toString();
 		await context.client.call('createSession', {
 			channel: sessionUri,
@@ -144,7 +144,7 @@ export function defineServerToolsTests(context: IAgentHostE2ETestContext): void 
 			token: config.githubToken ?? resolveGitHubToken(),
 		}, 30_000);
 		await beforeCreateSession?.();
-		const session = await addSession(prefix, workspace, true);
+		const session = await addSession(prefix, workspace);
 		context.client.clearReceived();
 		return session;
 	}
@@ -993,7 +993,7 @@ export function defineServerToolsTests(context: IAgentHostE2ETestContext): void 
 
 	serverToolTest('server tool: send_message starts a turn in another session', async function () {
 		const session = await createSession('send-message', true);
-		const target = await addSession('send-message-target', session.workspace, true);
+		const target = await addSession('send-message-target', session.workspace);
 		await materializeSession(target, 'turn-send-message-target-seed', 'TARGET_MATERIALIZED');
 		context.client.clearReceived();
 		const { turn } = await driveServerTool(
@@ -1077,7 +1077,7 @@ export function defineServerToolsTests(context: IAgentHostE2ETestContext): void 
 
 	serverToolTest('server tool: delete_session removes a non-current session', async function () {
 		const session = await createSession('delete-session', true);
-		const target = await addSession('delete-session-target', session.workspace, true);
+		const target = await addSession('delete-session-target', session.workspace);
 		await materializeSession(target, 'turn-delete-session-target-seed', 'DELETE_TARGET_READY');
 		context.client.clearReceived();
 		const { turn } = await driveServerTool(
@@ -1203,7 +1203,7 @@ export function defineServerToolsTests(context: IAgentHostE2ETestContext): void 
 
 	serverToolTest('server tool: move_session moves a nested session into another session', async function () {
 		await withChatMovesSession('move-into', async session => {
-			const target = await addSession('move-into-target', session.workspace, true);
+			const target = await addSession('move-into-target', session.workspace);
 			await materializeSession(target, 'turn-move-into-target-seed', 'MOVE_TARGET_READY');
 			const peer = await createPeer(session.sessionUri, 'turn-move-into-peer-seed', 'PEER_READY');
 			const { turn } = await driveServerTool(
@@ -1252,7 +1252,7 @@ export function defineServerToolsTests(context: IAgentHostE2ETestContext): void 
 
 	serverToolTest('server tool: move_session moves a whole session into another session', async function () {
 		await withChatMovesSession('move-session', async session => {
-			const lone = await addSession('move-session-lone', session.workspace, true);
+			const lone = await addSession('move-session-lone', session.workspace);
 			await materializeSession(lone, 'turn-move-session-lone-seed', 'MOVE_LONE_READY');
 			const { turn } = await driveServerTool(
 				session,
@@ -1277,7 +1277,7 @@ export function defineServerToolsTests(context: IAgentHostE2ETestContext): void 
 
 	serverToolTest('server tool: move_session moves the calling chat only once its turn ends', async function () {
 		await withChatMovesSession('move-self', async session => {
-			const target = await addSession('move-self-target', session.workspace, true);
+			const target = await addSession('move-self-target', session.workspace);
 			await materializeSession(target, 'turn-move-self-target-seed', 'MOVE_SELF_TARGET_READY');
 			await sessionState(target.sessionUri);
 			const peer = await createPeer(session.sessionUri);
@@ -1313,7 +1313,7 @@ export function defineServerToolsTests(context: IAgentHostE2ETestContext): void 
 
 	serverToolTest('server tool: move_session explains a refused move', async function () {
 		await withChatMovesSession('move-refused', async session => {
-			const other = await addSession('move-refused-other', session.workspace, true);
+			const other = await addSession('move-refused-other', session.workspace);
 			await materializeSession(other, 'turn-move-refused-other-seed', 'MOVE_REFUSED_READY');
 			await createPeer(other.sessionUri);
 			await driveServerTool(

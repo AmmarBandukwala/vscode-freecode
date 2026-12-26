@@ -1057,7 +1057,7 @@ export const platformRootSchema = createSchema({
 	[AgentHostHooksEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.hooksEnabled.title', "Hooks"),
-		description: localize('agentHost.config.hooksEnabled.description', "Whether VS Code's `chat.useHooks` setting allows hooks. When `false`, Copilot sessions run no repository, user, plugin or custom agent hooks. Managed policy hooks, and hooks of plugins that managed policy requires, still run."),
+		description: localize('agentHost.config.hooksEnabled.description', "Whether VS Code's `chat.useHooks` setting allows hooks. When `false`, agent sessions run no repository, user, plugin or custom agent hooks. Managed policy hooks, and hooks of plugins that managed policy requires, still run."),
 		default: true,
 	}),
 	[AgentHostAutoReplyEnabledConfigKey]: schemaProperty<boolean>({
@@ -1069,7 +1069,7 @@ export const platformRootSchema = createSchema({
 	[AgentHostNextActionPredictionEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.nextActionPredictionEnabled.title', "Next Action Prediction"),
-		description: localize('agentHost.config.nextActionPredictionEnabled.description', "Whether Copilot sessions request suggestions, and may share drafts and other chat sessions from opted-in clients."),
+		description: localize('agentHost.config.nextActionPredictionEnabled.description', "Whether agent sessions request suggestions, and may share drafts and other chat sessions from opted-in clients."),
 		default: false,
 	}),
 	[AgentHostNextActionPredictionWorkIqConfigKey]: schemaProperty<boolean>({
@@ -1093,25 +1093,25 @@ export const platformRootSchema = createSchema({
 	[AgentHostSystemProxyEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.systemProxyEnabled.title', "System Proxy Discovery"),
-		description: localize('agentHost.config.systemProxyEnabled.description', "Whether Copilot sessions automatically discover and use the operating system's proxy configuration."),
+		description: localize('agentHost.config.systemProxyEnabled.description', "Whether agent sessions automatically discover and use the operating system's proxy configuration."),
 		default: true,
 	}),
 	[AgentHostComputerUseEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.computerUseEnabled.title', "Computer Use"),
-		description: localize('agentHost.config.computerUseEnabled.description', "Whether Copilot agent sessions on macOS and Windows offer GitHub's Computer Use plugin to operate desktop applications on the machine running the agent host."),
+		description: localize('agentHost.config.computerUseEnabled.description', "Whether Agent Host sessions on macOS and Windows offer GitHub's Computer Use plugin to operate desktop applications on the machine running the agent host."),
 		default: false,
 	}),
 	[AgentHostBrowserUseEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.browserUseEnabled.title', "Browser Use"),
-		description: localize('agentHost.config.browserUseEnabled.description', "Whether local Copilot agent sessions offer GitHub's Browser Use plugin."),
+		description: localize('agentHost.config.browserUseEnabled.description', "Whether local Agent Host sessions offer GitHub's Browser Use plugin."),
 		default: false,
 	}),
 	[AgentHostMcpToolRoutingEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.mcpToolRoutingEnabled.title', "MCP Tool Routing"),
-		description: localize('agentHost.config.mcpToolRoutingEnabled.description', "Whether Copilot agent sessions use cached MCP tool metadata for routing."),
+		description: localize('agentHost.config.mcpToolRoutingEnabled.description', "Whether Agent Host sessions use cached MCP tool metadata for routing."),
 		default: true,
 	}),
 	[AgentHostMcpGalleryServiceUrlConfigKey]: schemaProperty<string>({
@@ -1137,7 +1137,7 @@ export const platformRootSchema = createSchema({
 	[AgentHostExtensionPermissionApprovalsConfigKey]: schemaProperty<Record<string, 'allow' | 'deny'>>({
 		type: 'object',
 		title: localize('agentHost.config.extensionPermissionApprovals.title', "Extension Permission Approvals"),
-		description: localize('agentHost.config.extensionPermissionApprovals.description', "Per-extension-identity decisions for letting Copilot extensions start, or read sensitive environment variables, in all sessions on this agent host. Identities are the extension name, followed by the requested variable names for environment variables. Decisions about a project's extensions to read sensitive environment variables are never stored. Remove an entry to ask again."),
+		description: localize('agentHost.config.extensionPermissionApprovals.description', "Per-extension-identity decisions for letting extensions start, or read sensitive environment variables, in all sessions on this agent host. Identities are the extension name, followed by the requested variable names for environment variables. Decisions about a project's extensions to read sensitive environment variables are never stored. Remove an entry to ask again."),
 		additionalProperties: { type: 'string', title: localize('agentHost.config.extensionPermissionApprovals.entry', "Extension Permission Decision"), enum: ['allow', 'deny'] },
 		default: {},
 	}),
@@ -1168,13 +1168,13 @@ export const platformRootSchema = createSchema({
 	[AgentHostMcpConnectorsEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.mcpConnectorsEnabled.title', "Copilot Connectors"),
-		description: localize('agentHost.config.mcpConnectorsEnabled.description', "Whether Copilot agent sessions expose MCP servers provided by connected Copilot Connectors."),
+		description: localize('agentHost.config.mcpConnectorsEnabled.description', "Whether Agent Host sessions expose MCP servers provided by connected Copilot Connectors."),
 		default: false,
 	}),
 	[AgentHostMcpSkillsEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.mcpSkillsEnabled.title', "MCP Skills"),
-		description: localize('agentHost.config.mcpSkillsEnabled.description', "Whether Copilot agent sessions discover and use skills served by MCP servers. Changes apply to new sessions."),
+		description: localize('agentHost.config.mcpSkillsEnabled.description', "Whether Agent Host sessions discover and use skills served by MCP servers. Changes apply to new sessions."),
 		default: true,
 	}),
 	[AgentHostMarkdownPlanRichLinksEnabledConfigKey]: schemaProperty<boolean>({
@@ -1186,7 +1186,7 @@ export const platformRootSchema = createSchema({
 	[AgentHostWorkspaceSnapshotEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.workspaceSnapshot.title', "Initial Workspace Snapshot"),
-		description: localize('agentHost.config.workspaceSnapshot.description', "Whether the first turn of a new Copilot chat includes a bounded file-name snapshot of its working directories."),
+		description: localize('agentHost.config.workspaceSnapshot.description', "Whether the first turn of a new agent chat includes a bounded file-name snapshot of its working directories."),
 		default: false,
 	}),
 	[AgentHostAgentOrchestrationLimitsConfigKey]: schemaProperty<AgentHostAgentOrchestrationLimits>({
@@ -1252,7 +1252,7 @@ export const platformRootSchema = createSchema({
 	[AgentHostCanvasesEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.canvases.title', "Canvases"),
-		description: localize('agentHost.config.canvases.description', "Whether Copilot sessions can use Canvas extensions to present interactive content."),
+		description: localize('agentHost.config.canvases.description', "Whether agent sessions can use Canvas extensions to present interactive content."),
 		default: false,
 	}),
 	[AgentHostAutoAttachPullRequestsConfigKey]: schemaProperty<boolean>({
@@ -1270,7 +1270,7 @@ export const platformRootSchema = createSchema({
 	[ModelRouterEnabledConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.modelRouterEnabled.title', "Model Routers"),
-		description: localize('agentHost.config.modelRouterEnabled.description', "Whether model routers are offered as Copilot models: the routers in ~/.agents/model-routers and ~/.copilot/model-routers, and the routers that clients register."),
+		description: localize('agentHost.config.modelRouterEnabled.description', "Whether model routers are offered as agent models: the routers in ~/.agents/model-routers and ~/.copilot/model-routers, and the routers that clients register."),
 		default: false,
 	}),
 	[ModelRouterDecisionModelConfigKey]: schemaProperty<string>({
@@ -1282,13 +1282,13 @@ export const platformRootSchema = createSchema({
 	[NeedsYouDecisionsConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.needsYouDecisions.title', "Needs You Decisions"),
-		description: localize('agentHost.config.needsYouDecisions.description', "Whether directly connected clients may ask Copilot decision models with the host's account whether a finished session needs the user."),
+		description: localize('agentHost.config.needsYouDecisions.description', "Whether directly connected clients may ask decision models with the host's account whether a finished session needs the user."),
 		default: false,
 	}),
 	[InboxPrioritiesDecisionsConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.inboxPrioritiesDecisions.title', "Inbox Priorities Decisions"),
-		description: localize('agentHost.config.inboxPrioritiesDecisions.description', "Whether directly connected clients may ask Copilot decision models with the host's account which of the user's priorities a session matches."),
+		description: localize('agentHost.config.inboxPrioritiesDecisions.description', "Whether directly connected clients may ask decision models with the host's account which of the user's priorities a session matches."),
 		default: false,
 	}),
 	[AgentHostOverlapProviderPreparationConfigKey]: schemaProperty<boolean>({
@@ -1300,7 +1300,7 @@ export const platformRootSchema = createSchema({
 	[AgentHostPrewarmSessionsConfigKey]: schemaProperty<boolean>({
 		type: 'boolean',
 		title: localize('agentHost.config.prewarmSessions.title', "Prewarm Sessions"),
-		description: localize('agentHost.config.prewarmSessions.description', "Whether new Copilot chats start their runtime and MCP servers before the first message."),
+		description: localize('agentHost.config.prewarmSessions.description', "Whether new Agent Host chats start their runtime and MCP servers before the first message."),
 		default: true,
 	}),
 	[AgentHostResumeSessionsAfterRestartConfigKey]: schemaProperty<AgentHostResumeSessionsMode>({

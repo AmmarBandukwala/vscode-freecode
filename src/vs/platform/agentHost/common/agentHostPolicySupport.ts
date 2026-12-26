@@ -9,7 +9,7 @@
  * - `enforced`: the policy governs Agent Host sessions as it governs Local sessions.
  * - `partial`: coverage is incomplete across paths or policy delivery sources.
  * - `notEnforced`: Agent Host sessions ignore the policy.
- * - `notApplicable`: the policy is outside the supported Copilot Agent Host policy scope.
+ * - `notApplicable`: the policy is outside the supported Agent Host policy scope.
  */
 export type AgentHostPolicySupportStatus = 'enforced' | 'partial' | 'notEnforced' | 'notApplicable';
 
@@ -22,8 +22,8 @@ export interface IAgentHostPolicySupport {
  * Agent Host enforcement status for every enterprise policy in
  * `build/lib/policies/policyData.jsonc`, keyed by policy name.
  *
- * Status describes the Copilot agent on a local Agent Host, which is the
- * candidate default replacement for Local. Differences for Claude, Codex, and
+ * Status describes the Agent Host harnesses on a local Agent Host, which is
+ * the candidate default replacement for Local. Differences for Claude, Codex, and
  * remote hosts are noted next to the entry. Shared editor-owned controls are
  * included; `enforced` for those controls does not imply a runtime enforcement point.
  *
@@ -43,7 +43,7 @@ export interface IAgentHostPolicySupport {
 export const agentHostPolicySupport: Readonly<Record<string, IAgentHostPolicySupport>> = {
 	// #region Tool approval, sandbox, and network
 
-	// Forwarded to every host as `autoApprovePolicyRestricted`; Copilot, Claude, and Codex honor it.
+	// Forwarded to every host as `autoApprovePolicyRestricted`; Claude and Codex honor it.
 	ChatToolsAutoApprove: { status: 'enforced' },
 	// The bridge disables bypass session-wide but does not force per-tool confirmation in other
 	// approval modes. #337540
@@ -105,7 +105,7 @@ export const agentHostPolicySupport: Readonly<Record<string, IAgentHostPolicySup
 	// govern independent discovery, including executable Copilot extensions, but VS Code-only policy values
 	// do not reach those paths and standalone instructions still lack equivalent runtime coverage.
 	ChatStrictPluginOnlyCustomization: { status: 'partial' },
-	// Copilot sessions leave out repository, user, plugin and custom agent hooks. Hooks that the organization's own
+	// Agent Host sessions leave out repository, user, plugin and custom agent hooks. Hooks that the organization's own
 	// Copilot managed policy sets, or that come with plugins it requires, still run; Local stops required plugins' hooks.
 	ChatHooks: { status: 'partial' },
 	// Shared prompt discovery filters hooks, but VS Code-only values do not govern runtime file
@@ -126,7 +126,7 @@ export const agentHostPolicySupport: Readonly<Record<string, IAgentHostPolicySup
 	// Disables all AI features in the workbench, including Agent Host sessions.
 	ChatApprovedAccountOrganizations: { status: 'enforced' },
 	ChatDefaultModel: { status: 'enforced' },
-	// New Copilot sessions in both windows seed their mode and approvals from the effective value; the runtime still applies its own managed default.
+	// New Agent Host sessions in both windows seed their mode and approvals from the effective value; the runtime still applies its own managed default.
 	ChatDefaultConfiguration: { status: 'enforced' },
 	ChatEditorPreferCopilotHarness: { status: 'enforced' },
 	ChatTemporaryDefaultToLocalHarness: { status: 'enforced' },
@@ -143,13 +143,13 @@ export const agentHostPolicySupport: Readonly<Record<string, IAgentHostPolicySup
 
 	// #region Agent Host process configuration
 
-	// These client policies are outside this Copilot-only inventory and are separate from the
+	// These client policies are outside this Agent Host inventory and are separate from the
 	// host's managed-settings check for third-party harness availability.
 	Claude3PIntegration: { status: 'notApplicable' },
 	Codex3PIntegration: { status: 'notApplicable' },
-	// Directly controls Copilot's custom-shell creation.
+	// Directly controls the Agent Host custom-shell creation.
 	ChatAgentHostCustomTerminalTool: { status: 'enforced' },
-	// For the local Copilot Agent Host, explicit false clears destinations and DB activation.
+	// For the local Agent Host, explicit false clears destinations and DB activation.
 	// This does not certify remote hosts or independently fetched runtime policy.
 	CopilotOtelEnabled: { status: 'enforced' },
 	// Managed file type plus outfile composition is enforced. Active collector configurations and

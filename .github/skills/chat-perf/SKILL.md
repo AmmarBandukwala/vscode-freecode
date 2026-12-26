@@ -236,7 +236,7 @@ Launches one VS Code session, sends N messages sequentially, forces GC between e
 ```
 scripts/chat-simulation/
 ├── common/
-│   ├── mock-llm-server.js    # Mock CAPI server matching @vscode/copilot-api URL structure
+│   ├── mock-llm-server.ts    # Mock CAPI server matching the GitHub Copilot API URL structure
 │   ├── perf-scenarios.js     # Built-in scenario definitions (content, tool-call, multi-turn)
 │   └── utils.js              # Shared: paths, env setup, stats, launch helpers
 ├── config.jsonc              # Default config (baseline version, runs, thresholds)
@@ -247,7 +247,7 @@ scripts/chat-simulation/
 
 ### Mock server
 
-The mock LLM server (`common/mock-llm-server.js`) implements the full CAPI URL structure from `@vscode/copilot-api`'s `DomainService`:
+The mock LLM server (`common/mock-llm-server.ts`) implements the full CAPI URL structure of the GitHub Copilot API (the `DomainService` endpoint set):
 
 - `GET /models` — returns model metadata
 - `POST /models/session` — returns `AutoModeAPIResponse` with `available_models` and `session_token`
@@ -255,11 +255,11 @@ The mock LLM server (`common/mock-llm-server.js`) implements the full CAPI URL s
 - `POST /chat/completions` — SSE streaming response matching the scenario
 - Agent, session, telemetry, and token endpoints
 
-The copilot extension connects to this server via `IS_SCENARIO_AUTOMATION=1` mode with `overrideCapiUrl` and `overrideProxyUrl` settings. The `vscode-api-tests` extension must be disabled (`--disable-extension=vscode.vscode-api-tests`) because it contributes a duplicate `copilot` vendor that blocks the real extension's language model provider registration.
+The Copilot Chat extension connects to this server via `IS_SCENARIO_AUTOMATION=1` mode with `overrideCapiUrl` and `overrideProxyUrl` settings. The `vscode-api-tests` extension must be disabled (`--disable-extension=vscode.vscode-api-tests`) because it contributes a duplicate `copilot` vendor that blocks the real extension's language model provider registration.
 
 ### Adding a scenario
 
-1. Add a new entry to the appropriate object (`CONTENT_SCENARIOS`, `TOOL_CALL_SCENARIOS`, or `MULTI_TURN_SCENARIOS`) in `common/perf-scenarios.js` using the `ScenarioBuilder` API from `common/mock-llm-server.js`
+1. Add a new entry to the appropriate object (`CONTENT_SCENARIOS`, `TOOL_CALL_SCENARIOS`, or `MULTI_TURN_SCENARIOS`) in `common/perf-scenarios.js` using the `ScenarioBuilder` API from `common/mock-llm-server.ts`
 2. The scenario is auto-registered by `registerPerfScenarios()` — no manual ID list to update
 3. Run: `pnpm run perf:chat --scenario your-new-scenario --runs 1 --no-baseline --verbose`
 

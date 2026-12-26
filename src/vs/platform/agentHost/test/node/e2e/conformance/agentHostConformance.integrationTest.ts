@@ -16,8 +16,8 @@
  * the suite needs no credentials, no network, and no recorded fixtures beyond
  * the empty capture.
  *
- * A provider still has to exist so that sessions can be materialized. Copilot
- * is the reference provider purely because its CLI is an unconditional dev
+ * A provider still has to exist so that sessions can be materialized. Claude
+ * is the reference provider purely because its SDK is an unconditional dev
  * dependency; no assertion in this suite may depend on that choice. If one
  * does, it belongs in the parity tier instead (see
  * `providers/*AgentHostE2E.integrationTest.ts`).
@@ -27,6 +27,8 @@
  * Protocol can be substituted there and should pass this suite unchanged.
  */
 
+import { existsSync } from 'fs';
+import { join } from '../../../../../../base/common/path.js';
 import { defineAgentHostConformanceTests } from '../suites/agentHostE2ESuites.js';
 import type { IAgentHostE2EProviderConfig } from '../harness/agentHostE2ETestHarness.js';
 
@@ -35,17 +37,30 @@ import type { IAgentHostE2EProviderConfig } from '../harness/agentHostE2ETestHar
  * meaningful here; the capability flags exist so that host code paths guarded
  * by them are exercised.
  */
+/**
+ * Resolve the repo root when `@anthropic-ai/claude-agent-sdk` is installed as
+ * a dev dependency; the conformance suite drives the Claude provider through
+ * the same local SDK as the Claude provider suite.
+ */
+function resolveClaudeSdkRoot(): string | undefined {
+	const sdkPackageDir = join(process.cwd(), 'node_modules', '@anthropic-ai', 'claude-agent-sdk');
+	return existsSync(sdkPackageDir) ? process.cwd() : undefined;
+}
+
+const CLAUDE_SDK_ROOT = resolveClaudeSdkRoot();
+
 const REFERENCE_CONFIG: IAgentHostE2EProviderConfig = {
 	suiteTitle: 'Agent Host E2E — Conformance',
-	provider: 'copilotcli',
-	scheme: 'copilotcli',
-	shellToolName: 'bash',
+	provider: 'claude',
+	scheme: 'claude',
+	shellToolName: 'Bash',
 	fileOperationStrategy: 'fileTools',
-	subagentToolNames: ['task'],
-	exitPlanModeToolName: 'exit_plan_mode',
-	enabled: true,
+	subagentToolNames: ['Task', 'Agent'],
+	exitPlanModeToolName: 'ExitPlanMode',
+	enabled: !!CLAUDE_SDK_ROOT,
+	claudeSdkRoot: CLAUDE_SDK_ROOT,
 	supportsWorktreeIsolation: true,
-	supportsHostTerminalTool: true,
+	supportsHostTerminalTool: false,
 	supportsSubagents: true,
 	planModeStyle: 'session-state',
 	supportsMultipleChats: true,

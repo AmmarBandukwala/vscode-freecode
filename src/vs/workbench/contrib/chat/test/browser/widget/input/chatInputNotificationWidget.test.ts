@@ -886,9 +886,9 @@ suite('ChatInputNotificationWidget', () => {
 			compact: true,
 			dismiss: false,
 			buttons: [
-				{ label: 'Learn More', leading: true, outlined: true, filled: false, iconOnly: false, ariaLabel: 'You\'re using a new Copilot experience Learn More', tabIndex: 0 },
-				{ label: 'Got it!', leading: false, outlined: false, filled: false, iconOnly: false, ariaLabel: 'You\'re using a new Copilot experience Got it!', tabIndex: 0 },
-				{ label: '', leading: false, outlined: false, filled: false, iconOnly: true, ariaLabel: 'You\'re using a new Copilot experience Not Helpful', tabIndex: 0 },
+				{ label: 'Learn More', leading: true, outlined: true, filled: false, iconOnly: false, ariaLabel: 'You\'re using a new agent experience Learn More', tabIndex: 0 },
+				{ label: 'Got it!', leading: false, outlined: false, filled: false, iconOnly: false, ariaLabel: 'You\'re using a new agent experience Got it!', tabIndex: 0 },
+				{ label: '', leading: false, outlined: false, filled: false, iconOnly: true, ariaLabel: 'You\'re using a new agent experience Not Helpful', tabIndex: 0 },
 			],
 		});
 	});
@@ -1344,7 +1344,7 @@ suite('ChatInputNotificationWidget', () => {
 		store.add(instantiationService.createInstance(ChatInputNotificationWidget, { modelTargetChatSessionType: currentSessionType }));
 		const lastAnnounced = () => notificationService.announced[notificationService.announced.length - 1];
 
-		// A promo scoped to the Copilot harness must not be announced while the
+		// A promo scoped to the Agent Host harness must not be announced while the
 		// input is in the local session.
 		notificationService.set({
 			id: 'copilot-promo',
