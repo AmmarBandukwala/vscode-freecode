@@ -75,16 +75,9 @@ export function hygiene(some: NodeJS.ReadableStream | string[] | undefined, runO
 	console.log(`Starting hygiene (${scope})...`);
 	let errorCount = 0;
 
-	const productJson = through(function (file: VinylFile) {
-		const product = JSON.parse(file.contents!.toString('utf8'));
-
-		if (product.extensionsGallery) {
-			console.error(`product.json: Contains 'extensionsGallery'`);
-			errorCount++;
-		}
-
-		this.emit('data', file);
-	});
+	// Upstream hygiene forbade `extensionsGallery` in product.json (its marketplace is licensed to
+	// official builds only). This product ships Open VSX, which is open to any build, so the rule
+	// is retired; product.json still flows through trackCheckedFile() below.
 
 	const unicode = through(function (file: VinylFileWithLines) {
 		const lines = file.contents!.toString('utf8').split(/\r\n|\r|\n/);
@@ -204,7 +197,7 @@ export function hygiene(some: NodeJS.ReadableStream | string[] | undefined, runO
 		.pipe(snapshotFilter)
 		.pipe(yarnLockFilter)
 		.pipe(productJsonFilter)
-		.pipe(process.env['BUILD_SOURCEVERSION'] ? through() : trackCheckedFile().pipe(productJson))
+		.pipe(process.env['BUILD_SOURCEVERSION'] ? through() : trackCheckedFile())
 		.pipe(productJsonFilter.restore)
 		.pipe(unicodeFilterStream)
 		.pipe(trackCheckedFile())
